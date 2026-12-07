@@ -1,0 +1,42 @@
+# RentaScout by RENTAGONE v7.1
+# One repository, one push: Cloudflare Git integration builds the Worker from
+# src/worker.js and publishes public/ as static assets on the same origin.
+
+name = "rentascout"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Static assets. `binding = "ASSETS"` exposes env.ASSETS.fetch() to the Worker,
+# so API routes run first and unknown paths fall back to the SPA shell.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[observability]
+enabled = true
+
+[vars]
+LATEST_VERSION = "7.1.0"
+PUBLIC_ORIGIN = ""
+GATEWAY = "lemonsqueezy"
+PRICE_PRO = "$29/mo"
+PRICE_AGENCY = "$79/mo"
+DOWNLOAD_BASE = "https://github.com/OWNER/rentascout/releases/latest/download"
+PAYMENT_INSTRUCTIONS = "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
+UPDATE_NOTICE = ""
+
+# D1 database. Create it once, then paste the id printed by:
+#   wrangler d1 create rentascout
+[[d1_databases]]
+binding = "DB"
+database_name = "rentascout"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Secrets are set with `wrangler secret put NAME`, never committed:
+#   SESSION_HMAC_SECRET   shared secret used by the thin client
+#   ADMIN_SECRET          owner console header secret
+#   DISCORD_WEBHOOK       optional owner alert webhook
+#   LS_WEBHOOK_SECRET     LemonSqueezy signing secret
+#   CHECKOUT_URL          hosted checkout page
