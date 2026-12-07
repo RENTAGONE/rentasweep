@@ -1,0 +1,141 @@
+# Build compiled RentaScout v7.1 client binaries with Nuitka.
+#
+# Why Nuitka: buyers receive a standalone executable, never readable .py source.
+# Each job compiles client_v7_1/main.py with --standalone --onefile, renames the
+# artifact per platform, and attaches all of them to one GitHub Release.
+#
+# Trigger: push a tag like v7.1.0, or run the workflow manually.
+
+name: build-client-binaries
+
+on:
+  push:
+    tags:
+      - "v7.1*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-x64
+            asset: rentascout-windows-x64.exe
+            python: "3.11"
+          - os: macos-latest
+            label: macos-arm64
+            asset: rentascout-macos-arm64.bin
+            python: "3.11"
+          - os: ubuntu-latest
+            label: linux-x64
+            asset: rentascout-linux-x64.bin
+            python: "3.11"
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+            asset: rentascout-linux-arm64.bin
+            python: "3.11"
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install build dependencies
+        working-directory: client_v7_1
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install nuitka ordered-set zstandard
+
+      - name: Verify the client before compiling
+        working-directory: client_v7_1
+        run: |
+          python -m compileall -q .
+          python main.py --doctor --plain
+          python main.py --version
+
+      - name: Compile with Nuitka
+        working-directory: client_v7_1
+        shell: bash
+        run: |
+          python -m nuitka \
+            --standalone \
+            --onefile \
+            --assume-yes-for-downloads \
+            --enable-plugin=tk-inter \
+            --nofollow-import-to=pytest \
+            --nofollow-import-to=unittest \
+            --include-data-dir=markets=markets \
+            --include-data-file=requirements.txt=requirements.txt \
+            --output-filename="${{ matrix.asset }}" \
+            --company-name="RENTAGONE" \
+            --product-name="RentaScout" \
+            --file-version="7.1.0.0" \
+            --product-version="7.1.0.0" \
+            --file-description="RentaScout by RENTAGONE v7.1" \
+            main.py
+
+      - name: Collect the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          found="$(find client_v7_1 -maxdepth 2 -type f -name "${{ matrix.asset }}" | head -n 1)"
+          if [ -z "$found" ]; then
+            found="$(find client_v7_1 -maxdepth 2 -type f -name 'main.bin' | head -n 1)"
+          fi
+          if [ -z "$found" ]; then
+            echo "Compiled binary not found" >&2
+            ls -la client_v7_1 >&2
+            exit 1
+          fi
+          cp "$found" "dist/${{ matrix.asset }}"
+          chmod +x "dist/${{ matrix.asset }}" || true
+          ls -la dist
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: publish-release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Download every built binary
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: RentaScout by RENTAGONE ${{ github.ref_name }}
+          body: |
+            Compiled RentaScout client ${{ github.ref_name }}.
+
+            - Windows x64: rentascout-windows-x64.exe
+            - macOS arm64: rentascout-macos-arm64.bin
+            - Linux x64: rentascout-linux-x64.bin
+            - Linux arm64 (Android Termux): rentascout-linux-arm64.bin
+
+            Install with the one line installer from your portal:
+            curl -fsSL https://YOUR-DOMAIN/install.sh | sh
+          files: release-assets/*
+          fail_on_unmatched_files: true
