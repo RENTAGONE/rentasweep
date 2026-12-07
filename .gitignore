@@ -1,0 +1,43 @@
+# secrets and local state
+.env
+.dev.vars
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+serp_config.json
+rentagone_account.json
+seen_places.json
+all_locked_leads.json
+country_packs.local.json
+custom_places.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+dist/
+
+# node
+node_modules/
+cloudflare_app/.wrangler/
+
+# build output
+*.zip
+*.exe
+*.bin
+
+owner_data/
+serp_config.json
+*.db
+.env
+__pycache__/
+
+owner_data/
+serp_config.json
+*.db
+.env
+__pycache__/
