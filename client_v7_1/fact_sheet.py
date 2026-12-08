@@ -14,7 +14,7 @@ import re
 
 import friction
 
-FACT_SHEET_VERSION = "7.1.0"
+FACT_SHEET_VERSION = "7.1.2"
 
 FACT_FIELDS = (
     "name", "track", "tier", "zone", "country", "address", "phone", "wa_number",

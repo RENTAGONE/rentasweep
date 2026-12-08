@@ -20,24 +20,10 @@ __pycache__/
 venv/
 build/
 dist/
-
 # node
 node_modules/
 cloudflare_app/.wrangler/
-
 # build output
 *.zip
 *.exe
 *.bin
-
-owner_data/
-serp_config.json
-*.db
-.env
-__pycache__/
-
-owner_data/
-serp_config.json
-*.db
-.env
-__pycache__/

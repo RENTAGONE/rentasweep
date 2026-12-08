@@ -1,4 +1,4 @@
-# RentaScout by RENTAGONE v7.1
+# RentaScout by RENTAGONE v7.1.2
 # One repository, one push: Cloudflare Git integration builds the Worker from
 # src/worker.js and publishes public/ as static assets on the same origin.
 
@@ -18,7 +18,8 @@ not_found_handling = "single-page-application"
 enabled = true
 
 [vars]
-LATEST_VERSION = "7.1.0"
+APP_BRAND_NAME = "RentaSweep"
+LATEST_VERSION = "7.1.2"
 PUBLIC_ORIGIN = "https://rentascout-cloud.rentagone-social.workers.dev"
 GATEWAY = "lemonsqueezy"
 PRICE_PRO = "$29/mo"
@@ -26,13 +27,16 @@ PRICE_AGENCY = "$79/mo"
 DOWNLOAD_BASE = "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download"
 PAYMENT_INSTRUCTIONS = "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
 UPDATE_NOTICE = ""
+PAYMENTS_ENABLED = "false"
+PUBLIC_SIGNUP_ENABLED = "false"
+EMAIL_AUTH_ENABLED = "false"
 
 # D1 database. Create it once, then paste the id printed by:
 #   wrangler d1 create rentascout
 [[d1_databases]]
 binding = "DB"
 database_name = "rentascout"
-database_id = "24b6ca72-d218-4110-aa47-603257573b73"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
 # Secrets are set with `wrangler secret put NAME`, never committed:
 #   SESSION_HMAC_SECRET   shared secret used by the thin client

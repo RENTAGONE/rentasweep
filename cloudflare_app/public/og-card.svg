@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0A0A0B"/>
+  <rect x="40" y="40" width="1120" height="550" fill="none" stroke="#26262B" stroke-width="1"/>
+  <text x="80" y="180" font-family="Space Grotesk, sans-serif" font-size="72" font-weight="700" fill="#FAFAFA">RentaScout</text>
+  <text x="80" y="260" font-family="Plus Jakarta Sans, sans-serif" font-size="32" fill="#8E8E98">Factual conversion audits, not guesswork</text>
+  <text x="80" y="560" font-family="JetBrains Mono, monospace" font-size="24" fill="#FF4F00">BY RENTAGONE</text>
+  <circle cx="1080" cy="120" r="40" fill="#FF4F00" opacity="0.2"/>
+  <circle cx="1080" cy="120" r="20" fill="#FF4F00"/>
+</svg>

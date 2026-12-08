@@ -374,7 +374,7 @@ class TestFactSheet(unittest.TestCase):
         self.assertNotIn("estimated leak", text)
         self.assertNotIn("buy my pitch", text)
         self.assertNotIn("prefilled", text)
-        self.assertEqual(sheet["fact_sheet_version"], "7.1.0")
+        self.assertEqual(sheet["fact_sheet_version"], "7.1.2")
         self.assertGreater(sheet["conversion_friction"]["friction_score"], 0)
 
     def test_file_name_is_safe(self):
@@ -392,7 +392,7 @@ class TestConfigAndVersion(unittest.TestCase):
     def test_client_version(self):
         import main
 
-        self.assertEqual(main.VERSION, "7.1.0")
+        self.assertEqual(main.VERSION, "7.1.2")
 
     def test_schema_version_is_8(self):
         import storage
@@ -462,24 +462,22 @@ class TestPortalContract(unittest.TestCase):
         return read("cloudflare_app/public/" + name)
 
     def test_workspace_ids_exist(self):
-        page = self.html("app.html")
+        page = self.html("workspace.html")
         for element_id in (
-            "login-form", "workspace", "lead-rows", "lead-count", "filter-track",
-            "filter-status", "filter-search", "export-csv", "export-xlsx",
-            "install-command", "copy-install", "quota-limit", "quota-used",
-            "quota-left", "acc-plan", "acc-email", "lic-key", "ref-code",
-            "latest-version", "update-notice", "refresh", "logout", "ws-status",
+            "vault-locked", "workspace-main", "auth-email", "auth-code", "auth-verify",
+            "auth-status", "plan-badge", "signout-btn", "quota-bar-text", "quota-fill",
+            "sweep-country", "sweep-zone", "sweep-niche", "sweep-cmd", "filter-tabs",
+            "leads-tbody", "export-csv", "export-xlsx",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
     def test_admin_ids_exist(self):
-        page = self.html("admin.html")
+        page = self.html("hq.html")
         for element_id in (
-            "admin-secret", "admin-connect", "admin-refresh", "admin-status",
-            "m-users", "m-leads", "m-pending", "m-devices", "m-packs", "m-paid",
-            "queue-rows", "queue-count", "key-email", "key-plan", "key-action",
-            "key-run", "key-result", "pack-drop", "pack-file", "pack-result",
-            "broadcast-text", "broadcast-send",
+            "admin-secret", "admin-connect", "admin-status", "kpi-users", "kpi-devices",
+            "kpi-leads", "kpi-pending", "kpi-packs", "prov-email", "prov-plan",
+            "prov-devices", "prov-btn", "prov-result", "prov-otp", "prov-magic",
+            "upgrade-tbody", "inspect-email", "inspect-btn", "inspect-result",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
@@ -490,16 +488,16 @@ class TestPortalContract(unittest.TestCase):
         self.assertIn("data-checkout=", page)
 
     def test_asset_paths_resolve(self):
-        for page_name in ("index.html", "app.html", "admin.html"):
+        for page_name in ("index.html", "workspace.html", "hq.html"):
             page = self.html(page_name)
             for match in re.finditer(r'(?:src|href)="(/assets/[^"]+)"', page):
                 target = os.path.join(ROOT, "cloudflare_app", "public", match.group(1).lstrip("/"))
                 self.assertTrue(os.path.isfile(target), page_name + " -> " + match.group(1))
 
     def test_scripts_use_shared_core(self):
-        core = read("cloudflare_app/public/assets/app.js")
+        core = read("cloudflare_app/public/assets/ui.js")
         self.assertIn("window.RS = RS", core)
-        for script in ("app.js", "landing.js", "admin.js"):
+        for script in ("landing.js", "workspace.js", "hq.js"):
             text = read("cloudflare_app/public/assets/" + script)
             self.assertIn("RS.", text, script)
             self.assertNotIn("http://localhost", text, script)

@@ -1,0 +1,7 @@
+{
+  "entrypoint": "index.js",
+  "compatibilityDate": "2026-12-01",
+  "modules": [{ "name": "index.js", "type": "esm", "path": "./src/worker.js" }, { "name": "html_assets.js", "type": "esm", "path": "./src/html_assets.js" }],
+  "assetsDirectory": "./public",
+  "spa": false
+}

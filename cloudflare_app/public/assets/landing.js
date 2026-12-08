@@ -41,27 +41,27 @@
     ];
     host.innerHTML =
       '<div class="spread"><div><span class="eyebrow">Factual result</span>' +
-      '<h3 style="margin-top:4px">' + RS.escape(facts.site_url || "") + "</h3></div>" +
+      '<h3 style="margin-top:4px">' + RS.escapeHtml(facts.site_url || "") + "</h3></div>" +
       '<span class="pill ' + (score >= 60 ? "pill-danger" : score >= 30 ? "pill-warn" : "pill-accent") + '">' +
       score + '/100 friction</span></div>' +
       '<div class="score-bar" style="margin-top:12px"><div class="score-fill ' + tone +
       '" style="width:' + Math.min(100, score) + '%"></div></div>' +
-      '<div class="panel" style="margin-top:14px"><p class="small">' + RS.escape(audit.leak_summary || "") + "</p></div>" +
+      '<div class="panel" style="margin-top:14px"><p class="small">' + RS.escapeHtml(audit.leak_summary || "") + "</p></div>" +
       '<ul class="defects" style="margin-top:12px">' +
       (defects.length
-        ? defects.map((name) => '<li><span class="dot"></span><span><b>' + RS.escape(name) + "</b></span></li>").join("")
+        ? defects.map((name) => '<li><span class="dot"></span><span><b>' + RS.escapeHtml(name) + "</b></span></li>").join("")
         : '<li><span class="dot" style="background:#22c55e"></span><span><b>No verifiable defects found</b></span></li>') +
       "</ul>" +
       '<div class="table-wrap" style="margin-top:14px"><table><tbody>' +
       rows
         .map(
           (row) =>
-            "<tr><th style=\"width:44%\">" + RS.escape(row[0]) + "</th><td>" + RS.escape(row[1]) + "</td></tr>"
+            "<tr><th style=\"width:44%\">" + RS.escapeHtml(row[0]) + "</th><td>" + RS.escapeHtml(row[1]) + "</td></tr>"
         )
         .join("") +
       "</tbody></table></div>" +
       '<p class="tiny dim" style="margin-top:12px">' +
-      RS.escape(audit.capability_tier || "") + " | measured live, nothing estimated.</p>";
+      RS.escapeHtml(audit.capability_tier || "") + " | measured live, nothing estimated.</p>";
   }
 
   function renderTeasers(data) {
@@ -71,12 +71,12 @@
     host.innerHTML =
       '<div class="spread"><span class="eyebrow">Blind preview</span><span class="pill pill-warn">Sample</span></div>' +
       '<p class="small" style="margin-top:8px">' +
-      RS.escape((data && data.message) || "Add a real URL for a live audit.") +
+      RS.escapeHtml((data && data.message) || "Add a real URL for a live audit.") +
       "</p>" +
       teasers
         .map(
           (item) =>
-            '<div class="teaser locked" style="margin-top:10px">' + RS.escape(item.teaser) + "</div>"
+            '<div class="teaser locked" style="margin-top:10px">' + RS.escapeHtml(item.teaser) + "</div>"
         )
         .join("");
   }
@@ -107,7 +107,7 @@
       }
     } catch (err) {
       hint.textContent = "Could not run the audit right now.";
-      RS.toast(err.message, true);
+      RS.toast(err.message, "err");
     } finally {
       button.disabled = false;
     }
@@ -145,10 +145,10 @@
           if (url) {
             window.open(url, "_blank", "noopener");
           } else {
-            RS.toast("Owner has not set a checkout URL yet", true);
+            RS.toast("Owner has not set a checkout URL yet", "err");
           }
         } catch (err) {
-          RS.toast("Checkout unavailable", true);
+          RS.toast("Checkout unavailable", "err");
         }
       });
     }
@@ -158,7 +158,7 @@
         const email = el("co-email").value.trim();
         const trx = el("co-trx").value.trim();
         if (!email || !trx) {
-          RS.toast("Email and TRX ID are required", true);
+          RS.toast("Email and TRX ID are required", "err");
           return;
         }
         try {
@@ -176,7 +176,7 @@
           if (!response.ok) throw new Error(data.error || "Submission failed");
           RS.toast("TRX submitted. Approval is manual.");
         } catch (err) {
-          RS.toast(err.message, true);
+          RS.toast(err.message, "err");
         }
       });
     }
@@ -190,7 +190,7 @@
           await navigator.clipboard.writeText(el("install-code").textContent.trim());
           RS.toast("Command copied");
         } catch (err) {
-          RS.toast("Copy failed", true);
+          RS.toast("Copy failed", "err");
         }
       });
     }

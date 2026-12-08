@@ -1,7 +1,7 @@
 # Build compiled RentaScout v7.1 client binaries with Nuitka.
 #
 # Why Nuitka: buyers receive a standalone executable, never readable .py source.
-# Each job compiles client_v7_1/main.py with --standalone --onefile --lto=no, renames the
+# Each job compiles client_v7_1/main.py with --standalone --onefile, renames the
 # artifact per platform, and attaches all of them to one GitHub Release.
 #
 # Trigger: push a tag like v7.1.0, or run the workflow manually.
@@ -71,7 +71,7 @@ jobs:
         run: |
           python -m nuitka \
             --standalone \
-            --onefile --lto=no \
+            --onefile \
             --assume-yes-for-downloads \
             --enable-plugin=tk-inter \
             --nofollow-import-to=pytest \

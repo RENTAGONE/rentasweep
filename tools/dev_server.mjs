@@ -60,7 +60,7 @@ if (existsSync(packsFile)) {
 
 const env = {
   DB: makeD1(db),
-  LATEST_VERSION: "7.1.0",
+  LATEST_VERSION: "7.1.2",
   PUBLIC_ORIGIN: "",
   SESSION_HMAC_SECRET: process.env.SESSION_HMAC_SECRET || "dev-session-secret-change-me",
   ADMIN_SECRET: process.env.ADMIN_SECRET || "dev-admin-secret",
@@ -68,11 +68,14 @@ const env = {
   DISCORD_WEBHOOK: "",
   CHECKOUT_URL: "",
   PAYMENT_INSTRUCTIONS: "Development mode. Submit any TRX ID to test approval.",
-  DOWNLOAD_BASE: "https://github.com/OWNER/rentascout/releases/latest/download",
+  DOWNLOAD_BASE: "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download",
   UPDATE_NOTICE: "",
   GATEWAY: "lemonsqueezy",
   PRICE_PRO: "$29/mo",
   PRICE_AGENCY: "$79/mo",
+  PAYMENTS_ENABLED: "false",
+  PUBLIC_SIGNUP_ENABLED: "false",
+  EMAIL_AUTH_ENABLED: "false",
 };
 
 const TYPES = {
@@ -84,23 +87,25 @@ const TYPES = {
   ".png": "image/png",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
 };
 
 const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api"]);
 
 function isWorkerPath(pathname) {
-  return pathname.startsWith("/api/") || pathname === "/api" || WORKER_PATHS.has(pathname);
+  return pathname.startsWith("/api/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
+    pathname === "/robots.txt" || pathname === "/sitemap.xml";
 }
 
 function staticFile(pathname) {
-  const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, "");
-  const target = join(publicDir, clean === "/" ? "index.html" : clean);
-  if (!target.startsWith(publicDir)) return null;
-  if (existsSync(target) && statSync(target).isFile()) return target;
-  if (!extname(clean)) {
-    const shell = join(publicDir, "index.html");
-    if (existsSync(shell)) return shell;
-  }
+  const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/ , "");
+  let target = pathname;
+  if (pathname === "/") target = "/index.html";
+  else if (pathname === "/workspace") target = "/workspace.html";
+  else if (pathname === "/hq") target = "/hq.html";
+  const resolved = join(publicDir, target === "/" ? "index.html" : target.replace(/^\//, ""));
+  if (!resolved.startsWith(publicDir)) return null;
+  if (existsSync(resolved) && statSync(resolved).isFile()) return resolved;
   return null;
 }
 
@@ -117,13 +122,42 @@ const server = createServer(async (req, res) => {
         body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
       });
       const response = await worker.fetch(request, env, { waitUntil() {} });
+      // If worker returns 404 for clean routes that map to static files, fall back
+      if (response.status === 404 && (url.pathname === "/" || url.pathname === "/workspace" || url.pathname === "/hq")) {
+        const file = staticFile(url.pathname);
+        if (file) {
+          const data = readFileSync(file);
+          res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream", "cache-control": "no-store", "content-length": data.length });
+          res.end(data);
+          return;
+        }
+      }
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
       return;
     }
 
+    // Clean URL redirects
+    if (url.pathname === "/app" || url.pathname === "/app.html") {
+      res.writeHead(301, { location: "/workspace" });
+      res.end();
+      return;
+    }
+    if (url.pathname === "/admin" || url.pathname === "/admin.html") {
+      res.writeHead(301, { location: "/hq" });
+      res.end();
+      return;
+    }
     const file = staticFile(url.pathname);
     if (!file) {
+      // Custom 404
+      const notFoundFile = join(publicDir, "404.html");
+      if (existsSync(notFoundFile)) {
+        const data = readFileSync(notFoundFile);
+        res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-length": data.length });
+        res.end(data);
+        return;
+      }
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       res.end("Not found: " + url.pathname);
       return;

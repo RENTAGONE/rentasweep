@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HQ - RentaScout by RENTAGONE</title>
+  <script>document.documentElement.style.background="#0A0A0B";document.documentElement.style.color="#FAFAFA";</script>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <!-- Edge Heartbeat Bar -->
+  <div class="heartbeat-bar">
+    <span class="dot-live"></span>
+    <span>[ EDGE: ONLINE <span id="edge-ms" class="tabular">--</span>ms ]</span>
+    <span>|</span>
+    <span>[ RENTAGONE HQ ]</span>
+  </div>
+
+  <div class="wrap" style="padding:20px 0">
+    <!-- Admin secret connect bar -->
+    <div class="card cad-panel" style="margin-bottom:16px">
+      <span class="eyebrow">Admin Access</span>
+      <div class="row" style="margin-top:12px">
+        <input id="admin-secret" type="password" placeholder="Admin secret" style="flex:1" />
+        <button class="btn btn-primary" id="admin-connect">Connect</button>
+      </div>
+      <p class="tiny dim" id="admin-status" style="margin-top:8px"></p>
+    </div>
+
+    <!-- KPI cards -->
+    <div id="kpi-section" class="hidden">
+      <div class="grid grid-3" style="margin-bottom:16px">
+        <div class="metric"><div class="k">Users</div><div class="v" id="kpi-users">0</div></div>
+        <div class="metric"><div class="k">Devices</div><div class="v" id="kpi-devices">0</div></div>
+        <div class="metric"><div class="k">Synced Leads</div><div class="v" id="kpi-leads">0</div></div>
+        <div class="metric"><div class="k">Pending Requests</div><div class="v" id="kpi-pending">0</div></div>
+        <div class="metric"><div class="k">Packs</div><div class="v" id="kpi-packs">0</div></div>
+      </div>
+
+      <!-- Provision User -->
+      <div class="card cad-panel" style="margin-bottom:16px">
+        <span class="eyebrow">Provision User</span>
+        <div class="grid grid-3" style="gap:12px;margin-top:12px">
+          <label class="field">Email
+            <input id="prov-email" type="email" placeholder="user@example.com" />
+          </label>
+          <label class="field">Plan
+            <select id="prov-plan">
+              <option value="FREE">FREE</option>
+              <option value="PRO">PRO</option>
+              <option value="AGENCY">AGENCY</option>
+              <option value="OWNER">OWNER</option>
+            </select>
+          </label>
+          <label class="field">Max Devices
+            <input id="prov-devices" type="number" value="2" min="1" max="10" />
+          </label>
+        </div>
+        <button class="btn btn-primary" style="margin-top:12px" id="prov-btn">Grant Access and Generate Code</button>
+        <div id="prov-result" class="hidden" style="margin-top:12px">
+          <div class="panel">
+            <p class="small">OTP Code: <span id="prov-otp" class="tabular" style="font-size:18px;font-weight:700;color:var(--accent)"></span></p>
+            <p class="small" style="margin-top:8px">Magic URL: <span id="prov-magic" class="mono" style="font-size:11px;word-break:break-all"></span></p>
+            <button class="btn btn-sm btn-copy" style="margin-top:8px" onclick="RS.copyText(document.getElementById('prov-otp').textContent, this)">
+              <span class="check">&#10003;</span> Copy OTP
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upgrade Requests -->
+      <div class="card cad-panel" style="margin-bottom:16px">
+        <span class="eyebrow">Pending Upgrade Requests</span>
+        <div class="table-wrap" style="margin-top:12px">
+          <table>
+            <thead><tr><th>Email</th><th>Plan</th><th>Contact</th><th>Note</th><th>Actions</th></tr></thead>
+            <tbody id="upgrade-tbody">
+              <tr><td colspan="5" class="center small" style="padding:16px">No pending requests</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- User Inspector -->
+      <div class="card cad-panel" style="margin-bottom:16px">
+        <span class="eyebrow">User Inspector</span>
+        <div class="row" style="margin-top:12px">
+          <input id="inspect-email" type="email" placeholder="user@example.com" style="flex:1" />
+          <button class="btn btn-primary" id="inspect-btn">Lookup</button>
+        </div>
+        <div id="inspect-result" class="hidden" style="margin-top:12px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-host" class="toast-host"></div>
+  <script src="/assets/ui.js"></script>
+  <script src="/assets/hq.js"></script>
+</body>
+</html>

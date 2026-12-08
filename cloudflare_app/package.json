@@ -1,6 +1,6 @@
 {
   "name": "rentascout-cloud",
-  "version": "7.1.0",
+  "version": "7.1.2",
   "private": true,
   "description": "RentaScout by RENTAGONE v7.1 Cloudflare Workers, D1 and portal",
   "type": "module",

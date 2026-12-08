@@ -118,7 +118,7 @@ const env = {
   DB: makeD1(db),
   SESSION_HMAC_SECRET: SECRET,
   ADMIN_SECRET: ADMIN,
-  LATEST_VERSION: "7.1.0",
+  LATEST_VERSION: "7.1.2",
   LS_WEBHOOK_SECRET: LS_SECRET,
   DISCORD_WEBHOOK: "",
   PUBLIC_ORIGIN: HOST,
@@ -169,7 +169,7 @@ let firstSession = null;
   const data = await response.json();
   check("session ok flag", data.ok === true);
   check("plan is FREE for a new email", data.payload.account.plan === "FREE");
-  check("latest version advertised", data.payload.latest_version === "7.1.0");
+  check("latest version advertised", data.payload.latest_version === "7.1.2");
   check("quota limit is 15", data.payload.quota.limit === 15);
   check("one pack unlocked", data.payload.unlocked_packs.length === 1);
   const zones = data.payload.unlocked_packs[0].zones;
@@ -381,7 +381,7 @@ async function score(leads) {
   const response = await request(env, "/api/leads/sync", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: await signedSync(email, [lead({ place_id: "ChIJsync1" }), lead({ place_id: "ChIJsync2" })]),
+    body: await signedSync(email, [lead({ place_id: "ChIJsync1", site_url: "https://sync1.example", phone: "+880 1712-111111" }), lead({ place_id: "ChIJsync2", site_url: "https://sync2.example", phone: "+880 1712-222222" })]),
   });
   const data = await response.json();
   check("signed lead sync accepted", response.status === 200, String(response.status));
@@ -538,7 +538,7 @@ async function score(leads) {
   const shellBody = await shell.text();
   check("install.sh served", shell.status === 200 && shellBody.includes("rentagone"));
   check("install.sh registers rg", shellBody.includes("rg"));
-  check("install.sh mentions the version", shellBody.includes("7.1.0"));
+  check("install.sh mentions the version", shellBody.includes("7.1.2"));
 
   const ps1 = await request(env, "/install.ps1");
   const ps1Body = await ps1.text();
@@ -546,7 +546,7 @@ async function score(leads) {
 
   const health = await request(env, "/api/health");
   const healthBody = await health.json();
-  check("health endpoint", health.status === 200 && healthBody.version === "7.1.0");
+  check("health endpoint", health.status === 200 && healthBody.version === "7.1.2");
 
   const preflight = await worker.fetch(
     new Request(HOST + "/api/session", { method: "OPTIONS", headers: { origin: HOST } }),

@@ -1,10 +1,13 @@
--- RentaScout by RENTAGONE v7.1 - Cloudflare D1 schema
--- Every table is indexed for the hot read paths so a single API invocation stays
--- well inside the D1 free plan: 5M rows read per day, 100k rows written per day,
--- and at most 50 queries per invocation.
+-- RentaScout by RENTAGONE v7.1.2 - Cloudflare D1 schema
+-- Multi-tenant B2B SaaS: users, branches, scoped leads, DNC, jobs.
+-- Every hot read path is indexed so one API invocation stays inside the D1
+-- free plan: 5M rows read/day, 100k rows written/day, 50 queries/invocation.
 --
 -- Apply with:
 --   wrangler d1 execute rentascout --remote --file=./schema.sql
+--
+-- Safe migrations (ALTER TABLE ... ADD COLUMN) are applied once per isolate
+-- cold start by the Worker so an existing D1 table upgrades in place.
 
 PRAGMA foreign_keys = ON;
 
@@ -13,12 +16,23 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   name TEXT,
   plan TEXT NOT NULL DEFAULT 'FREE',
+  role TEXT NOT NULL DEFAULT 'member',
+  branch_id INTEGER,
+  max_devices INTEGER NOT NULL DEFAULT 2,
+  token_version INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active',
+  agency_name TEXT DEFAULT '',
+  agency_contact TEXT DEFAULT '',
+  booking_url TEXT DEFAULT '',
+  api_key_hash TEXT,
+  webhook_url TEXT DEFAULT '',
   license_key TEXT UNIQUE,
   allowed_countries TEXT DEFAULT '',
   daily_used INTEGER NOT NULL DEFAULT 0,
   daily_reset_at TEXT,
   monthly_used INTEGER NOT NULL DEFAULT 0,
   monthly_reset_at TEXT,
+  god_tier_used INTEGER NOT NULL DEFAULT 0,
   referral_code TEXT UNIQUE,
   referred_by TEXT,
   disabled INTEGER NOT NULL DEFAULT 0,
@@ -27,15 +41,35 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_license ON users(license_key);
 CREATE INDEX IF NOT EXISTS idx_users_plan ON users(plan);
+CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id);
 CREATE INDEX IF NOT EXISTS idx_users_referral ON users(referral_code);
 
+CREATE TABLE IF NOT EXISTS branches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  region_code TEXT DEFAULT '',
+  default_channels_json TEXT DEFAULT '[]',
+  monthly_lead_cap INTEGER NOT NULL DEFAULT 0,
+  branding_name TEXT DEFAULT '',
+  branding_contact TEXT DEFAULT '',
+  booking_url TEXT DEFAULT '',
+  commission_split_pct REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_branches_owner ON branches(owner_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_branches_status ON branches(status);
+
 CREATE TABLE IF NOT EXISTS devices (
-  device_hash TEXT PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_hash TEXT UNIQUE,
+  device_id TEXT,
   user_id INTEGER NOT NULL,
   device_name TEXT,
   trial_claimed INTEGER NOT NULL DEFAULT 0,
   last_seen_at TEXT NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
 CREATE INDEX IF NOT EXISTS idx_devices_seen ON devices(last_seen_at);
@@ -43,28 +77,78 @@ CREATE INDEX IF NOT EXISTS idx_devices_seen ON devices(last_seen_at);
 CREATE TABLE IF NOT EXISTS leads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
+  branch_id INTEGER,
   place_hash TEXT NOT NULL,
+  proof_id TEXT,
+  business_name TEXT,
+  niche TEXT,
+  country TEXT,
+  zone TEXT,
   track TEXT,
+  is_god_tier INTEGER NOT NULL DEFAULT 0,
+  website TEXT,
+  normalized_domain TEXT,
+  phone TEXT,
+  primary_channel TEXT DEFAULT 'none',
+  channels_json TEXT DEFAULT '[]',
+  email TEXT,
+  social_url TEXT,
+  rating REAL DEFAULT 0,
+  reviews_count INTEGER DEFAULT 0,
+  friction_score INTEGER DEFAULT 0,
+  defect_flags_json TEXT DEFAULT '[]',
+  score_breakdown_json TEXT DEFAULT '{}',
+  ttfb_ms INTEGER DEFAULT 0,
+  pipeline_status TEXT DEFAULT 'New',
+  deal_value REAL DEFAULT 0,
+  deal_currency TEXT DEFAULT '',
+  pitched_at TEXT,
+  notes TEXT,
+  first_seen_at TEXT,
+  last_audited_at TEXT,
+  score_delta INTEGER DEFAULT 0,
   tier TEXT,
   capability_tier TEXT,
-  business_name TEXT,
-  phone TEXT,
-  email TEXT,
-  zone TEXT,
-  country TEXT,
-  friction_score INTEGER DEFAULT 0,
   leak_summary TEXT,
   status TEXT DEFAULT 'LOCKED',
   payload_json TEXT,
+  proof_views INTEGER NOT NULL DEFAULT 0,
+  last_viewed_at TEXT,
   synced_at TEXT NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   UNIQUE (user_id, place_hash)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_user_place ON leads(user_id, place_hash);
+CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain);
+CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at);
+CREATE INDEX IF NOT EXISTS idx_leads_territory ON leads(user_id, branch_id, country, zone);
+CREATE INDEX IF NOT EXISTS idx_leads_proof ON leads(proof_id);
+CREATE INDEX IF NOT EXISTS idx_leads_branch ON leads(branch_id);
 CREATE INDEX IF NOT EXISTS idx_leads_user_track ON leads(user_id, track);
-CREATE INDEX IF NOT EXISTS idx_leads_user_zone ON leads(user_id, zone);
 CREATE INDEX IF NOT EXISTS idx_leads_user_synced ON leads(user_id, synced_at);
-CREATE INDEX IF NOT EXISTS idx_leads_user_score ON leads(user_id, friction_score);
+
+CREATE TABLE IF NOT EXISTS dnc_list (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  branch_id INTEGER,
+  normalized_domain TEXT,
+  phone TEXT,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dnc_scope ON dnc_list(user_id, branch_id, normalized_domain, phone);
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  branch_id INTEGER,
+  job_type TEXT NOT NULL,
+  payload_json TEXT,
+  status TEXT NOT NULL DEFAULT 'queued',
+  result_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, created_at);
 
 CREATE TABLE IF NOT EXISTS country_packs (
   slug TEXT PRIMARY KEY,
@@ -103,14 +187,62 @@ CREATE INDEX IF NOT EXISTS idx_sessions_created ON sessions(created_at);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER,
-  kind TEXT NOT NULL,
+  kind TEXT,
   detail TEXT,
+  actor TEXT,
+  action TEXT,
+  meta_json TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT,
   updated_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  email TEXT,
+  code_hash TEXT NOT NULL,
+  magic_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_email ON auth_tokens(email);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS device_codes (
+  device_code TEXT PRIMARY KEY,
+  code TEXT,
+  user_code TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  device_name TEXT,
+  user_id INTEGER,
+  approved_user_id INTEGER,
+  approved_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_codes_user_code ON device_codes(user_code);
+CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON device_codes(expires_at);
+
+CREATE TABLE IF NOT EXISTS upgrade_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  email TEXT,
+  plan TEXT NOT NULL,
+  requested_plan TEXT,
+  contact_handle TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  created_at TEXT NOT NULL,
+  reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_upgrade_requests_status ON upgrade_requests(status, created_at);

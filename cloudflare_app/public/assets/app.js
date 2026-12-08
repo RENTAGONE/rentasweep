@@ -336,7 +336,7 @@
       el("lic-key").textContent = account.license_key || "not issued";
       el("ref-code").textContent = account.referral_code || "not issued";
       el("ws-email-hint").textContent = account.email || "";
-      el("latest-version").textContent = payload.latest_version || "7.1.0";
+      el("latest-version").textContent = payload.latest_version || "7.1.2";
       const notice = el("update-notice");
       if (payload.update_notice) {
         notice.textContent = payload.update_notice;

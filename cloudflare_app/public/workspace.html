@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workspace - RentaScout by RENTAGONE</title>
+  <script>document.documentElement.style.background="#0A0A0B";document.documentElement.style.color="#FAFAFA";</script>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <!-- Edge Heartbeat Bar -->
+  <div class="heartbeat-bar">
+    <span class="dot-live"></span>
+    <span>[ EDGE: ONLINE <span id="edge-ms" class="tabular">--</span>ms ]</span>
+    <span>|</span>
+    <span>[ AUDIO: <button id="audio-toggle" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:11px">OFF</button> ]</span>
+    <span>|</span>
+    <span>Quota: <span id="quota-text" class="tabular">--</span></span>
+  </div>
+
+  <!-- Vault Locked (shown when unauthenticated) -->
+  <div id="vault-locked" class="hidden" style="min-height:calc(100vh - 28px);display:flex;align-items:center;justify-content:center">
+    <div class="card cad-panel" style="max-width:420px;width:90%">
+      <span class="eyebrow">Vault Locked</span>
+      <h2 style="margin-top:8px">Sign in to your workspace</h2>
+      <p class="small" style="margin-top:8px">Enter your email and the 6-digit code sent to you.</p>
+      <div class="stack" style="gap:12px;margin-top:16px">
+        <label class="field">Email
+          <input id="auth-email" type="email" placeholder="you@clinicgrowth.com" />
+        </label>
+        <label class="field">6-digit code
+          <input id="auth-code" type="text" placeholder="123456" maxlength="6" />
+        </label>
+        <button class="btn btn-primary btn-block" id="auth-verify">Verify and enter</button>
+        <p class="tiny dim" id="auth-status"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace (shown when authenticated) -->
+  <div id="workspace-main" class="hidden">
+    <div class="wrap" style="padding:20px 0">
+      <div class="spread" style="margin-bottom:16px">
+        <div>
+          <span class="eyebrow">Workspace</span>
+          <h2 style="margin-top:4px">Lead CRM</h2>
+        </div>
+        <div class="row">
+          <span class="pill pill-accent" id="plan-badge">FREE</span>
+          <button class="btn btn-sm btn-ghost" id="signout-btn">Sign out</button>
+        </div>
+      </div>
+
+      <!-- Quota bar -->
+      <div class="card cad-panel" style="margin-bottom:16px">
+        <div class="spread">
+          <span class="small">Daily quota</span>
+          <span class="tabular" id="quota-bar-text">0 / 15</span>
+        </div>
+        <div class="score-bar" style="margin-top:8px">
+          <div class="score-fill" id="quota-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- CLI Sweep Builder -->
+      <div class="card cad-panel" style="margin-bottom:16px">
+        <span class="eyebrow">CLI Sweep Builder</span>
+        <div class="grid grid-3" style="gap:12px;margin-top:12px">
+          <label class="field">Country
+            <select id="sweep-country"></select>
+          </label>
+          <label class="field">Zone
+            <select id="sweep-zone"></select>
+          </label>
+          <label class="field">Niche
+            <input id="sweep-niche" type="text" placeholder="dental clinic" />
+          </label>
+        </div>
+        <div class="codebox" id="sweep-cmd" style="margin-top:12px">rentagone sweep --country bd --zone banani --niche "dental"</div>
+        <button class="btn btn-sm btn-copy" style="margin-top:8px" onclick="RS.copyText(document.getElementById('sweep-cmd').textContent, this)">
+          <span class="check">&#10003;</span> Copy command
+        </button>
+      </div>
+
+      <!-- Filter tabs -->
+      <div class="tab-pill" id="filter-tabs" style="margin-bottom:16px">
+        <div class="pill-indicator"></div>
+        <button class="active" data-filter="all">All</button>
+        <button data-filter="track-c">Track C</button>
+        <button data-filter="god">GOD-TIER</button>
+      </div>
+
+      <!-- Lead table -->
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Business</th>
+              <th>Zone</th>
+              <th>Score</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="leads-tbody">
+            <tr><td colspan="5" class="center small" style="padding:24px">Loading leads...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Export buttons -->
+      <div class="row" style="margin-top:16px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-export" id="export-csv">Export CSV</button>
+        <button class="btn btn-sm btn-export" id="export-xlsx">Export XLSX</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-host" class="toast-host"></div>
+  <script src="/assets/ui.js"></script>
+  <script>
+    // Zero-flash handled in head
+    // Magic link consumption
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var hash = window.location.hash;
+      var magic = params.get("magic");
+      if (hash && hash.indexOf("magic=") !== -1) {
+        magic = hash.split("magic=")[1].split("&")[0];
+      }
+      if (magic) {
+        // Auto-verify
+        fetch("/api/auth/verify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: "", magic: magic })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          if (data.ok) {
+            window.history.replaceState({}, "", "/workspace");
+            location.reload();
+          }
+        }).catch(function () {});
+      }
+    })();
+  </script>
+  <script src="/assets/workspace.js"></script>
+</body>
+</html>

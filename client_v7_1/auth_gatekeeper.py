@@ -211,6 +211,77 @@ def save_account(account, config=None):
     return path
 
 
+def login(config=None, ui=None):
+    """Device-code auth flow: start, display code, poll until approved."""
+    config = config or {}
+    url = str(config.get("backend_url") or "").strip().rstrip("/")
+    if not url:
+        if ui:
+            ui.say("Set the backend URL first (Settings or Quick Setup).", "red")
+        return None
+    device = device_id()
+    os_info = platform.system() + " " + platform.machine()
+    start_payload = {"device_id": device, "os_info": os_info}
+    try:
+        response = requests.post(url + "/api/auth/device/start", json=start_payload, timeout=10)
+        data = response.json() if response.ok else {}
+    except Exception as err:
+        if ui:
+            ui.say("Device start failed: " + str(err), "red")
+        return None
+    if not data.get("ok"):
+        if ui:
+            ui.say("Device start rejected: " + str(data.get("error") or data.get("message") or "unknown"), "red")
+        return None
+    user_code = data.get("user_code")
+    device_code = data.get("device_code")
+    approval_url = url + "/workspace/device?code=" + str(user_code)
+    if ui:
+        ui.banner("Device approval required")
+        ui.say("Code: " + str(user_code), "bold")
+        ui.say("Open: " + approval_url)
+        ui.say("Approve in your browser, then this CLI will continue.")
+    else:
+        print("Code: " + str(user_code))
+        print("Open: " + approval_url)
+    # Poll
+    deadline = time.time() + 15 * 60
+    while time.time() < deadline:
+        time.sleep(3)
+        try:
+            poll_resp = requests.post(url + "/api/auth/device/poll", json={"device_code": device_code}, timeout=10)
+            poll_data = poll_resp.json() if poll_resp.ok else {}
+        except Exception:
+            continue
+        status = poll_data.get("status")
+        if status == "pending":
+            continue
+        if status == "approved":
+            account = {
+                "email": str(poll_data.get("email") or "").strip(),
+                "plan": str(poll_data.get("plan") or "FREE").strip(),
+                "device_id": device,
+                "device_token": str(poll_data.get("device_token") or "").strip(),
+                "backend_url": url,
+                "active": True,
+                "source": "device_auth",
+            }
+            config["backend_url"] = url
+            config["device_id"] = device
+            config.save() if hasattr(config, "save") else None
+            save_account(account, config)
+            if ui:
+                ui.say("Approved. Logged in as " + account["email"] + " (" + account["plan"] + ").", "green")
+            return account
+        # error
+        if ui:
+            ui.say("Poll failed: " + str(poll_data.get("message") or poll_data.get("error") or "unknown"), "red")
+        return None
+    if ui:
+        ui.say("Device approval timed out.", "red")
+    return None
+
+
 def register(email, name, market, config=None, backfill_days=0, today=None):
     """Create a local trial account. No manual approval is required."""
     now = today or _now()
@@ -665,7 +736,7 @@ def request_session(account, config=None, requested_country=""):
     }
 
 
-def update_banner(config=None, current_version="7.1.0"):
+def update_banner(config=None, current_version="7.1.2"):
     """Return a short remote update notice when the backend advertises a newer build."""
     config = config or {}
     latest = str(

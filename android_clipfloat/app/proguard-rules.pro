@@ -1,0 +1,3 @@
+-keep class com.clipfloat.** { *; }
+-keepclassmembers class * implements android.os.Parcelable { *; }
+-dontwarn kotlinx.coroutines.**

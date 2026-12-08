@@ -41,7 +41,7 @@ from markets.geocoder import geocode_custom_place
 from providers import AllProvidersFailed, build_waterfalls
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION = "7.1.0"
+VERSION = "7.1.2"
 CHECKPOINT_KEY = "sweep_checkpoint"
 COLS = min(46, shutil.get_terminal_size((46, 24)).columns)
 _WAKE_HELD = False
@@ -2976,11 +2976,23 @@ def main():
     parser.add_argument("--teasers", action="store_true", help="print blind teaser cards for locked rows and exit")
     parser.add_argument("--plain", action="store_true", help="force ANSI output even if rich is installed")
     parser.add_argument("--version", action="store_true", help="print version and exit")
+    parser.add_argument("--login", action="store_true", help="run device-code login and exit")
+    parser.add_argument("command", nargs="?", default=None, help="positional command: login, sweep, doctor, version")
     args = parser.parse_args()
 
-    if args.version:
+    if args.version or (args.command == "version"):
         print("RentaScout by RENTAGONE v" + VERSION)
         return 0
+    if args.login or (args.command == "login"):
+        cfg = app_config.load_config()
+        if not str(cfg.get("backend_url") or "").strip():
+            cfg["backend_url"] = "https://rentascout-cloud.rentagone-social.workers.dev"
+            cfg.save()
+        account = auth_gatekeeper.login(cfg, ui=None)
+        if account:
+            print("Logged in as " + str(account.get("email")))
+            return 0
+        return 2
     if args.self_test:
         return run_cli_tests()
     if args.export_client:
