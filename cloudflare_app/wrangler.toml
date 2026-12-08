@@ -23,7 +23,7 @@ PUBLIC_ORIGIN = "https://rentascout-cloud.rentagone-social.workers.dev"
 GATEWAY = "lemonsqueezy"
 PRICE_PRO = "$29/mo"
 PRICE_AGENCY = "$79/mo"
-DOWNLOAD_BASE = "https://github.com/OWNER/rentascout/releases/latest/download"
+DOWNLOAD_BASE = "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download"
 PAYMENT_INSTRUCTIONS = "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
 UPDATE_NOTICE = ""
 

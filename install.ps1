@@ -9,7 +9,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$Base = if ($env:RENTASCOUT_BASE) { $env:RENTASCOUT_BASE } else { "https://github.com/OWNER/rentascout/releases/latest/download" }
+$Base = if ($env:RENTASCOUT_BASE) { $env:RENTASCOUT_BASE } else { "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download" }
 $BinDir = Join-Path $env:LOCALAPPDATA "RentaScout"
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 

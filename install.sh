@@ -15,7 +15,7 @@
 set -eu
 
 VERSION="${RENTASCOUT_VERSION:-7.1.0}"
-BASE="${RENTASCOUT_BASE:-https://github.com/OWNER/rentascout/releases/latest/download}"
+BASE="${RENTASCOUT_BASE:-https://github.com/RENTAGONE/rentascout-releases/releases/latest/download}"
 BIN_DIR="${RENTASCOUT_BIN_DIR:-$HOME/.local/bin}"
 mkdir -p "$BIN_DIR"
 
