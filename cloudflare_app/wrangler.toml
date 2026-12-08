@@ -19,7 +19,7 @@ enabled = true
 
 [vars]
 LATEST_VERSION = "7.1.0"
-PUBLIC_ORIGIN = ""
+PUBLIC_ORIGIN = "https://rentascout-cloud.rentagone-social.workers.dev"
 GATEWAY = "lemonsqueezy"
 PRICE_PRO = "$29/mo"
 PRICE_AGENCY = "$79/mo"
