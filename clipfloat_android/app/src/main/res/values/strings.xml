@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">ClipFloat</string>
-    <string name="save_to_clipfloat">Save to ClipFloat</string>
-    <string name="share_to_clipfloat">ClipFloat</string>
-    <string name="a11y_label">ClipFloat Auto-Inject</string>
-    <string name="a11y_description">Optional. Lets ClipFloat put text into the focused input of the foreground app and tap Send. ClipFloat never reads, stores or transmits screen content and has no internet access. If this is off, ClipFloat works through the clipboard.</string>
-</resources>
