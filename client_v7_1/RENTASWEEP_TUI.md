@@ -1,0 +1,59 @@
+# RentaSweep TUI
+
+Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`.
+
+No flags are needed. With no command it opens a menu, pairs the device if needed, and walks you through a scan.
+
+## Layouts
+
+| Profile | When | Look |
+| --- | --- | --- |
+| Desktop | Windows, macOS, Linux with 84 or more columns | Framed header with four telemetry tiles, live six column table, boxed summary |
+| Termux | `TERMUX_VERSION` set, or under 65 columns | One column capped at 38 characters, two line status bar, one line ticker |
+
+Force one with `--compact` or `--wide`. Linux terminals between 65 and 83 columns use the compact layout so nothing wraps.
+
+Menus take arrow keys and Enter. In the compact layout every menu row also has a number key, `0` is Custom Area Worldwide, and `/` starts a filter. On desktop, just type to filter.
+
+## Demo
+
+`python rentasweep_cli.py --demo` runs the whole flow offline with simulated pairing, discovery, audits and server answers.
+Add `--yes` to accept defaults without prompts, and `--compact` or `--wide` to check each layout.
+
+## Commands
+
+`login`, `status`, `sweep`, `sync`, `leads`, `dnc list|add`, `export`, `logout`, plus `--doctor` and `--version`.
+Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--compact`, `--wide`, `--demo`, `--yes`.
+
+`sweep --country uk_gb --zone "Harley Street" --niche roofers --limit 25` runs without the wizard.
+`--place "any city"` resolves offline from saved places, pack zones and city centers, otherwise it asks for coordinates once and remembers them in `markets/custom_places.json`.
+
+## Notes
+
+- Scores, channels and phone types shown in the scan table are the server values, read back after each sync batch.
+- The Sniper Tag column is a label built from those server values: AD BURN, RICH NO SITE, DIRECT MOBILE, RECEPTION.
+- `dnc list` merges the device signed `GET /api/dnc` list into `rentasweep_state.json`. `dnc add` writes the local list first, then sends the same entry to `POST /api/dnc` when an account and HMAC secret are present. An offline add still works and stays local.
+- The HMAC secret comes from `--hmac-secret`, `RENTASWEEP_HMAC_SECRET` or the config file. It is never written to the account file.
+
+## Discovery
+
+Two modes run inside the TUI:
+
+- Free Mode uses `client_v7_1/ddgs.py` and DuckDuckGo local listings. No key is needed. It needs the optional `requests` package.
+- SerpApi Mode uses your own key from `--serp-key` or `SERPAPI_KEY`. It reuses `client_v7_1/discovery.py` so each niche term is normalized and sent once per page, and it falls back to `markets/custom_places.json` when a place has no coordinates.
+
+With no `--mode`, a key selects SerpApi Mode and no key selects Free Mode. Force one with `--mode free`, `--mode serp` or `--free`.
+
+## Endpoints
+
+The TUI signs every call the same way as `cloudflare_app/src/worker.js`:
+
+- `POST /api/leads/sync` for batched lead writes, with `/api/ingest` as the Worker alias and `/api/leads/batch` as the last fallback for older deployments. Bodies carry `email`, `leads`, `timestamp`, `nonce` and `signature`.
+- `GET /api/leads` with a signed query of `email`, `limit`, `offset`, `track`, `status`, `zone`, `q`, `timestamp`, `nonce` and `signature`.
+- `GET /api/dnc` and `POST /api/dnc` with the same device HMAC.
+- Device pairing: `POST /api/auth/device/start`, then poll `POST /api/auth/device/poll`. Open the printed `/workspace/device?code=RS-XXXX` link to approve.
+- `--doctor` checks health, the HMAC secret, the account file, the signed session, the signed leads and DNC reads, and the export folder.
+
+## Tests
+
+`python -m unittest discover -s tests -v` from this folder. The tests run offline.
