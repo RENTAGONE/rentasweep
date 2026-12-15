@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>Docs | RentaSweep</title>
+<meta name="description" content="The RentaSweep CLI and outreach field manual: install, pairing, sweeps, sync, Do Not Contact and proof cards.">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/docs">Docs</a>
+      <a href="/login">Log In</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
+      <a class="btn btn-primary" href="/signup">Start Free</a>
+      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
+    <ul class="menu-list">
+      <li><a href="/docs">Docs</a></li>
+      <li><a href="/changelog">Changelog</a></li>
+      <li><a href="/status">Status</a></li>
+      <li><a href="/login">Log In</a></li>
+      <li><a href="/workspace">Workspace</a></li>
+      <li><button type="button" data-theme-open>Theme and accent</button></li>
+    </ul>
+    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+  </div>
+</dialog>
+
+<main id="main">
+<div class="wrap section"><div class="doc-grid"><nav aria-label="On this page"><ul class="toc"><li><a href="#start">Quick start</a></li><li><a href="#install">Install</a></li><li><a href="#pair">Pair a device</a></li><li><a href="#sweep">Run a sweep</a></li><li><a href="#discovery">Discovery sources</a></li><li><a href="#sync">Sync and quota</a></li><li><a href="#dnc">Do Not Contact</a></li><li><a href="#proof">Proof Cards</a></li><li><a href="#outreach">Outreach workflow</a></li><li><a href="#reference">Command reference</a></li><li><a href="#trouble">Troubleshooting</a></li></ul></nav><article class="prose">
+<p class="eyebrow">Field manual</p>
+<h1>RentaSweep CLI and outreach manual</h1>
+<p class="lede">Everything between installing the CLI and sending a pitch. The CLI scans an area for a niche, audits each business website, and syncs the leads to your workspace where you work them.</p>
+
+<h2 id="start">Quick start</h2>
+<ol>
+  <li>Install the CLI with the one liner for your system.</li>
+  <li>Run <code>rentasweep</code>. It prints a device code like <code>RS-1234</code>.</li>
+  <li>Approve the code on the <a href="/device">device page</a> while signed in.</li>
+  <li>Pick a country, a district, a niche and a batch size. The scan runs and syncs on its own.</li>
+  <li>Open the <a href="/workspace">workspace</a> and work the leads.</li>
+</ol>
+<p>No account yet? <a href="/signup">Request access</a>. FREE accounts start from the CLI.</p>
+
+<h2 id="install">Install</h2>
+<p>Installers are served from this site at <code>/install.sh</code> and <code>/install.ps1</code> and fetch the release build from <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+<h3>macOS, Termux and Linux</h3>
+<div class="cmd"><code data-cmd="unix"><span class="prompt">$</span><span class="cmd-text"></span></code><button class="btn btn-copy btn-primary" type="button" data-copy-cmd="unix">Copy</button></div>
+<p>On macOS the installer finds <code>python3</code>, builds an isolated virtual environment at <code>~/.rentasweep/venv</code>, and writes the launcher <code>~/.local/bin/rentasweep</code>. It never runs Homebrew, apt-get, pkg, or sudo, so an externally managed Python is never touched. The same isolated layout works on Linux and Termux.</p>
+<h3>Windows PowerShell</h3>
+<div class="cmd"><code data-cmd="win"><span class="prompt">PS&gt;</span><span class="cmd-text"></span></code><button class="btn btn-copy btn-primary" type="button" data-copy-cmd="win">Copy</button></div>
+<p>On Android, install Termux first. The CLI is pure Python on top of one small library, so nothing compiles on a phone.</p>
+
+<h2 id="pair">Pair a device</h2>
+<p>The first run shows a box with an <code>RS-XXXX</code> code and an approval link. Approve it in the workspace, on the device page, or by opening the link. The CLI polls on its own and stores the approval in a local account file with owner only permissions.</p>
+<ul>
+  <li>Codes last 15 minutes and work once.</li>
+  <li>Each plan has a device limit. Remove a device you no longer use before pairing another.</li>
+  <li><code>rentasweep logout</code> forgets this device. The device id stays, so re-pairing does not use a new slot.</li>
+</ul>
+
+<h2 id="sweep">Run a sweep</h2>
+<p>Run <code>rentasweep</code> with no flags for the guided wizard: country pack or a custom area anywhere, a district, any niche keyword, then a batch of 10, 25 or 50. To skip the wizard, pass the same choices as flags.</p>
+<div class="cmd"><code><span class="prompt">$</span><span>rentasweep sweep --country uk_gb --zone "Harley Street" --niche roofers --limit 25</span></code><button class="btn btn-copy" type="button" data-copy-text="rentasweep sweep --country uk_gb --zone &quot;Harley Street&quot; --niche roofers --limit 25">Copy</button></div>
+<p>For a place that is not in a pack use <code>--place "any city"</code>. Places resolve offline from saved places, pack zones and city centers. If nothing matches, give coordinates once, for example <code>--place "51.52,-0.15"</code>.</p>
+<p>The CLI has two layouts, picked on start. Desktop shows a framed header and a live table. Termux shows a narrow one line ticker. Force one with <code>--wide</code> or <code>--compact</code>, and try the whole flow offline with <code>--demo</code>.</p>
+
+<h2 id="discovery">Discovery sources</h2>
+<table><thead><tr><th>Source</th><th>Cost</th><th>What you get</th></tr></thead><tbody>
+<tr><td>Free path (DuckDuckGo)</td><td>No key, no credits</td><td>Business names and sites from public results, fewer structured fields such as ratings and phone numbers.</td></tr>
+<tr><td>SerpApi, your own key</td><td>Uses your SerpApi credits</td><td>Maps results with ratings, review counts and phone numbers. Pass the key with <code>--serp-key</code> or the <code>SERPAPI_KEY</code> variable. It is never stored.</td></tr>
+</tbody></table>
+<p>The free path is fine to learn the flow. Use your own key when phone numbers matter, because direct mobile numbers drive the best outreach.</p>
+
+<h2 id="sync">Sync and quota</h2>
+<p>Leads sync in signed batches of up to 100. Scores, channels and phone types shown in the live table come back from the server after each batch, so what you see matches the workspace.</p>
+<ul>
+  <li>FREE allows 15 leads per day. PRO allows 1,500 per month and 30 GOD-TIER unlocks per month. AGENCY has unlimited leads and 200 GOD-TIER unlocks per month.</li>
+  <li>Leads past your quota arrive locked. Upgrade from the workspace to unlock them.</li>
+  <li>If a sync fails, leads stay in the local outbox. Run <code>rentasweep sync</code> to send them again.</li>
+</ul>
+
+<h2 id="dnc">Do Not Contact</h2>
+<p>Suppress a domain or phone and it is skipped from then on. Suppression in the workspace is saved on the server and applied at every sync. The CLI also keeps a local list: <code>rentasweep dnc add --domain example.com</code> and <code>rentasweep dnc list</code>. Always honour requests from businesses to stop contact.</p>
+
+<h2 id="proof">Proof Cards</h2>
+<p>Every lead has a public proof card at <code>/p/</code> followed by its proof id. It shows the measured defects without any login. Copy the link from the lead's fact sheet and send it with your pitch. The workspace counts proof views and shows the last view time, so you know when a prospect opened it.</p>
+
+<h2 id="outreach">Outreach workflow</h2>
+<ol>
+  <li>Open the workspace and sort by friction. Use the filter bar for AD BURN, RICH NO SITE, DIRECT MOBILE and RECEPTION leads.</li>
+  <li>Start Focus Mode. The strongest channel is the big button. Keys: J next, K back, W work the channel, C copy the pitch, F fact sheet.</li>
+  <li>Pick a pitch language: English, Banglish or Taglish. Each gives an initial pitch, a day 3 follow up and a cold email.</li>
+  <li>For reception lines, use the gatekeeper script to ask for the principal's name and direct WhatsApp, then save it in the lead note.</li>
+  <li>Set the status as you go. Deal value and currency are saved with the lead.</li>
+</ol>
+
+<h2 id="reference">Command reference</h2>
+<div class="tbl-scroll"><table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>rentasweep</code></td><td>Guided menu and wizard</td></tr>
+<tr><td><code>login</code></td><td>Pair this device</td></tr>
+<tr><td><code>status</code></td><td>Account, plan and quota</td></tr>
+<tr><td><code>sweep</code></td><td>Scan an area. Flags: <code>--country --zone --place --niche --limit --deep</code></td></tr>
+<tr><td><code>sync</code></td><td>Send queued leads. Flag: <code>--limit</code></td></tr>
+<tr><td><code>leads</code></td><td>List synced leads. Flags: <code>--track --status --limit</code></td></tr>
+<tr><td><code>dnc list</code>, <code>dnc add</code></td><td>Local do not contact list</td></tr>
+<tr><td><code>export</code></td><td>Write leads to a file. Flags: <code>--format csv|xlsx|json --out</code></td></tr>
+<tr><td><code>logout</code></td><td>Forget this device</td></tr>
+<tr><td><code>--doctor</code>, <code>--version</code></td><td>Check the whole chain, print the version</td></tr>
+</tbody></table></div>
+<p>Global flags: <code>--api --account --hmac-secret --serp-key --json --compact --wide --demo --yes</code>.</p>
+
+<h2 id="trouble">Troubleshooting</h2>
+<ul>
+  <li>Run <code>rentasweep --doctor</code> first. It checks the API, the secret, the account file and signed <code>/api/leads</code> and <code>/api/dnc</code> round trips.</li>
+  <li><strong>INVALID_CODE</strong> on sync usually means the HMAC secret is wrong.</li>
+  <li><strong>RATE_LIMITED</strong> shows a retry time. Wait it out, nothing is lost.</li>
+  <li><strong>TIER_LOCKED</strong> means a plan or device limit was reached.</li>
+  <li>The <a href="/status">status page</a> shows whether the edge itself is responding.</li>
+</ul>
+</article></div></div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
+      </div>
+      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
+      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+    </div>
+    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+  </div>
+</footer>
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var origin = /^https?:$/.test(location.protocol) ? location.origin : 'https://your-domain';
+  var cmds = { unix: 'curl -fsSL ' + origin + '/install.sh | sh', win: 'irm ' + origin + '/install.ps1 | iex' };
+  RS.qsa('[data-cmd]').forEach(function (c) { RS.qs('.cmd-text', c).textContent = cmds[c.getAttribute('data-cmd')]; });
+  RS.qsa('[data-copy-cmd]').forEach(function (b) { b._rsCopy = function () { return cmds[b.getAttribute('data-copy-cmd')]; }; });
+});
+</script>
+</body>
+</html>
