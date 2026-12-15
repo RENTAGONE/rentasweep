@@ -1,5 +1,5 @@
 /**
- * RentaScout by RENTAGONE v7.1 - Cloudflare Worker API.
+ * RentaSweep by RENTAGONE v7.1 - Cloudflare Worker API.
  *
  * Bindings (wrangler.toml):
  *   DB                    D1 database
@@ -200,6 +200,19 @@ function normalPlan(value) {
   return PLANS.includes(plan) ? plan : "FREE";
 }
 
+// Owner only preview. The header is read only for an authenticated OWNER and is
+// ignored for every other plan, so no user can widen their own access.
+function previewPlanFor(request, user) {
+  const base = normalPlan(user && user.plan);
+  if (base !== "OWNER") return base;
+  const requested = String((request && request.headers.get("x-preview-tier")) || "").trim().toUpperCase();
+  return PLANS.includes(requested) ? requested : base;
+}
+
+function huntOwnerAgencyEnabled(env) {
+  return String(env.HUNT_OWNER_AGENCY_ENABLED || "false") === "true";
+}
+
 function intOrZero(value) {
   const number = parseInt(value, 10);
   return Number.isFinite(number) ? number : 0;
@@ -254,7 +267,7 @@ async function verifyQuerySignature(url, secret) {
 async function allPacks(env, ctx, allowedCountries) {
   // Edge Cache keeps D1 reads low: one cached pack document per tier bucket.
   const cacheKey = new Request(
-    "https://rentascout.internal/packs/" + (allowedCountries || "all"),
+    "https://rentasweep.internal/packs/" + (allowedCountries || "all"),
     { method: "GET" }
   );
   const cached = await cacheMatch(cacheKey);
@@ -403,7 +416,7 @@ function capabilityTier(lead) {
   const highTicket = ["implant", "invisalign", "laser", "dermatolog", "ivf",
     "fertility", "hair transplant", "orthodont", "cosmetic", "aesthetic", "lasik"]
     .some((marker) => hay.includes(marker));
-  const multi = ["branch", "outlet", "chain", "locations", "group of clinics"]
+  const multi = ["branch", "outlet", "chain", "locations", "group of locations"]
     .some((marker) => hay.includes(marker)) || intOrZero(lead.branch_count) >= 2;
   if (highTicket) return "High-Ticket Specialist";
   if (multi) return "Multi-Branch Chain";
@@ -502,6 +515,7 @@ async function findUser(env, email, licenseKey) {
 function quotaFor(plan, user) {
   const today = todayUtc();
   const month = monthUtc();
+  const bonus = Math.max(0, intOrZero(user.bonus_unlocks));
   let dailyUsed = intOrZero(user.daily_used);
   let monthlyUsed = intOrZero(user.monthly_used);
   if (String(user.daily_reset_at || "").slice(0, 10) !== today) {
@@ -514,9 +528,9 @@ function quotaFor(plan, user) {
     return { limit: -1, used: dailyUsed, remaining: -1, dailyUsed, monthlyUsed };
   }
   if (plan === "PRO") {
-    return { limit: PRO_MONTHLY, used: monthlyUsed, remaining: Math.max(0, PRO_MONTHLY - monthlyUsed), dailyUsed, monthlyUsed };
+    return { limit: PRO_MONTHLY + bonus, used: monthlyUsed, remaining: Math.max(0, PRO_MONTHLY + bonus - monthlyUsed), dailyUsed, monthlyUsed };
   }
-  return { limit: FREE_DAILY, used: dailyUsed, remaining: Math.max(0, FREE_DAILY - dailyUsed), dailyUsed, monthlyUsed };
+  return { limit: FREE_DAILY + bonus, used: dailyUsed, remaining: Math.max(0, FREE_DAILY + bonus - dailyUsed), dailyUsed, monthlyUsed };
 }
 
 async function bumpUsage(env, user, plan, unlockedCount) {
@@ -576,6 +590,7 @@ async function ensureUser(env, payload) {
   if (!user) {
     const license = String(payload.license_key || "").trim();
     const referral = String(payload.referral_code || "").trim();
+    const ownCode = "RS-REF-" + randomHex(2).toUpperCase();
     await env.DB.prepare(
       "INSERT INTO users (email, name, plan, license_key, allowed_countries, referral_code, referred_by, created_at) " +
         "VALUES (?, ?, 'FREE', ?, '', ?, ?, ?)"
@@ -584,8 +599,8 @@ async function ensureUser(env, payload) {
         mail,
         String(payload.name || "").slice(0, 80),
         license || null,
-        referral || null,
-        String(payload.referred_by || "") || null,
+        ownCode,
+        String(payload.referred_by || referral || "") || null,
         nowIso()
       )
       .run();
@@ -707,6 +722,55 @@ async function handleSession(env, ctx, request) {
   return json({ ok: true, payload: signed, signature, latest_version: signed.latest_version });
 }
 
+// Manual payment rails. Prices stay in billing_config; these are the send-to
+// details an owner fills in per deployment. No secret is exposed here.
+function paymentMethods(env) {
+  return {
+    bkash: { currency: "BDT", label: "bKash Send Money", number: String(env.PAY_BKASH_NUMBER || "") },
+    nagad: { currency: "BDT", label: "Nagad Send Money", number: String(env.PAY_NAGAD_NUMBER || "") },
+    usdt: { currency: "USD", label: "USDT", network: String(env.PAY_USDT_NETWORK || "TRC20"), address: String(env.PAY_USDT_ADDRESS || "") },
+    payoneer: { currency: "USD", label: "Payoneer", email: String(env.PAY_PAYONEER_EMAIL || "") },
+  };
+}
+
+// Four manual rails in the shape the v2 portal reads: name, copyable account
+// and a short note. Owner values come from deployment variables; when a rail is
+// not configured yet, support@rentasweep.com is the copyable contact handle.
+function paymentRails(env) {
+  const m = paymentMethods(env);
+  const support = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
+  return [
+    {
+      name: "bKash",
+      account: String(m.bkash.number || support),
+      note: m.bkash.number ? "Send Money, then submit the transaction ID in your upgrade request." : "Message " + support + " for the bKash Send Money number.",
+      currency: "BDT",
+      enabled: true,
+    },
+    {
+      name: "Nagad",
+      account: String(m.nagad.number || support),
+      note: m.nagad.number ? "Send Money, then submit the transaction ID in your upgrade request." : "Message " + support + " for the Nagad Send Money number.",
+      currency: "BDT",
+      enabled: true,
+    },
+    {
+      name: "USDT",
+      account: String(m.usdt.address || support),
+      note: m.usdt.address ? "Send on the " + m.usdt.network + " network only." : "Message " + support + " for the USDT wallet address and network.",
+      currency: "USD",
+      enabled: true,
+    },
+    {
+      name: "Payoneer",
+      account: String(m.payoneer.email || support),
+      note: "Send the Payoneer payment, then submit the transaction ID in your upgrade request.",
+      currency: "USD",
+      enabled: true,
+    },
+  ];
+}
+
 function billingConfig(env, plan) {
   return {
     plans: {
@@ -720,6 +784,7 @@ function billingConfig(env, plan) {
       env.PAYMENT_INSTRUCTIONS ||
         "Send bKash or Nagad to the owner number, then submit the TRX ID in Account."
     ),
+    payment_methods: paymentMethods(env),
     plan,
   };
 }
@@ -839,7 +904,7 @@ async function handleLeadsSync(env, ctx, request) {
   }
   const nonce = String(payload.nonce || "").trim();
   if (nonce) {
-    const nonceKey = new Request("https://rentascout.internal/nonce/" + encodeURIComponent(String(payload.email || "anon")) + "/" + encodeURIComponent(nonce), { method: "GET" });
+    const nonceKey = new Request("https://rentasweep.internal/nonce/" + encodeURIComponent(String(payload.email || "anon")) + "/" + encodeURIComponent(nonce), { method: "GET" });
     if (await cacheMatch(nonceKey)) return json({ ok: false, code: "NONCE_REPLAY", error: "nonce replay rejected" }, 401);
     // Cache denied on managed runtimes: fall back to a unique sessions row.
     let replay = false;
@@ -884,6 +949,7 @@ async function handleLeadsSync(env, ctx, request) {
   const statements = [];
   let godTagged = 0;
   const staged = [];
+  const batchBenchmark = benchmarkLine(uniqueLeads);
   // One query loads prior friction scores; avoids a per-lead D1 hit.
   const prevMap = new Map();
   try {
@@ -896,12 +962,45 @@ async function handleLeadsSync(env, ctx, request) {
     if (!placeKey) continue;
     const placeHash = await sha256Hex(String(placeKey));
     const domain = normalizedDomain(raw.website || raw.site_url || "");
-    const channelLinks = extractChannelLinks(raw.homepage_html || raw.html || "");
+    const html = String(raw.homepage_html || raw.html || "");
+    const channelLinks = extractEngineChannelLinks(html);
     const country = String(raw.country || "").slice(0, 80);
     const preset = channelsForCountry(raw.country_code || country);
+    const packMatched = hasPackPreset(raw.country_code || country);
+    const order = packMatched ? preset : [];
+    const phoneRaw = String(scored.phone || "");
+    const phoneInfo = classifyPhone(phoneRaw, raw.country_code || raw.country || "");
+    const reception = isMobileType(phoneInfo.type) ? "" : phoneInfo.e164;
+    let secondary = "";
+    // A reception or toll free line is kept, never discarded. Look for a direct
+    // mobile number in the same first party HTML and promote it.
+    if (reception) {
+      for (const candidate of extractPhoneCandidates(html)) {
+        const info = classifyPhone(candidate, phoneInfo.country || raw.country || "");
+        if (isMobileType(info.type) && info.e164 !== phoneInfo.e164) {
+          secondary = info.e164;
+          if (!channelLinks.whatsapp) channelLinks.whatsapp = "https://wa.me/" + info.e164.replace(/\D/g, "");
+          break;
+        }
+      }
+    }
     const verified = Object.keys(channelLinks);
-    const channels = Array.from(new Set([...verified, ...preset])).filter((c) => c !== "instagram");
-    const primary = verified.find((c) => preset.includes(c)) || channels[0] || "email";
+    const channels = (packMatched
+      ? Array.from(new Set([...verified, ...preset]))
+      : rankChannels(channelLinks, [], phoneInfo.type)
+    ).slice(0, 8);
+    const primary = pickPrimaryChannel(channelLinks, order, phoneInfo.type);
+    const audit = auditLead(
+      {
+        ...scored,
+        primary_channel: primary,
+        phone: secondary || phoneInfo.e164 || phoneRaw,
+        phone_type: phoneInfo.type,
+        reception_number: reception,
+        secondary_phone: secondary,
+      },
+      { html }
+    );
     const rating = parseFloat(raw.rating || 0) || 0;
     const reviews = intOrZero(raw.reviews || raw.reviews_count);
     const god = (rating >= 4.3 && reviews >= 40 && (String(raw.track || "") === "Track C" || intOrZero(scored.friction_score) >= 70)) || scored.god;
@@ -910,26 +1009,36 @@ async function handleLeadsSync(env, ctx, request) {
     const prevScore = prevMap.has(placeHash) ? prevMap.get(placeHash) : null;
     const delta = prevScore === null ? 0 : intOrZero(scored.friction_score) - prevScore;
     const defects = defectList(scored).map((item) => ({ code: item[0], label: item[1] }));
+    // Merge the universal audit tags so the proof card and pitch show them too.
+    for (const tag of audit.defects) {
+      if (!defects.some((d) => d.code === tag.code)) {
+        defects.push({ code: tag.code, label: tag.code.replace(/_/g, " ").toLowerCase() });
+      }
+    }
     staged.push({
       scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects,
-      rating, reviews, branchId, raw,
+      rating, reviews, branchId, raw, phoneInfo, reception, secondary, audit,
     });
   }
   for (const item of staged) {
-    const { scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects, rating, reviews, branchId: bId, raw } = item;
+    const { scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects, rating, reviews, branchId: bId, raw, phoneInfo, reception, secondary, audit } = item;
     statements.push(
       env.DB.prepare(
         "INSERT INTO leads (user_id, branch_id, place_hash, proof_id, business_name, niche, country, zone, track, is_god_tier, " +
           "website, normalized_domain, phone, primary_channel, channels_json, email, social_url, rating, reviews_count, friction_score, " +
-          "defect_flags_json, score_breakdown_json, ttfb_ms, tier, capability_tier, leak_summary, status, payload_json, first_seen_at, last_audited_at, score_delta, synced_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "defect_flags_json, score_breakdown_json, ttfb_ms, tier, capability_tier, leak_summary, phone_type, reception_number, " +
+          "secondary_phone, tech_stack, outreach_url, money_leak_summary, place_id, benchmark_line, status, payload_json, first_seen_at, last_audited_at, score_delta, synced_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT(user_id, place_hash) DO UPDATE SET branch_id = excluded.branch_id, proof_id = excluded.proof_id, " +
           "business_name = excluded.business_name, niche = excluded.niche, country = excluded.country, zone = excluded.zone, track = excluded.track, " +
           "is_god_tier = excluded.is_god_tier, website = excluded.website, normalized_domain = excluded.normalized_domain, phone = excluded.phone, " +
           "primary_channel = excluded.primary_channel, channels_json = excluded.channels_json, email = excluded.email, social_url = excluded.social_url, " +
           "rating = excluded.rating, reviews_count = excluded.reviews_count, friction_score = excluded.friction_score, defect_flags_json = excluded.defect_flags_json, " +
           "score_breakdown_json = excluded.score_breakdown_json, ttfb_ms = excluded.ttfb_ms, tier = excluded.tier, capability_tier = excluded.capability_tier, " +
-          "leak_summary = excluded.leak_summary, status = excluded.status, payload_json = excluded.payload_json, last_audited_at = excluded.last_audited_at, " +
+          "leak_summary = excluded.leak_summary, phone_type = excluded.phone_type, reception_number = excluded.reception_number, " +
+          "secondary_phone = excluded.secondary_phone, tech_stack = excluded.tech_stack, outreach_url = excluded.outreach_url, " +
+          "money_leak_summary = excluded.money_leak_summary, place_id = excluded.place_id, benchmark_line = excluded.benchmark_line, " +
+          "status = excluded.status, payload_json = excluded.payload_json, last_audited_at = excluded.last_audited_at, " +
           "score_delta = excluded.score_delta, synced_at = excluded.synced_at"
       ).bind(
         user.id, bId, placeHash, proofId,
@@ -939,14 +1048,21 @@ async function handleLeadsSync(env, ctx, request) {
         String(raw.website || raw.site_url || "").slice(0, 300), domain, String(scored.phone || "").slice(0, 40),
         primary, JSON.stringify(channels), String(scored.email_found || scored.email || "").slice(0, 160),
         String(raw.social_url || "").slice(0, 300), rating, reviews,
-        intOrZero(scored.friction_score), JSON.stringify(defects), JSON.stringify(DEFECT_WEIGHTS), intOrZero(raw.ttfb_ms),
-        String(scored.tier || ""), String(scored.capability_tier || ""), String(scored.leak_summary || ""),
-        String(raw.status || "LOCKED").slice(0, 20), JSON.stringify(scored), nowIso(), nowIso(), delta, nowIso()
+        intOrZero(scored.friction_score), JSON.stringify(defects), JSON.stringify({ weights: DEFECT_WEIGHTS, audit_tags: audit.defect_codes, dead_links: audit.dead_links, tech_stack: audit.tech_stack }), intOrZero(raw.ttfb_ms),
+        String(scored.tier || ""), String(scored.capability_tier || ""), String(audit.money_leak_summary || scored.leak_summary || ""),
+        String(phoneInfo.type || "UNKNOWN"), reception, secondary, audit.tech_stack, audit.outreach_url,
+        String(audit.money_leak_summary || ""), String(raw.place_id || raw.place_hash || raw.key || "").slice(0, 200),
+        batchBenchmark,
+        String(raw.status || "LOCKED").slice(0, 20), JSON.stringify({ ...scored, audit }), nowIso(), nowIso(), delta, nowIso()
       )
     );
   }
   // One batch call counts as one query against the per-invocation limit.
   if (statements.length) await env.DB.batch(statements);
+  // First live sync after device pairing turns a pending referral into credit.
+  if (statements.length) {
+    try { await creditReferral(env, user); } catch (err) {}
+  }
 
   // Outbound webhook for AGENCY accounts, wrapped so it never blocks the reply.
   if (normalPlan(user.plan) === "AGENCY" && String(user.webhook_url || "").trim() && staged.length) {
@@ -961,6 +1077,52 @@ async function handleLeadsSync(env, ctx, request) {
     ctx.waitUntil(env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'leads_sync', ?, ?, 'leads.sync', ?, ?)").bind(user.id, "synced " + statements.length, user.email, JSON.stringify({ synced: statements.length, skipped: skippedDnc, god: godTagged }), nowIso()).run().catch(() => {}));
   }
   return json({ ok: true, synced: statements.length, skipped_dnc: skippedDnc, god_tier: godTagged });
+}
+
+const SNIPER_CODES = ["BURNING_AD_SPEND", "RICH_NO_WEBSITE", "DIRECT_MOBILE", "RECEPTION"];
+// CRM statuses accepted by the single and bulk endpoints. Demo and Lost are the
+// v2 portal labels; Demo Sent and Dropped stay for rows written by older builds.
+const PIPELINE_STATUSES = ["New", "Pitched", "Replied", "Demo", "Demo Sent", "Closed", "Lost", "Dropped"];
+
+function flagCodeList(value) {
+  let list = value;
+  if (typeof list === "string") {
+    try { list = JSON.parse(list); } catch (err) { list = list.split(/[,|]/); }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => String(item && typeof item === "object" ? (item.code || item.id || item.tag || item.name || "") : item || "").toUpperCase().trim()).filter(Boolean);
+}
+
+// Backend sniper tags for one stored lead. Defect codes written by the audit
+// engine are authoritative; the field fallbacks mirror the v2 client so the
+// same four codes render before and after a reload.
+function sniperTagsFor(row, payload) {
+  const out = [];
+  function add(code) {
+    const c = String(code || "").toUpperCase().trim();
+    if (SNIPER_CODES.indexOf(c) > -1 && out.indexOf(c) === -1) out.push(c);
+  }
+  const rawTags = payload && payload.sniper_tags;
+  flagCodeList(rawTags).forEach(add);
+  const flagSource = row.defect_flags_json != null ? row.defect_flags_json : (payload && payload.defect_flags);
+  const codes = flagCodeList(flagSource);
+  codes.forEach(add);
+  if (codes.indexOf("BURNING_AD_SPEND") === -1 && String(flagSource || "").toLowerCase().indexOf("wasted_ad_pixel") > -1) add("BURNING_AD_SPEND");
+  if (codes.indexOf("RICH_NO_WEBSITE") === -1) {
+    const website = String(row.website || (payload && payload.website) || "").trim();
+    const rating = Number(row.rating || (payload && payload.rating) || 0);
+    const reviews = Number(row.reviews_count || (payload && (payload.reviews_count || payload.reviews)) || 0);
+    if (!website && rating >= 4.3 && reviews >= 30) add("RICH_NO_WEBSITE");
+  }
+  if (codes.indexOf("DIRECT_MOBILE") === -1 && String(row.phone_type || "").toUpperCase() === "MOBILE") add("DIRECT_MOBILE");
+  if (codes.indexOf("RECEPTION") === -1 && (row.reception_number || String(row.primary_channel || "").toLowerCase() === "call")) add("RECEPTION");
+  return out;
+}
+
+function followupDueFor(row) {
+  if (String(row.pipeline_status || "") !== "Pitched") return false;
+  const stamp = Date.parse(String(row.pitched_at || ""));
+  return Number.isFinite(stamp) && Date.now() - stamp >= 3 * 86400000;
 }
 
 async function handleLeadsList(env, request) {
@@ -994,8 +1156,18 @@ async function handleLeadsList(env, request) {
     binds.push(zone);
   }
   if (status) {
-    clauses.push("status = ?");
-    binds.push(status);
+    // The v2 portal uses Demo and Lost while older data uses Demo Sent and
+    // Dropped. Both spellings select the same rows.
+    if (status === "Demo") {
+      clauses.push("pipeline_status IN (?, ?)");
+      binds.push("Demo", "Demo Sent");
+    } else if (status === "Lost") {
+      clauses.push("pipeline_status IN (?, ?)");
+      binds.push("Lost", "Dropped");
+    } else {
+      clauses.push("pipeline_status = ?");
+      binds.push(status);
+    }
   }
   if (search) {
     clauses.push("(business_name LIKE ? OR zone LIKE ?)");
@@ -1012,13 +1184,15 @@ async function handleLeadsList(env, request) {
     "SELECT id, branch_id, proof_id, track, tier, capability_tier, business_name, niche, phone, email, zone, country, " +
       "primary_channel, channels_json, website, normalized_domain, social_url, rating, reviews_count, is_god_tier, " +
       "friction_score, defect_flags_json, pipeline_status, deal_value, deal_currency, pitched_at, notes, score_delta, " +
-      "leak_summary, status, proof_views, last_viewed_at, payload_json, synced_at FROM leads WHERE " +
+      "leak_summary, status, proof_views, last_viewed_at, phone_type, reception_number, secondary_phone, tech_stack, " +
+      "outreach_url, money_leak_summary, hot_view, next_followup_at, followup_step, owner_name, owner_title, " +
+      "owner_confidence, owner_profiles_json, place_id, payload_json, synced_at FROM leads WHERE " +
       clauses.join(" AND ") +
       " ORDER BY friction_score DESC, synced_at DESC LIMIT ? OFFSET ?"
   )
     .bind(...binds, limit, offset)
     .all();
-  const plan = normalPlan(user.plan);
+  const plan = previewPlanFor(request, user);
   const quota = quotaFor(plan, user);
   const godLimit = plan === "FREE" ? 0 : plan === "PRO" ? 30 : plan === "AGENCY" ? 200 : -1;
   let godCount = 0;
@@ -1040,7 +1214,10 @@ async function handleLeadsList(env, request) {
       godCount += 1;
       if (godLimit >= 0 && godCount > godLimit) hide = true;
     }
-    return hide ? redactLead(lead) : lead;
+    const shaped = hide ? redactLead(lead) : lead;
+    shaped.sniper_tags = hide ? [] : sniperTagsFor(row, payload);
+    shaped.followup_due = hide ? false : followupDueFor(row);
+    return shaped;
   });
   return json({ ok: true, leads, count: leads.length, total: intOrZero(user.monthly_used) });
 }
@@ -1085,16 +1262,16 @@ async function auditExternal(url) {
   try {
     const parsed = new URL(target);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { site_url: target, fetched: false, error: "SSRF_BLOCKED: invalid protocol" };
+      return { facts: { site_url: target, fetched: false, error: "SSRF_BLOCKED: invalid protocol" }, html: "" };
     }
     if (parsed.username || parsed.password) {
-      return { site_url: target, fetched: false, error: "SSRF_BLOCKED: credentials in URL" };
+      return { facts: { site_url: target, fetched: false, error: "SSRF_BLOCKED: credentials in URL" }, html: "" };
     }
     if (isBlockedHost(parsed.hostname)) {
-      return { site_url: target, fetched: false, error: "SSRF_BLOCKED: blocked host" };
+      return { facts: { site_url: target, fetched: false, error: "SSRF_BLOCKED: blocked host" }, html: "" };
     }
   } catch (err) {
-    return { site_url: target, fetched: false, error: "SSRF_BLOCKED: invalid URL" };
+    return { facts: { site_url: target, fetched: false, error: "SSRF_BLOCKED: invalid URL" }, html: "" };
   }
   const facts = {
     site_url: target,
@@ -1108,13 +1285,13 @@ async function auditExternal(url) {
     schema_types: [],
     missing_ai_schema: true,
   };
-  if (!target) return facts;
+  if (!target) return { facts, html: "" };
   const started = Date.now();
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
     const response = await fetch(target, {
-      headers: { "user-agent": "RentaScout-FactAudit/7.1" },
+      headers: { "user-agent": "RentaSweep-FactAudit/7.1" },
       redirect: "follow",
       signal: controller.signal,
       cf: { cacheTtl: 0 },
@@ -1147,6 +1324,7 @@ async function auditExternal(url) {
           break;
         }
       }
+      facts.site_bytes = consumed;
       try {
         await reader.cancel();
       } catch (err) {
@@ -1158,7 +1336,7 @@ async function auditExternal(url) {
     facts.channel_links = extractChannelLinks(html);
     facts.mixed_content = /(?:src|href)=["']http:\/\//i.test(html) && response.url.startsWith("https://");
     facts.dead_cta = /href=["']#["']/i.test(html) && !/<form/i.test(html);
-    facts.has_localbusiness_jsonld = /"@type"\s*:\s*"(LocalBusiness|MedicalClinic|Dentist)"/i.test(html);
+    facts.has_localbusiness_jsonld = /"@type"\s*:\s*"(LocalBusiness|Organization|Store|ProfessionalService)"/i.test(html);
     const copyright = html.match(/(?:©|&copy;|copyright)\s*(?:20\d{2})(?:\s*-(20\d{2}))?/i);
     facts.stale_copyright = Boolean(copyright && copyright[2] && intOrZero(copyright[2]) < 2024);
     facts.fetched = Boolean(html);
@@ -1180,36 +1358,76 @@ async function auditExternal(url) {
     if (low.includes("analytics.tiktok.com")) pixels.push("TikTok Pixel");
     facts.ad_pixels = pixels;
     const types = [];
-    for (const type of ["LocalBusiness", "MedicalClinic", "Dentist", "FAQPage"]) {
+    for (const type of ["LocalBusiness", "Organization", "Store", "FAQPage"]) {
       if (html.includes(type)) types.push(type);
     }
     facts.schema_types = types;
     facts.missing_ai_schema = types.length === 0;
+    facts.tech_stack = detectTechStack(html);
+    // Verify a few same origin links so the live box reports exact dead URLs.
+    const hrefs = [];
+    try {
+      const baseHost = new URL(response.url).host;
+      const hrefRe = /href=["']([^"']+)["']/gi;
+      let hrefMatch;
+      while ((hrefMatch = hrefRe.exec(html)) && hrefs.length < 6) {
+        try {
+          const link = new URL(hrefMatch[1], response.url).toString();
+          if (new URL(link).host === baseHost && !hrefs.includes(link)) hrefs.push(link);
+        } catch (err) {}
+      }
+      const dead = [];
+      await Promise.all(hrefs.map(async (link) => {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 2500);
+          const probe = await fetch(link, { method: "HEAD", redirect: "follow", signal: ctrl.signal });
+          clearTimeout(timer);
+          if (probe.status >= 400) dead.push({ url: link, reason: "http_" + probe.status });
+        } catch (err) {
+          dead.push({ url: link, reason: "fetch_failed" });
+        }
+      }));
+      facts.dead_links = dead.slice(0, 3);
+    } catch (err) {
+      facts.dead_links = [];
+    }
   } catch (err) {
     facts.error = String(err && err.message ? err.message : err).slice(0, 120);
     facts.load_seconds = Number(((Date.now() - started) / 1000).toFixed(2));
   }
-  return facts;
+  return { facts, html: typeof html === "string" ? html : "" };
 }
 
 async function handleSandbox(env, request) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   if (!sandboxLimiter(ip)) {
-    return json({ ok: false, error: "rate limited, try again in a minute" }, 429);
+    return json({ ok: false, code: "RATE_LIMITED", error: "rate limited, try again in a minute" }, 429);
   }
   const url = new URL(request.url);
   const target = url.searchParams.get("url") || "";
-  const niche = String(url.searchParams.get("niche") || "dental").slice(0, 40);
+  const niche = String(url.searchParams.get("niche") || "local services").slice(0, 40);
   const city = String(url.searchParams.get("city") || "Dhaka").slice(0, 40);
 
   if (target) {
-    const facts = await auditExternal(target);
+    const { facts, html } = await auditExternal(target);
+    const countryHint = url.searchParams.get("country") || "";
+    const preset = channelsForCountry(countryHint);
+    const phoneInfo = classifyPhone(url.searchParams.get("phone") || "", countryHint);
+    const primary = pickPrimaryChannel(facts.channel_links || {}, preset, phoneInfo.type);
+    const name = String(url.searchParams.get("name") || "Scanned website").slice(0, 80);
     const lead = scoreLead({
       ...facts,
-      name: String(url.searchParams.get("name") || "Scanned website").slice(0, 80),
+      name,
       zone: city,
       track: "Track B",
+      primary_channel: primary,
+      phone: url.searchParams.get("phone") || "",
     });
+    const audit = auditLead(
+      { ...facts, name, zone: city, track: "Track B", primary_channel: primary, phone: url.searchParams.get("phone") || "" },
+      { html, dead_links: facts.dead_links }
+    );
     return json({
       ok: true,
       live: true,
@@ -1217,12 +1435,17 @@ async function handleSandbox(env, request) {
       audit: {
         friction_score: lead.friction_score,
         friction_max: 100,
-        leak_summary: lead.leak_summary,
-        leak_count: lead.leak_count,
-        defect_codes: defectList(lead).map((item) => item[0]),
+        leak_summary: audit.money_leak_summary,
+        leak_count: audit.defects.length,
+        defect_codes: audit.defect_codes,
+        money_leaks: audit.defects.map((d) => ({ code: d.code, impact: d.impact })),
         capability_tier: lead.capability_tier,
-        primary_channel: (() => { const preset = channelsForCountry(url.searchParams.get("country") || ""); const verified = Object.keys(facts.channel_links || {}); return verified.find((c) => preset.includes(c)) || preset[0]; })(),
-        channels: channelsForCountry(url.searchParams.get("country") || ""),
+        primary_channel: primary,
+        channels: preset,
+        phone_type: phoneInfo.type,
+        tech_stack: audit.tech_stack,
+        dead_links: audit.dead_links,
+        outreach_url: audit.outreach_url,
         facts,
       },
     });
@@ -1234,7 +1457,7 @@ async function handleSandbox(env, request) {
     redactLead({
       track: "Track C",
       zone: city,
-      capability_tier: niche.toLowerCase().includes("dental") ? "High-Ticket Specialist" : "Multi-Branch Chain",
+      capability_tier: "Multi-Branch Chain",
       followers: 12400,
       views: 88000,
       leak_count: 3,
@@ -1268,8 +1491,8 @@ async function provisionUser(env, email, plan, maxDevices) {
   let user = await findUser(env, mail);
   if (!user) {
     await env.DB.prepare(
-      "INSERT INTO users (email, name, plan, max_devices, token_version, status, created_at) VALUES (?, '', ?, ?, 1, 'active', ?)"
-    ).bind(mail, normalPlanValue, devices, nowIso()).run();
+      "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', ?, ?, 1, 'active', ?, ?)"
+    ).bind(mail, normalPlanValue, devices, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
     user = await findUser(env, mail);
   } else {
     await env.DB.prepare(
@@ -1286,7 +1509,7 @@ async function provisionUser(env, email, plan, maxDevices) {
   await env.DB.prepare(
     "INSERT INTO auth_tokens (user_id, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
   ).bind(user.id, codeHash, magicHash, expiresAt, nowIso()).run();
-  const origin = String(env.PUBLIC_ORIGIN || "https://rentascout-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
+  const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
   const magicUrl = origin + "/workspace?magic=" + magicToken;
   return { email: mail, plan: normalPlanValue, otp_code: otp, magic_url: magicUrl, expires_at: expiresAt };
 }
@@ -1372,7 +1595,7 @@ async function handleAuthMe(env, request) {
   if (!constantEqual(expected, token)) {
     return json({ ok: false, code: "TOKEN_ROTATED", message: "session rotated, please re-authenticate" }, 401);
   }
-  const plan = normalPlan(user.plan);
+  const plan = previewPlanFor(request, user);
   const quota = quotaFor(plan, user);
   const godLimit = plan === "FREE" ? 0 : plan === "PRO" ? 30 : plan === "AGENCY" ? 200 : -1;
   // devices list
@@ -1403,7 +1626,7 @@ async function handleAuthMe(env, request) {
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Pitched' AND substr(pitched_at,1,10) = ?").bind(user.id, today),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Replied'").bind(user.id),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Demo Sent'").bind(user.id),
-      env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Pitched' AND pitched_at IS NOT NULL AND pitched_at < ?").bind(user.id, new Date(Date.now() - 3 * 86400000).toISOString()),
+      env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Pitched' AND next_followup_at IS NOT NULL AND next_followup_at <= ?").bind(user.id, nowIso()),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND substr(last_viewed_at,1,10) = ?").bind(user.id, today),
     ]);
     dailyStats = {
@@ -1439,7 +1662,9 @@ async function handleAuthMe(env, request) {
       PAYMENTS_ENABLED: String(env.PAYMENTS_ENABLED || "false") === "true",
       PUBLIC_SIGNUP_ENABLED: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
       EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env),
     },
+    preview_tier: plan,
     territory_stats: territoryStats,
     account: { email: user.email, name: user.name || "", plan, role: user.role || "member", status: user.status || "active" },
     quota: { plan, limit: quota.limit, remaining: quota.remaining, daily_used: quota.dailyUsed, monthly_used: quota.monthlyUsed },
@@ -1447,6 +1672,7 @@ async function handleAuthMe(env, request) {
       payments_enabled: String(env.PAYMENTS_ENABLED || "false") === "true",
       public_signup_enabled: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
       email_auth_enabled: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      hunt_owner_agency_enabled: huntOwnerAgencyEnabled(env),
     },
   });
 }
@@ -1477,12 +1703,13 @@ async function handleDeviceApprove(env, request) {
   if (new Date(row.expires_at).getTime() < Date.now()) {
     return json({ ok: false, code: "SESSION_EXPIRED", message: "device code expired" }, 410);
   }
-  // Get user from session cookie or email param
+  // Get user from the email sent by the workspace or from the current session.
   const cookieHeader = request.headers.get("cookie") || "";
   const match = cookieHeader.match(/rs_session=([^;]+)/);
   const token = match ? match[1] : "";
-  const email = String(payload.email || "").trim().toLowerCase();
-  const user = email ? await findUser(env, email) : null;
+  const email = String(payload.email || new URL(request.url).searchParams.get("email") || "").trim().toLowerCase();
+  let user = email ? await findUser(env, email) : null;
+  if (!user) user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 403);
   // verify token if cookie present
   if (token) {
@@ -1540,7 +1767,7 @@ async function notifyDiscord(env, content) {
     await fetch(hook, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "RentaScout v7.1", content: String(content).slice(0, 1900) }),
+      body: JSON.stringify({ username: "RentaSweep v7.1", content: String(content).slice(0, 1900) }),
     });
     return true;
   } catch (err) {
@@ -1714,7 +1941,7 @@ async function handleAdmin(env, request, action) {
     return json({ ok: true, ...result });
   }
   if (action === "upgrade-requests") {
-    const rows = await env.DB.prepare("SELECT ur.id, ur.plan, ur.contact_handle, ur.note, ur.status, ur.created_at, u.email FROM upgrade_requests ur LEFT JOIN users u ON u.id = ur.user_id WHERE ur.status = 'PENDING' ORDER BY ur.created_at LIMIT 50").all();
+    const rows = await env.DB.prepare("SELECT ur.id, ur.plan, ur.requested_plan, ur.contact_handle, ur.note, ur.transaction_id, ur.method, ur.status, ur.created_at, u.email FROM upgrade_requests ur LEFT JOIN users u ON u.id = ur.user_id WHERE ur.status = 'PENDING' ORDER BY ur.created_at LIMIT 50").all();
     return json({ ok: true, requests: rows.results || [] });
   }
   if (action === "upgrade-requests/approve") {
@@ -1833,7 +2060,7 @@ async function handleAdmin(env, request, action) {
       return json({ ok: false, error: "no pack had a slug" }, 400);
     }
     await env.DB.batch(statements);
-    await cacheDelete(new Request("https://rentascout.internal/packs/all", { method: "GET" }));
+    await cacheDelete(new Request("https://rentasweep.internal/packs/all", { method: "GET" }));
     return json({ ok: true, packs: statements.length, zones });
   }
   if (action === "broadcast") {
@@ -1888,78 +2115,13 @@ async function handleAdmin(env, request, action) {
 // ---------------------------------------------------------------- installer
 
 function installerScript(env) {
-  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download").replace(/\/$/, "");
-  return `#!/usr/bin/env sh
-# RentaScout by RENTAGONE v7.1 installer
-# Detects the OS and CPU, downloads the signed Nuitka binary, and registers
-# the global commands rentagone and rg. No Python is required on the target.
-set -eu
-
-VERSION="\${RENTASCOUT_VERSION:-7.1.2}"
-BASE="${base}"
-BIN_DIR="\${RENTASCOUT_BIN_DIR:-$HOME/.local/bin}"
-mkdir -p "$BIN_DIR"
-
-os="$(uname -s)"
-arch="$(uname -m)"
-asset=""
-case "$os" in
-  Darwin)
-    asset="rentascout-macos-\${arch}.bin"
-    ;;
-  Linux)
-    case "$arch" in
-      aarch64|arm64) asset="rentascout-linux-arm64.bin" ;;
-      x86_64|amd64) asset="rentascout-linux-x64.bin" ;;
-      *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
-    esac
-    ;;
-  *)
-    echo "Use install.ps1 on Windows." >&2
-    exit 1
-    ;;
-esac
-
-url="$BASE/$asset"
-echo "Downloading $url"
-if command -v curl >/dev/null 2>&1; then
-  curl -fL --retry 3 -o "$BIN_DIR/rentagone" "$url"
-else
-  wget -O "$BIN_DIR/rentagone" "$url"
-fi
-chmod +x "$BIN_DIR/rentagone"
-ln -sf "$BIN_DIR/rentagone" "$BIN_DIR/rg"
-
-case ":$PATH:" in
-  *":$BIN_DIR:"*) ;;
-  *) echo "Add this to your shell profile: export PATH=\\"$BIN_DIR:\\$PATH\\"" ;;
-esac
-
-echo "Installed. Run: rentagone --doctor"
-echo "Short command: rg --version"
-`;
+  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download").replace(/\/$/, "");
+  return installerShAsset.split("__DOWNLOAD_BASE__").join(base);
 }
 
 function installerPs1(env) {
-  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download").replace(/\/$/, "");
-  return `# RentaScout by RENTAGONE v7.1 installer for Windows
-# Downloads the Nuitka binary and registers the global commands rentagone and rg.
-$ErrorActionPreference = "Stop"
-$Base = "${base}"
-$BinDir = Join-Path $env:LOCALAPPDATA "RentaScout"
-New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-$Asset = "rentascout-windows-x64.exe"
-$Target = Join-Path $BinDir "rentagone.exe"
-Write-Host "Downloading $Base/$Asset"
-Invoke-WebRequest -Uri "$Base/$Asset" -OutFile $Target -UseBasicParsing
-Copy-Item $Target (Join-Path $BinDir "rg.exe") -Force
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if ($UserPath -notlike "*$BinDir*") {
-  [Environment]::SetEnvironmentVariable("Path", $UserPath + ";" + $BinDir, "User")
-}
-Write-Host "Installed to $BinDir"
-Write-Host "Open a new terminal and run: rentagone --doctor"
-`;
+  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download").replace(/\/$/, "");
+  return installerPs1Asset.split("__DOWNLOAD_BASE__").join(base);
 }
 
 // ---------------------------------------------------------------- multi-channel country router
@@ -2105,7 +2267,7 @@ async function handleBranchMembers(env, request) {
   await env.DB.prepare(
     "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(member.id, email, await sha256Hex(otp), await sha256Hex(magicToken), expiresAt, nowIso()).run();
-  const origin = String(env.PUBLIC_ORIGIN || "https://rentascout-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
+  const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
   return json({ ok: true, email, role, branch_id: branchId, otp_code: otp, magic_url: origin + "/workspace?magic=" + magicToken, expires_at: expiresAt });
 }
 
@@ -2139,11 +2301,36 @@ async function handleBranchSummary(env, request) {
 
 // ---------------------------------------------------------------- DNC
 
+// DNC accepts a browser session or the CLI device HMAC, on GET and on POST.
+// A signed query works for reads, a signed body works for writes.
+async function dncUser(env, request, body) {
+  const session = await sessionUser(env, request);
+  if (session) return session;
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  if (!secret) return null;
+  if (body && String(body.signature || "").trim()) {
+    const expected = await hmacHex(secret, canonical(unsignedBody(body)));
+    if (!constantEqual(expected, String(body.signature || "").trim())) return null;
+    const stamp = Date.parse(String(body.timestamp || ""));
+    if (!Number.isFinite(stamp) || Math.abs(Date.now() - stamp) > SESSION_WINDOW_SECONDS * 1000) return null;
+    const email = String(body.email || "").trim().toLowerCase();
+    return email ? findUser(env, email) : null;
+  }
+  const url = new URL(request.url);
+  if (String(url.searchParams.get("signature") || "").trim()) {
+    const denied = await verifyQuerySignature(url, secret);
+    if (denied) return null;
+    const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+    return email ? findUser(env, email) : null;
+  }
+  return null;
+}
+
 async function handleDncAdd(env, request) {
-  const user = await sessionUser(env, request);
-  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
+  const user = await dncUser(env, request, payload);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const domain = normalizedDomain(payload.domain || payload.website || "");
   const phone = String(payload.phone || "").replace(/\D/g, "");
   if (!domain && !phone) return json({ ok: false, code: "INVALID_INPUT", message: "domain or phone is required" }, 400);
@@ -2155,7 +2342,7 @@ async function handleDncAdd(env, request) {
 }
 
 async function handleDncList(env, request) {
-  const user = await sessionUser(env, request);
+  const user = await dncUser(env, request, null);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const rows = await env.DB.prepare("SELECT id, normalized_domain, phone, reason, created_at FROM dnc_list WHERE user_id = ? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
   return json({ ok: true, entries: rows.results || [] });
@@ -2164,19 +2351,23 @@ async function handleDncList(env, request) {
 // ---------------------------------------------------------------- bulk + pitch
 
 async function handleLeadsBulk(env, request) {
-  const user = await sessionUser(env, request);
-  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
+  let user = await sessionUser(env, request);
+  if (!user) {
+    const email = String(payload.email || "").trim().toLowerCase();
+    user = email ? await findUser(env, email) : null;
+  }
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const ids = safeList(payload.ids).map((id) => intOrZero(id)).filter((id) => id > 0);
   const status = String(payload.status || "").trim();
-  const validStatuses = ["New", "Pitched", "Replied", "Demo Sent", "Closed", "Dropped"];
   const statements = [];
-  if (ids.length && validStatuses.includes(status)) {
+  const stamp = nowIso();
+  if (ids.length && PIPELINE_STATUSES.includes(status)) {
     for (const id of ids.slice(0, 100)) {
       statements.push(
         env.DB.prepare("UPDATE leads SET pipeline_status = ?, pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END WHERE id = ? AND user_id = ?")
-          .bind(status, status, nowIso(), id, user.id)
+          .bind(status, status, stamp, id, user.id)
       );
     }
   }
@@ -2191,7 +2382,14 @@ async function handleLeadsBulk(env, request) {
     );
   }
   if (statements.length) await env.DB.batch(statements);
-  return json({ ok: true, updated: ids.length, suppressed: suppress.length });
+  return json({
+    ok: true,
+    updated: ids.length,
+    suppressed: suppress.length,
+    status,
+    pitched_at: status === "Pitched" ? stamp : null,
+    followup_due: false,
+  });
 }
 
 function compilePitch(lead, brand) {
@@ -2279,17 +2477,34 @@ function escapeHtml(value) {
 async function handleProofCard(env, ctx, request, proofId) {
   const brand = brandName(env);
   const userAgent = String(request.headers.get("user-agent") || "");
+  // Owner only preview. Every other plan cannot change the card gating.
+  let planOverride = "";
+  const wanted = String(request.headers.get("x-preview-tier") || "").trim().toUpperCase();
+  if (wanted && PLANS.includes(wanted)) {
+    const viewer = await sessionUser(env, request);
+    if (viewer && normalPlan(viewer.plan) === "OWNER") planOverride = wanted;
+  }
   // View telemetry is fire and forget: increment off the response path, ignore
   // bot and HEAD traffic, and never let a write failure break the card.
   if (request.method === "GET" && !BOT_USER_AGENT.test(userAgent) && ctx && ctx.waitUntil) {
-    ctx.waitUntil(
-      env.DB.prepare("UPDATE leads SET proof_views = COALESCE(proof_views, 0) + 1, last_viewed_at = ? WHERE proof_id = ?")
-        .bind(nowIso(), proofId)
-        .run()
-        .catch(() => {})
-    );
+    ctx.waitUntil((async () => {
+      try {
+        await env.DB.prepare("UPDATE leads SET proof_views = COALESCE(proof_views, 0) + 1, last_viewed_at = ?, hot_view = 1 WHERE proof_id = ?").bind(nowIso(), proofId).run();
+      } catch (err) {
+        return;
+      }
+      try {
+        const row = await env.DB.prepare("SELECT user_id, business_name FROM leads WHERE proof_id = ?").bind(proofId).first();
+        if (!row) return;
+        const owner = await env.DB.prepare("SELECT plan, webhook_url FROM users WHERE id = ?").bind(row.user_id).first();
+        const plan = planOverride || normalPlan(owner && owner.plan);
+        if ((plan === "AGENCY" || plan === "OWNER") && owner && String(owner.webhook_url || "").trim()) {
+          fireWebhook(ctx, owner.webhook_url, { event: "proof.viewed", proof_id: proofId, business_name: row.business_name || "", hot_view: true, at: nowIso() });
+        }
+      } catch (err) {}
+    })());
   }
-  const cacheKey = new Request("https://rentascout.internal/proof/" + encodeURIComponent(brand) + "/" + encodeURIComponent(proofId), { method: "GET" });
+  const cacheKey = new Request("https://rentasweep.internal/proof/" + encodeURIComponent(brand) + "/" + encodeURIComponent(planOverride || "auto") + "/" + encodeURIComponent(proofId), { method: "GET" });
   const cached = await cacheMatch(cacheKey);
   if (cached) return cached;
   const lead = await env.DB.prepare("SELECT * FROM leads WHERE proof_id = ?").bind(proofId).first();
@@ -2297,17 +2512,25 @@ async function handleProofCard(env, ctx, request, proofId) {
     const notFound = new Response("<html><body style='background:#0A0A0B;color:#FAFAFA;font-family:system-ui;text-align:center;padding-top:120px'>Proof card not found on " + escapeHtml(brand) + "</body></html>", { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
     return notFound;
   }
-  const owner = await env.DB.prepare("SELECT plan, agency_name, status FROM users WHERE id = ?").bind(lead.user_id).first();
-  const plan = normalPlan(owner && owner.plan);
+  const owner = await env.DB.prepare("SELECT plan, agency_name, booking_url, status FROM users WHERE id = ?").bind(lead.user_id).first();
+  const plan = planOverride || normalPlan(owner && owner.plan);
+  const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
   const suspended = String((owner && owner.status) || "active") !== "active";
   let flags = [];
   try { flags = JSON.parse(lead.defect_flags_json || "[]"); } catch (e) { flags = []; }
-  const whiteLabel = plan === "PRO" || plan === "AGENCY" || plan === "OWNER" || Boolean(lead.branch_id);
-  const watermark = whiteLabel ? escapeHtml((owner && owner.agency_name) || brand + " report") : "Audited with " + escapeHtml(brand);
+  const codes = flags.map((f) => String((f && f.code) || f || "")).filter(Boolean);
   const tags = flags.slice(0, 6).map((f) => "<span class='tag'>" + escapeHtml(f.label || f.code || f) + "</span>").join("");
+  const impacts = codes.map((c) => MONEY_LEAK_TEXT[c]).filter(Boolean).slice(0, 3);
+  const moneyLeak = String(lead.money_leak_summary || "").trim() || impacts.join(" ") || "No verifiable conversion problem found in the audited page.";
+  const benchmark = paid ? String(lead.benchmark_line || "").trim() : "";
+  const booking = /^https?:\/\//i.test(String((owner && owner.booking_url) || "")) ? String(owner.booking_url) : "";
+  const badge = paid
+    ? (owner && owner.agency_name ? "<div class='w'>Prepared by " + escapeHtml(owner.agency_name) + "</div>" : "") +
+      (booking ? "<a class='cta' href='" + escapeHtml(booking) + "'>Book a call</a>" : "")
+    : "<a class='cta' href='/'>Audited with " + escapeHtml(brand) + "</a>";
   const notice = suspended ? "<p class='w'>This report is unavailable while the account is suspended.</p>" : "";
-  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><style>" + PROOF_CSS + "</style></head><body><div class='card'><div class='k'>Website friction audit</div><div class='v'>" + escapeHtml(lead.business_name || "Business") + "</div><div class='k' style='margin-top:24px'>Friction score</div><div class='score'>" + intOrZero(lead.friction_score) + "<span style='font-size:18px;color:#8E8E98'>/100</span></div>" + (tags ? "<div style='margin-top:16px'>" + tags + "</div>" : "") + notice + "<div class='w'>" + watermark + "</div></div></body></html>";
-  const response = new Response(html, { status: suspended ? 403 : 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "x-app-brand": brand } });
+  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><style>" + PROOF_CSS + ".leak{font-size:15px;line-height:1.5;margin-top:6px;color:#D4D4D8}.bench{color:#8E8E98;font-size:12px;margin-top:14px}.cta{display:inline-block;margin-top:24px;padding:9px 14px;border-radius:8px;border:1px solid #FF4F00;color:#FF4F00;text-decoration:none;font-size:13px}</style></head><body><div class='card'><div class='k'>Website money leak audit</div><div class='v'>" + escapeHtml(lead.business_name || "Business") + "</div><div class='k' style='margin-top:24px'>Friction score</div><div class='score'>" + intOrZero(lead.friction_score) + "<span style='font-size:18px;color:#8E8E98'>/100</span></div>" + (tags ? "<div style='margin-top:16px'>" + tags + "</div>" : "") + "<div class='k' style='margin-top:20px'>What this costs</div><div class='leak'>" + escapeHtml(moneyLeak) + "</div>" + (benchmark ? "<div class='bench'>" + escapeHtml(benchmark) + "</div>" : "") + notice + badge + "</div></body></html>";
+  const response = new Response(html, { status: suspended ? 403 : 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "x-app-brand": brand, "x-preview-tier": plan } });
   if (ctx && ctx.waitUntil && !suspended) {
     ctx.waitUntil(cachePut(cacheKey, response.clone()));
   }
@@ -2326,10 +2549,222 @@ async function handleUpgradeRequest(env, request) {
   if (String(env.PAYMENTS_ENABLED || "false") === "true") {
     return json({ ok: false, code: "TIER_LOCKED", message: "payments are enabled, use checkout" }, 400);
   }
+  const method = String(payload.method || "").trim().toLowerCase().slice(0, 20);
+  const transactionId = String(payload.transaction_id || payload.trx_id || "").trim().slice(0, 120);
+  const methods = paymentMethods(env);
   await env.DB.prepare(
-    "INSERT INTO upgrade_requests (user_id, email, plan, requested_plan, contact_handle, note, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)"
-  ).bind(user.id, user.email, plan, plan, String(payload.contact_handle || "").slice(0, 120), String(payload.note || "").slice(0, 500), nowIso()).run();
-  return json({ ok: true, status: "PENDING" });
+    "INSERT INTO upgrade_requests (user_id, email, plan, requested_plan, contact_handle, note, transaction_id, method, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)"
+  ).bind(user.id, user.email, plan, plan, String(payload.contact_handle || "").slice(0, 120), String(payload.note || "").slice(0, 500), transactionId, method, nowIso()).run();
+  return json({ ok: true, status: "PENDING", transaction_id: transactionId, method, methods });
+}
+
+// ---------------------------------------------------------------- v7.2 growth
+
+function webhookTarget(url) {
+  try {
+    const parsed = new URL(String(url || "").trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (isBlockedHost(parsed.hostname)) return "";
+    return parsed.toString();
+  } catch (err) {
+    return "";
+  }
+}
+
+function fireWebhook(ctx, url, payload) {
+  const target = webhookTarget(url);
+  if (!target || !ctx || !ctx.waitUntil) return false;
+  ctx.waitUntil(
+    fetch(target, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {})
+  );
+  return true;
+}
+
+// A referral pays out once, after the new user paired a device and completed a
+// first live sync. The cap is five credited referrals per account.
+async function creditReferral(env, user) {
+  if (!user || intOrZero(user.referral_credited) === 1) return false;
+  const code = String(user.referred_by || "").trim();
+  if (!code) return false;
+  const referrer = await env.DB.prepare("SELECT * FROM users WHERE referral_code = ?").bind(code).first();
+  if (!referrer || referrer.id === user.id) return false;
+  if (intOrZero(referrer.referrals_count) >= 5) return false;
+  let devices = 0;
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ?").bind(user.id).first();
+    devices = intOrZero(row && row.total);
+  } catch (err) {
+    devices = 0;
+  }
+  if (devices < 1) return false;
+  const god = normalPlan(referrer.plan) === "OWNER";
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET referral_credited = 1 WHERE id = ?").bind(user.id),
+      env.DB.prepare(
+        god
+          ? "UPDATE users SET referrals_count = referrals_count + 1, god_bonus = god_bonus + 3 WHERE id = ?"
+          : "UPDATE users SET referrals_count = referrals_count + 1, bonus_unlocks = bonus_unlocks + 50 WHERE id = ?"
+      ).bind(referrer.id),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO referrals (referrer_user_id, referred_user_id, credit_kind, credit_amount, created_at) VALUES (?, ?, ?, ?, ?)"
+      ).bind(referrer.id, user.id, god ? "god_unlocks" : "unlocks", god ? 3 : 50, nowIso()),
+    ]);
+  } catch (err) {
+    return false;
+  }
+  return true;
+}
+
+async function fetchPageHtml(url) {
+  const target = publicUrl(url);
+  try {
+    const parsed = new URL(target);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (isBlockedHost(parsed.hostname)) return "";
+  } catch (err) {
+    return "";
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const response = await fetch(target, {
+      headers: { "user-agent": "RentaSweep-OwnerHunt/7.2" },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!response.ok) return "";
+    const buffer = await response.arrayBuffer();
+    return new TextDecoder("utf-8").decode(buffer.slice(0, 180000));
+  } catch (err) {
+    return "";
+  }
+}
+
+async function handleHuntOwner(env, ctx, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const plan = previewPlanFor(request, user);
+  const allowed = plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env));
+  if (!allowed) return json({ ok: false, code: "TIER_LOCKED", message: "owner hunter is OWNER only" }, 403);
+  let payload = {};
+  try { payload = await request.json(); } catch (e) { payload = {}; }
+  let lead = null;
+  const leadId = intOrZero(payload.lead_id || payload.id);
+  if (leadId) {
+    lead = await env.DB.prepare("SELECT * FROM leads WHERE id = ? AND user_id = ?").bind(leadId, user.id).first();
+  }
+  const site = String(payload.url || (lead && lead.website) || "").trim();
+  if (!site) return json({ ok: false, code: "INVALID_INPUT", message: "url or lead_id with a website is required" }, 400);
+  const base = publicUrl(site);
+  let html = "";
+  const seen = new Set();
+  for (const path of ["", "/about", "/team", "/leadership"]) {
+    let page;
+    try { page = new URL(path, base).toString(); } catch (err) { continue; }
+    if (seen.has(page)) continue;
+    seen.add(page);
+    html += await fetchPageHtml(page);
+  }
+  const found = extractOwnerCandidates(html);
+  const profiles = [];
+  const serpKey = String(env.SERPER_API_KEY || "").trim();
+  if (serpKey && found.length) {
+    for (const candidate of found.slice(0, 3)) {
+      const query = '"' + candidate.name + '" ' + candidate.title;
+      try {
+        const response = await fetch("https://google.serper.dev/search", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": serpKey },
+          body: JSON.stringify({ q: query, num: 5 }),
+        });
+        const data = await response.json();
+        for (const item of safeList(data && data.organic).slice(0, 5)) {
+          const link = String((item && item.link) || "");
+          if (!/linkedin\.com|facebook\.com|instagram\.com/i.test(link)) continue;
+          profiles.push({ name: candidate.name, title: candidate.title, url: link, confidence: "HIGH" });
+        }
+      } catch (err) {}
+    }
+  }
+  for (const candidate of found) {
+    if (profiles.length >= 12) break;
+    if (profiles.some((p) => p.name === candidate.name && p.title === candidate.title)) continue;
+    profiles.push({ name: candidate.name, title: candidate.title, url: "", confidence: "MEDIUM" });
+  }
+  if (!profiles.length) {
+    return json({ ok: true, candidates: [], serp: Boolean(serpKey), message: "No leadership name found in about, team, leadership or footer text." });
+  }
+  if (lead) {
+    const top = profiles[0];
+    try {
+      await env.DB.prepare(
+        "UPDATE leads SET owner_name = ?, owner_title = ?, owner_confidence = ?, owner_profiles_json = ? WHERE id = ? AND user_id = ?"
+      ).bind(top.name, top.title, top.confidence, JSON.stringify(profiles.slice(0, 8)), lead.id, user.id).run();
+    } catch (err) {}
+  }
+  return json({ ok: true, candidates: profiles.slice(0, 12), serp: Boolean(serpKey) });
+}
+
+async function handlePushWebhook(env, ctx, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const plan = previewPlanFor(request, user);
+  if (plan !== "AGENCY" && plan !== "OWNER") {
+    return json({ ok: false, code: "TIER_LOCKED", message: "webhook push requires AGENCY or OWNER" }, 403);
+  }
+  let payload = {};
+  try { payload = await request.json(); } catch (e) { payload = {}; }
+  const ids = safeList(payload.ids).map((id) => intOrZero(id)).filter((id) => id > 0).slice(0, 50);
+  const target = String(payload.url || user.webhook_url || "").trim();
+  if (!ids.length) return json({ ok: false, code: "INVALID_INPUT", message: "ids array is required" }, 400);
+  if (!webhookTarget(target)) return json({ ok: false, code: "INVALID_INPUT", message: "a safe http or https webhook_url is required" }, 400);
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = await env.DB.prepare(
+    "SELECT id, business_name, phone, email, website, zone, country, friction_score, primary_channel, outreach_url, money_leak_summary FROM leads WHERE user_id = ? AND id IN (" + placeholders + ")"
+  ).bind(user.id, ...ids).all();
+  const leads = (rows.results || []).map((row) => ({
+    business_name: row.business_name,
+    phone: row.phone,
+    email: row.email,
+    website: row.website,
+    zone: row.zone,
+    country: row.country,
+    friction_score: row.friction_score,
+    primary_channel: row.primary_channel,
+    outreach_url: row.outreach_url,
+    money_leak_summary: row.money_leak_summary,
+  }));
+  if (!leads.length) return json({ ok: false, code: "NOT_FOUND", message: "no matching leads" }, 404);
+  const sent = fireWebhook(ctx, target, { event: "leads.pushed", count: leads.length, leads });
+  return json({ ok: sent, pushed: leads.length });
+}
+
+async function handleReferrals(env, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  let credits = [];
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT referred_user_id, credit_kind, credit_amount, created_at FROM referrals WHERE referrer_user_id = ? ORDER BY created_at DESC LIMIT 20"
+    ).bind(user.id).all();
+    credits = rows.results || [];
+  } catch (err) {
+    credits = [];
+  }
+  return json({
+    ok: true,
+    code: String(user.referral_code || ""),
+    count: intOrZero(user.referrals_count),
+    cap: 5,
+    credited: intOrZero(user.referrals_count) > 0,
+    credits,
+  });
 }
 
 // ---------------------------------------------------------------- router
@@ -2349,14 +2784,65 @@ function rateLimit(ip, key, limit, windowMs) {
   return entry.count <= limit;
 }
 
-import { indexHtml, workspaceHtml, hqHtml, notFoundHtml } from "./html_assets.js";
+import { indexHtml, workspaceHtml, hqHtml, notFoundHtml, pageHtml } from "./html_assets.js";
+import { installerSh as installerShAsset, installerPs1 as installerPs1Asset } from "./installer_assets.js";
+import {
+  auditLead,
+  benchmarkLine,
+  brokenLinks,
+  buildOutreachUrl,
+  classifyPhone,
+  detectTechStack,
+  extractChannelLinks as extractEngineChannelLinks,
+  extractOwnerCandidates,
+  extractPhoneCandidates,
+  hasPackPreset,
+  isMobileType,
+  pickPrimaryChannel,
+  rankChannels,
+  MONEY_LEAK_TEXT,
+} from "./audit_engine.js";
 
 async function handleApi(env, ctx, request) {
   const url = new URL(request.url);
   const path = url.pathname;
 
   if (request.method === "GET" && path === "/api/health") {
-    return json({ ok: true, service: "rentascout", version: String(env.LATEST_VERSION || "7.1.2") });
+    return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "7.1.2") });
+  }
+  if (request.method === "GET" && path === "/api/config") {
+    const proPrice = String(env.PRICE_PRO || "$29/mo");
+    const agencyPrice = String(env.PRICE_AGENCY || "$79/mo");
+    const flags = {
+      PAYMENTS_ENABLED: String(env.PAYMENTS_ENABLED || "false") === "true",
+      PUBLIC_SIGNUP_ENABLED: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
+      EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env),
+    };
+    return json({
+      ok: true,
+      brand: brandName(env),
+      latest_version: String(env.LATEST_VERSION || "7.1.2"),
+      support_email: String(env.SUPPORT_EMAIL || "support@rentasweep.com"),
+      payment_instructions: String(
+        env.PAYMENT_INSTRUCTIONS ||
+          "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
+      ),
+      payment_methods: paymentMethods(env),
+      payment_rails: paymentRails(env),
+      checkout_url: String(env.CHECKOUT_URL || ""),
+      payments_enabled: String(env.PAYMENTS_ENABLED || "false") === "true",
+      // The v2 portal reads uppercase plan keys through RS.priceOf(). Lowercase
+      // keys stay for older clients and billing config parity.
+      prices: { FREE: "$0", PRO: proPrice, AGENCY: agencyPrice, pro: proPrice, agency: agencyPrice },
+      feature_flags: flags,
+      flags: {
+        payments_enabled: flags.PAYMENTS_ENABLED,
+        public_signup_enabled: flags.PUBLIC_SIGNUP_ENABLED,
+        email_auth_enabled: flags.EMAIL_AUTH_ENABLED,
+        hunt_owner_agency_enabled: flags.HUNT_OWNER_AGENCY_ENABLED,
+      },
+    });
   }
   if (request.method === "POST" && (path === "/api/session" || path === "/")) {
     let copy;
@@ -2423,6 +2909,23 @@ async function handleApi(env, ctx, request) {
       return json({ ok: false, code: "INTERNAL", message: "lead sync failed, retry shortly" }, 500);
     }
   }
+  if (request.method === "POST" && path === "/api/ingest") {
+    // Alias kept for CLI builds that call the ingest route by its short name.
+    try {
+      return await handleLeadsSync(env, ctx, request);
+    } catch (e) {
+      return json({ ok: false, code: "INTERNAL", message: "lead sync failed, retry shortly" }, 500);
+    }
+  }
+  if (request.method === "POST" && path === "/api/leads/hunt-owner") {
+    return handleHuntOwner(env, ctx, request);
+  }
+  if (request.method === "POST" && path === "/api/leads/push-webhook") {
+    return handlePushWebhook(env, ctx, request);
+  }
+  if (request.method === "GET" && path === "/api/referrals") {
+    return handleReferrals(env, request);
+  }
   if (request.method === "POST" && path === "/api/leads/bulk") {
     return handleLeadsBulk(env, request);
   }
@@ -2457,7 +2960,8 @@ async function handleApi(env, ctx, request) {
     let payload = {};
     try { payload = await request.json(); } catch (e) { payload = {}; }
     const email = String(payload.email || "").trim().toLowerCase();
-    const user = email ? await findUser(env, email) : null;
+    let user = email ? await findUser(env, email) : null;
+    if (!user) user = await sessionUser(env, request);
     if (!user) return json({ ok: false, error: "session not found" }, 403);
     const placeHash = String(payload.place_hash || "").trim();
     const proofId = String(payload.proof_id || "").trim();
@@ -2465,20 +2969,42 @@ async function handleApi(env, ctx, request) {
     const note = String(payload.note || "").trim().slice(0, 500);
     const dealValue = parseFloat(payload.deal_value) || 0;
     const dealCurrency = String(payload.deal_currency || "").slice(0, 8);
-    const validStatuses = ["New", "Pitched", "Replied", "Demo Sent", "Closed", "Dropped"];
-    if (!validStatuses.includes(status)) return json({ ok: false, code: "INVALID_INPUT", error: "invalid status" }, 400);
+    if (!PIPELINE_STATUSES.includes(status)) return json({ ok: false, code: "INVALID_INPUT", error: "invalid status" }, 400);
     const conditions = ["user_id = ?"];
     const binds = [user.id];
     if (placeHash) { conditions.push("place_hash = ?"); binds.push(placeHash); }
     else if (proofId) { conditions.push("proof_id = ?"); binds.push(proofId); }
     else if (payload.id) { conditions.push("id = ?"); binds.push(intOrZero(payload.id)); }
     else return json({ ok: false, code: "INVALID_INPUT", error: "place_hash, proof_id or id required" }, 400);
-    const clearsFollowup = status === "Replied" || status === "Demo Sent" || status === "Closed";
+    const where = conditions.join(" AND ");
+    const existing = await env.DB.prepare("SELECT pitched_at FROM leads WHERE " + where).bind(...binds).first();
+    const clearsFollowup = status !== "Pitched";
+    // Auto schedule a Day 2 follow up on pitch. A second call advances to Day 5.
+    const advance = String(payload.advance_followup || "") === "true" || payload.advance_followup === true;
+    const step = status !== "Pitched" ? 0 : advance ? 2 : 1;
+    const stamp = nowIso();
+    const pitchedAt = status === "Pitched" ? stamp : ((existing && existing.pitched_at) || null);
+    const followupAt = status !== "Pitched"
+      ? null
+      : new Date(Date.now() + (advance ? 5 : 2) * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
     await env.DB.prepare(
       "UPDATE leads SET pipeline_status = ?, notes = ?, deal_value = ?, deal_currency = ?, " +
-        "pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END WHERE " + conditions.join(" AND ")
-    ).bind(status, note, dealValue, dealCurrency, status, nowIso(), ...binds).run();
-    return json({ ok: true, status, note, deal_value: dealValue, deal_currency: dealCurrency, followup_cleared: clearsFollowup });
+        "pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END, " +
+        "next_followup_at = ?, followup_step = ? WHERE " + where
+    ).bind(status, note, dealValue, dealCurrency, status, stamp, followupAt, step, ...binds).run();
+    return json({
+      ok: true,
+      status,
+      note,
+      deal_value: dealValue,
+      deal_currency: dealCurrency,
+      followup_cleared: clearsFollowup,
+      // The v2 follow-up badge counts from pitched_at once 3 days pass.
+      pitched_at: pitchedAt,
+      followup_due: false,
+      next_followup_at: followupAt,
+      followup_step: step,
+    });
   }
   if (request.method === "GET" && path === "/api/sandbox") {
     return handleSandbox(env, request);
@@ -2545,10 +3071,10 @@ export const __test = {
 let schemaBooted = false;
 
 const SCHEMA_STATEMENTS = [
-  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, revoked_at TEXT)",
-  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
+  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
   "CREATE TABLE IF NOT EXISTS dnc_list (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, normalized_domain TEXT, phone TEXT, reason TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, job_type TEXT NOT NULL, payload_json TEXT, status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS country_packs (slug TEXT PRIMARY KEY, name TEXT, currency TEXT, dial_code TEXT, pack_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -2558,7 +3084,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS auth_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, email TEXT, code_hash TEXT NOT NULL, magic_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS device_codes (device_code TEXT PRIMARY KEY, code TEXT, user_code TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT, user_id INTEGER, approved_user_id INTEGER, approved_at TEXT, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT NOT NULL, created_at TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS upgrade_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, email TEXT, plan TEXT NOT NULL, requested_plan TEXT, contact_handle TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT NOT NULL, reviewed_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS upgrade_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, email TEXT, plan TEXT NOT NULL, requested_plan TEXT, contact_handle TEXT, note TEXT, transaction_id TEXT, method TEXT, status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT NOT NULL, reviewed_at TEXT)",
   "CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain)",
   "CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at)",
   "CREATE INDEX IF NOT EXISTS idx_leads_territory ON leads(user_id, branch_id, country, zone)",
@@ -2568,6 +3094,8 @@ const SCHEMA_STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS idx_branches_owner ON branches(owner_user_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_branches_status ON branches(status)",
   "CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id)",
+  "CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, referrer_user_id INTEGER NOT NULL, referred_user_id INTEGER NOT NULL UNIQUE, credit_kind TEXT NOT NULL DEFAULT 'unlocks', credit_amount INTEGER NOT NULL DEFAULT 50, created_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_user_id, created_at)",
 ];
 
 // Columns added after the first release. ALTERs are best effort: a fresh D1 gets
@@ -2616,6 +3144,27 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE events ADD COLUMN meta_json TEXT",
   "ALTER TABLE upgrade_requests ADD COLUMN email TEXT",
   "ALTER TABLE upgrade_requests ADD COLUMN requested_plan TEXT",
+  "ALTER TABLE users ADD COLUMN referral_credited INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN referrals_count INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN bonus_unlocks INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN god_bonus INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE upgrade_requests ADD COLUMN transaction_id TEXT",
+  "ALTER TABLE upgrade_requests ADD COLUMN method TEXT",
+  "ALTER TABLE leads ADD COLUMN phone_type TEXT DEFAULT 'UNKNOWN'",
+  "ALTER TABLE leads ADD COLUMN reception_number TEXT",
+  "ALTER TABLE leads ADD COLUMN secondary_phone TEXT",
+  "ALTER TABLE leads ADD COLUMN tech_stack TEXT DEFAULT ''",
+  "ALTER TABLE leads ADD COLUMN outreach_url TEXT DEFAULT ''",
+  "ALTER TABLE leads ADD COLUMN money_leak_summary TEXT DEFAULT ''",
+  "ALTER TABLE leads ADD COLUMN benchmark_line TEXT DEFAULT ''",
+  "ALTER TABLE leads ADD COLUMN place_id TEXT",
+  "ALTER TABLE leads ADD COLUMN hot_view INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE leads ADD COLUMN next_followup_at TEXT",
+  "ALTER TABLE leads ADD COLUMN followup_step INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE leads ADD COLUMN owner_name TEXT",
+  "ALTER TABLE leads ADD COLUMN owner_title TEXT",
+  "ALTER TABLE leads ADD COLUMN owner_confidence TEXT",
+  "ALTER TABLE leads ADD COLUMN owner_profiles_json TEXT DEFAULT '[]'",
 ];
 
 async function ensureSchema(env) {
@@ -2645,6 +3194,11 @@ async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_dnc_scope ON dnc_list(user_id, branch_id, normalized_domain, phone)",
     "CREATE INDEX IF NOT EXISTS idx_branches_status ON branches(status)",
     "CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_user_status_friction ON leads(user_id, status, friction_score DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_branch_place ON leads(branch_id, place_id)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_followup ON leads(user_id, pipeline_status, next_followup_at)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_hot ON leads(user_id, hot_view)",
+    "CREATE INDEX IF NOT EXISTS idx_leads_proof_lookup ON leads(proof_id)",
   ];
   for (const sql of SCHEMA_INDEXES) {
     try {
@@ -2670,6 +3224,12 @@ export default {
     if (path === "/app.html" || path === "/app") {
       return Response.redirect(new URL("/workspace", url).toString(), 301);
     }
+    // Device pairing deep link. The workspace page reads the code parameter.
+    if (path === "/workspace/device") {
+      const target = new URL("/workspace", url);
+      target.search = url.search;
+      return Response.redirect(target.toString(), 302);
+    }
     if (path === "/admin.html" || path === "/admin") {
       return Response.redirect(new URL("/hq", url).toString(), 301);
     }
@@ -2686,13 +3246,13 @@ export default {
     }
 
     if (path === "/robots.txt") {
-      const origin = String(env.PUBLIC_ORIGIN || "https://rentascout-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
+      const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
       const brand = brandName(env);
       const body = "# " + brand + " robots\nUser-agent: *\nAllow: /\nDisallow: /hq\nDisallow: /workspace\nDisallow: /api/\n\nSitemap: " + origin + "/sitemap.xml\n";
       return new Response(body, { status: 200, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-app-brand": brand } });
     }
     if (path === "/sitemap.xml") {
-      const origin = String(env.PUBLIC_ORIGIN || "https://rentascout-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
+      const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
       const brand = brandName(env);
       const body =
         '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -2727,10 +3287,13 @@ export default {
     }
 
     // Clean route to named HTML files (inlined to avoid Assets redirect loop).
+    // pageHtml is generated from cloudflare_app/public/*.html at build time, so
+    // every clean path serves the same bytes as its .html file.
     let html = null;
     if (path === "/" || path === "") html = indexHtml;
     else if (path === "/workspace") html = workspaceHtml;
     else if (path === "/hq") html = hqHtml;
+    else if (request.method === "GET" && pageHtml && Object.prototype.hasOwnProperty.call(pageHtml, path)) html = pageHtml[path];
     if (html !== null) {
       return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     }
@@ -2742,11 +3305,11 @@ export default {
       }
       // Custom 404 for unmapped routes, rebranded from APP_BRAND_NAME at runtime.
       const brand = brandName(env);
-      const branded404 = notFoundHtml.split("RentaScout by RENTAGONE").join(escapeHtml(brand)).split("RentaScout").join(escapeHtml(brand));
+      const branded404 = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
       return new Response(branded404, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
     }
     const brand = brandName(env);
-    return new Response(brand + " route not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-app-brand": brand } });
-    return json({ ok: false, error: "assets binding missing" }, 500);
+    const fallback404 = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
+    return new Response(fallback404, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
   },
 };
