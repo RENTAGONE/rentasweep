@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>Status | RentaSweep</title>
+<meta name="description" content="Live RentaSweep edge status with real latency readouts for the API, config and audit sandbox.">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/docs">Docs</a>
+      <a href="/login">Log In</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
+      <a class="btn btn-primary" href="/signup">Start Free</a>
+      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
+    <ul class="menu-list">
+      <li><a href="/docs">Docs</a></li>
+      <li><a href="/changelog">Changelog</a></li>
+      <li><a href="/status">Status</a></li>
+      <li><a href="/login">Log In</a></li>
+      <li><a href="/workspace">Workspace</a></li>
+      <li><button type="button" data-theme-open>Theme and accent</button></li>
+    </ul>
+    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+  </div>
+</dialog>
+
+<main id="main">
+<div class="wrap section">
+  <div class="sec-head">
+    <p class="eyebrow" style="margin:0">Live telemetry</p>
+    <h1 style="margin:0">Status</h1>
+    <p>Each check runs from your browser right now. Latency is the full round trip you see, not an average.</p>
+  </div>
+  <div class="row-actions" style="margin-bottom:16px">
+    <button class="btn btn-primary btn-refresh" type="button" id="refresh">Run checks</button>
+    <span class="status-line" id="checked">Not checked yet</span>
+  </div>
+  <div id="err" hidden></div>
+  <p class="notice" id="summary" role="status" aria-live="polite">Checking</p>
+  <ul class="status-list" id="list" style="margin-top:16px">
+    <li data-key="link"><span><span class="name">Your connection</span><span class="path">navigator.onLine</span></span><span class="ms num">--</span><span class="state-tag" data-state="run">checking</span></li>
+    <li data-key="health"><span><span class="name">Edge API</span><span class="path">GET /api/health</span></span><span class="ms num">--</span><span class="state-tag" data-state="run">checking</span></li>
+    <li data-key="config"><span><span class="name">Public config</span><span class="path">GET /api/config</span></span><span class="ms num">--</span><span class="state-tag" data-state="run">checking</span></li>
+    <li data-key="sandbox"><span><span class="name">Audit sandbox</span><span class="path">GET /api/sandbox</span></span><span class="ms num">--</span><span class="state-tag" data-state="run">checking</span></li>
+  </ul>
+  <p class="muted small" style="margin-top:14px">Status 429 on the sandbox means you hit its per minute limit. That is the limiter working, so it shows as slow, not down.</p>
+</div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
+      </div>
+      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
+      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+    </div>
+    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+  </div>
+</footer>
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs, refresh = qs('#refresh'), checkedAt = 0, running = false;
+  var SLOW_MS = 800;
+  var ago = RS.liveAgo(qs('#checked'), function () { return checkedAt; }, 'Checked ');
+  function row(key) { return qs('[data-key="' + key + '"]'); }
+  function paint(key, state, ms, label) {
+    var r = row(key);
+    qs('.ms', r).textContent = ms == null ? '--' : ms + 'ms';
+    var tag = qs('.state-tag', r); tag.setAttribute('data-state', state); tag.textContent = label || state;
+  }
+  function probe(key, path) {
+    paint(key, 'run', null, 'checking');
+    return RS.apiFetch(path).then(function (r) {
+      paint(key, r.ms >= SLOW_MS ? 'slow' : 'up', r.ms, r.ms >= SLOW_MS ? 'slow' : 'up');
+      return 'ok';
+    }).catch(function (e) {
+      var code = String(e.code).toUpperCase();
+      if (code === 'RATE_LIMITED' || code === 'HTTP_429' || e.status === 429) { paint(key, 'slow', RS.heartbeat.ms, 'limited'); return 'limited'; }
+      paint(key, 'down', null, code === 'NETWORK' ? 'unreachable' : 'error ' + (e.status || ''));
+      return 'down';
+    });
+  }
+  function run() {
+    if (running) return Promise.resolve();
+    running = true; RS.kinetic.busy(refresh, true);
+    qs('#err').hidden = true;
+    var online = navigator.onLine !== false;
+    paint('link', online ? 'up' : 'down', null, online ? 'online' : 'offline');
+    if (!online) {
+      ['health', 'config', 'sandbox'].forEach(function (k) { paint(k, 'down', null, 'no network'); });
+      qs('#summary').textContent = 'This device is offline, so the edge cannot be checked.';
+      running = false; RS.kinetic.busy(refresh, false); return Promise.resolve();
+    }
+    return Promise.all([probe('health', '/api/health'), probe('config', '/api/config'), probe('sandbox', '/api/sandbox')]).then(function (res) {
+      checkedAt = Date.now(); ago.draw();
+      var down = res.filter(function (r) { return r === 'down'; }).length;
+      var slow = qsa_slow();
+      qs('#summary').textContent = down ? down + ' of 3 edge checks failed. Retry in a moment.' : slow ? 'The edge answers, but at least one check is slow.' : 'All edge checks answered normally.';
+      qs('#summary').setAttribute('data-tone', down ? 'warn' : 'accent');
+    }).then(function () { running = false; RS.kinetic.busy(refresh, false); });
+  }
+  function qsa_slow() { return RS.qsa('.state-tag[data-state="slow"]').length > 0; }
+  refresh.addEventListener('click', run);
+  window.addEventListener('online', run);
+  RS.pullToRefresh({ onRefresh: run });
+  run();
+});
+</script>
+</body>
+</html>
