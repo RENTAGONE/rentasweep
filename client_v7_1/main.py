@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RentaScout by RENTAGONE v7.1: terminal lead scraping, auditing and CRM pipeline.
+"""RentaSweep by RENTAGONE v7.1: terminal lead scraping, auditing and CRM pipeline.
 
 Pure CLI/TUI for Termux, Windows, macOS and Linux. No Flask, no FastAPI, no
 localhost ports, no browser. Rich dashboards when rich is installed, automatic
@@ -40,7 +40,7 @@ from markets import all_markets, get_market, market_choices
 from markets.geocoder import geocode_custom_place
 from providers import AllProvidersFailed, build_waterfalls
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 VERSION = "7.1.2"
 CHECKPOINT_KEY = "sweep_checkpoint"
 COLS = min(46, shutil.get_terminal_size((46, 24)).columns)
@@ -432,7 +432,7 @@ class Engine:
         serpapi = int(totals.get("serpapi_maps_calls", 0)) + int(totals.get("serpapi_organic_calls", 0))
         free = int(totals.get("zero_cost_calls", 0))
         badge = auth_gatekeeper.plan_badge(self.account, stats["total"], self.config)
-        brand = "RentaScout by RENTAGONE"
+        brand = "RentaSweep by RENTAGONE"
         if auth_gatekeeper.feature_allowed(self.account, "white_label") and self.config.get("white_label_name"):
             brand = str(self.config.get("white_label_name"))
         lines = [
@@ -2503,7 +2503,7 @@ class Engine:
             pending = self.store.pending(limit=1)
             test = pending if pending else [
                 {
-                    "name": "RentaScout Connection Test",
+                    "name": "RentaSweep Connection Test",
                     "model": "aura-medical-flagship",
                     "niche": "aesthetic",
                     "zone": "Banani & Gulshan-2",
@@ -2717,7 +2717,7 @@ class Engine:
             elif choice == "4":
                 if not self.gate("xlsx_export"):
                     continue
-                path = os.path.join(exporter.export_root(), "rentascout_leads_v7.xlsx")
+                path = os.path.join(exporter.export_root(), "rentasweep_leads_v7.xlsx")
                 exporter.export_xlsx(self.store.all_leads(limit=100000), path)
                 shared = False
                 if shutil.which("termux-share"):
@@ -2936,7 +2936,7 @@ def run_cli_doctor(force_plain=False):
         ui.table(
             ["Check", "State", "Detail"],
             [[row["check"], row["status"], row["detail"]] for row in results],
-            "RentaScout by RENTAGONE setup doctor",
+            "RentaSweep by RENTAGONE setup doctor",
         )
         failures = diagnostics.failed(results)
         print("")
@@ -2947,7 +2947,7 @@ def run_cli_doctor(force_plain=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RentaScout by RENTAGONE SaaS lead engine v7.1")
+    parser = argparse.ArgumentParser(description="RentaSweep by RENTAGONE SaaS lead engine v7.1")
     parser.add_argument("--self-test", action="store_true", help="run the offline test suite and exit")
     parser.add_argument("--cron-auto", action="store_true", help="headless sweep on top un-swept districts and exit")
     parser.add_argument("--doctor", action="store_true", help="check local setup and exit")
@@ -2969,7 +2969,7 @@ def main():
     parser.add_argument(
         "--export-client",
         nargs="?",
-        const="rentascout_client_v7.zip",
+        const="rentasweep_client_v7.zip",
         default=None,
         help="package a clean client zip and exit",
     )
@@ -2981,12 +2981,12 @@ def main():
     args = parser.parse_args()
 
     if args.version or (args.command == "version"):
-        print("RentaScout by RENTAGONE v" + VERSION)
+        print("RentaSweep by RENTAGONE v" + VERSION)
         return 0
     if args.login or (args.command == "login"):
         cfg = app_config.load_config()
         if not str(cfg.get("backend_url") or "").strip():
-            cfg["backend_url"] = "https://rentascout-cloud.rentagone-social.workers.dev"
+            cfg["backend_url"] = "https://rentasweep-cloud.rentagone-social.workers.dev"
             cfg.save()
         account = auth_gatekeeper.login(cfg, ui=None)
         if account:
