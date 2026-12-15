@@ -20,9 +20,11 @@ __pycache__/
 venv/
 build/
 dist/
+
 # node
 node_modules/
 cloudflare_app/.wrangler/
+
 # build output
 *.zip
 *.exe
