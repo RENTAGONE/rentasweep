@@ -1,4 +1,4 @@
-"""Offline test suite for RentaScout by RENTAGONE v7.1.
+"""Offline test suite for RentaSweep by RENTAGONE v7.1.
 
 Run from the repository root:
     python -m unittest discover -s tests -v
@@ -52,20 +52,41 @@ DHAKA_PACK = {
 }
 
 
+PAMPANGA_PACK = {
+    "slug": "ph_manila",
+    "name": "Pampanga, Philippines",
+    "gl": "ph",
+    "city": "San Fernando",
+    "region": "Central Luzon",
+    "country": "Philippines",
+    "country_code": "+63",
+    "currency": "PHP",
+    "center": "15.0286,120.6898",
+    "zones": [
+        {"number": 1, "name": "San Fernando", "city": "San Fernando", "coords": "@15.0286,120.6898,15z",
+         "tier": "Tier-1", "parent_market": "Philippines", "coverage_priority": 1,
+         "market_opportunity": 0.86, "website_opportunity": 0.66},
+    ],
+}
+
+
 def read(path):
     with open(os.path.join(ROOT, path), "r", encoding="utf-8") as handle:
         return handle.read()
 
 
 def walk_files(base):
-    for folder, _dirs, files in os.walk(base):
+    # Vendored dependencies are not our source. Skip them so the style rules
+    # apply to the code we ship, not to third party changelogs.
+    for folder, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__", ".wrangler")]
         for name in files:
             yield os.path.join(folder, name)
 
 
 class TestDashesAndBans(unittest.TestCase):
     def test_no_em_or_en_dash_anywhere(self):
-        banned = {"\u2014": "em dash", "\u2013": "en dash"}
+        banned = {chr(8212): "em dash", chr(8211): "en dash"}
         offenders = []
         for path in walk_files(ROOT):
             if "/.git/" in path or path.endswith((".zip", ".png", ".jpg")):
@@ -286,6 +307,57 @@ class TestMobileRouting(unittest.TestCase):
         routes = verifier.contact_routes({"phone": "12345"}, self.market)
         self.assertEqual(routes["wa_link"], "")
 
+    def test_dhaka_mobile_routes_whatsapp_primary(self):
+        result = verifier.primary_channel(
+            {"phone": "01712 345678", "country": "Bangladesh", "email_found": "a@b.co"},
+            self.market,
+        )
+        self.assertEqual(result["primary_channel"], "whatsapp")
+        self.assertIn("whatsapp", result["channels"])
+
+    def test_dhaka_landline_routes_call_not_whatsapp(self):
+        result = verifier.primary_channel(
+            {"phone": "+880 2 9556 0000", "country": "Bangladesh"}, self.market
+        )
+        self.assertNotIn("whatsapp", result["channels"])
+        self.assertEqual(result["primary_channel"], "call")
+
+    def test_pampanga_mobile_prefers_viber(self):
+        market = Market(PAMPANGA_PACK)
+        result = verifier.primary_channel(
+            {"phone": "+63 917 123 4567", "country": "Philippines"}, market
+        )
+        self.assertIn("viber", result["channels"])
+        self.assertIn("whatsapp", result["channels"])
+        self.assertIn(result["primary_channel"], ("viber", "whatsapp"))
+
+    def test_pampanga_facebook_gets_messenger(self):
+        market = Market(PAMPANGA_PACK)
+        result = verifier.primary_channel(
+            {
+                "phone": "+63 917 123 4567",
+                "country": "Philippines",
+                "fb_url": "https://facebook.com/pampangaclinic",
+            },
+            market,
+        )
+        self.assertEqual(result["primary_channel"], "messenger")
+        self.assertIn("messenger", result["channels"])
+
+    def test_pampanga_landline_falls_back_to_call(self):
+        market = Market(PAMPANGA_PACK)
+        result = verifier.primary_channel(
+            {"phone": "+63 45 123 4567", "country": "Philippines"}, market
+        )
+        self.assertNotIn("whatsapp", result["channels"])
+        self.assertNotIn("viber", result["channels"])
+        self.assertEqual(result["primary_channel"], "call")
+
+    def test_default_country_routes_whatsapp(self):
+        self.assertEqual(verifier.channels_for_country("")[0], "whatsapp")
+        self.assertEqual(verifier.channels_for_country("Philippines")[0], "messenger")
+        self.assertEqual(verifier.channels_for_country("VN")[0], "zalo")
+
 
 class TestSignedSessionRequest(unittest.TestCase):
     def test_request_is_signed_and_verifies(self):
@@ -454,6 +526,46 @@ class TestWorkerSource(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(node.returncode, 0, node.stderr)
 
+    def test_worker_serves_v2_routes_and_clean_pages(self):
+        source = read("cloudflare_app/src/worker.js")
+        for marker in ("/api/config", "payment_rails", "PIPELINE_STATUSES", "sniper_tags", "/api/leads/status", "/api/leads/bulk", "/api/auth/device/approve", "pageHtml"):
+            self.assertIn(marker, source, marker)
+        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms"):
+            self.assertIn('"' + route + '":', read("cloudflare_app/src/html_assets.js"), route)
+        wrangler = read("cloudflare_app/wrangler.toml")
+        self.assertIn('not_found_handling = "404-page"', wrangler)
+        self.assertNotIn("renta" + "scout", wrangler.lower())
+
+    def test_macos_workflow_contract(self):
+        workflow = read(".github/workflows/build-macos.yml")
+        for marker in (
+            "macos-latest", "actions/checkout@v4", "actions/setup-python@v5", "python3 -m venv .venv",
+            "--onefile", "--name rentasweep-macos-arm64", "--paths client_v7_1",
+            "--collect-submodules rentasweep_tui", "--add-data \"client_v7_1/markets:markets\"",
+            "--add-data \"client_v7_1/providers:providers\"", "client_v7_1/rentasweep_cli.py",
+            "./dist/rentasweep-macos-arm64 --version", "./dist/rentasweep-macos-arm64 --demo --doctor",
+            "softprops/action-gh-release@v2", "rentasweep-macos-arm64.tar.gz",
+        ):
+            self.assertIn(marker, workflow, marker)
+        self.assertNotIn("renta" + "scout", workflow.lower())
+
+    def test_installers_target_releases_and_mac_venv(self):
+        shell = read("install.sh")
+        ps1 = read("install.ps1")
+        self.assertIn("RENTAGONE/rentasweep-releases", shell)
+        self.assertIn("RENTAGONE/rentasweep-releases", ps1)
+        self.assertNotIn("renta" + "scout", (shell + ps1).lower())
+        self.assertIn("Darwin", shell)
+        self.assertIn("python3", shell)
+        self.assertIn(".rentasweep/venv", shell)
+        self.assertIn(".local/bin/rentasweep", shell)
+        self.assertIn("pbcopy", shell)
+        self.assertIn("open ", shell)
+        self.assertNotIn("apt-get", shell)
+        self.assertNotIn("pkg ", shell)
+        self.assertIn("rentasweep.exe", ps1)
+        self.assertIn("rsw.exe", ps1)
+
 
 class TestPortalContract(unittest.TestCase):
     """The portal pages and their scripts must agree on ids and asset paths."""
@@ -464,41 +576,40 @@ class TestPortalContract(unittest.TestCase):
     def test_workspace_ids_exist(self):
         page = self.html("workspace.html")
         for element_id in (
-            "vault-locked", "workspace-main", "auth-email", "auth-code", "auth-verify",
-            "auth-status", "plan-badge", "signout-btn", "quota-bar-text", "quota-fill",
-            "sweep-country", "sweep-zone", "sweep-niche", "sweep-cmd", "filter-tabs",
-            "leads-tbody", "export-csv", "export-xlsx",
+            "vault", "vault-form", "vault-submit", "vault-status", "plan-tag", "m-quota",
+            "lead-list", "refresh-all", "export-csv", "export-json", "cli-code",
+            "cli-submit", "upgrade-dialog", "focus",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
     def test_admin_ids_exist(self):
         page = self.html("hq.html")
         for element_id in (
-            "admin-secret", "admin-connect", "admin-status", "kpi-users", "kpi-devices",
-            "kpi-leads", "kpi-pending", "kpi-packs", "prov-email", "prov-plan",
-            "prov-devices", "prov-btn", "prov-result", "prov-otp", "prov-magic",
-            "upgrade-tbody", "inspect-email", "inspect-btn", "inspect-result",
+            "secret", "connect-btn", "conn-state", "kpis", "p-email", "p-plan", "p-dev",
+            "p-submit", "p-otp", "p-magic", "up-body", "i-email", "i-result",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
     def test_landing_ids_exist(self):
         page = self.html("index.html")
-        for element_id in ("sb-run", "sb-url", "sb-city", "sb-niche", "sb-result", "sb-hint", "install-code", "copy-install"):
+        for element_id in ("audit-form", "a-url", "a-city", "a-niche", "audit-status", "leak-summary", "defect-list", "install", "cmd-unix", "copy-unix"):
             self.assertIn('id="' + element_id + '"', page, element_id)
-        self.assertIn("data-checkout=", page)
+        for marker in ('data-price="FREE"', 'data-price="PRO"', 'data-price="AGENCY"', 'data-niche="'):
+            self.assertIn(marker, page, marker)
 
     def test_asset_paths_resolve(self):
-        for page_name in ("index.html", "workspace.html", "hq.html"):
+        for page_name in ("index.html", "workspace.html", "hq.html", "status.html", "docs.html", "privacy.html", "terms.html"):
             page = self.html(page_name)
-            for match in re.finditer(r'(?:src|href)="(/assets/[^"]+)"', page):
+            for match in re.finditer(r'(?:src|href)="(/[A-Za-z0-9_.-]+\.(?:css|js|svg|png|json))"', page):
                 target = os.path.join(ROOT, "cloudflare_app", "public", match.group(1).lstrip("/"))
                 self.assertTrue(os.path.isfile(target), page_name + " -> " + match.group(1))
 
     def test_scripts_use_shared_core(self):
-        core = read("cloudflare_app/public/assets/ui.js")
-        self.assertIn("window.RS = RS", core)
-        for script in ("landing.js", "workspace.js", "hq.js"):
-            text = read("cloudflare_app/public/assets/" + script)
+        core = read("cloudflare_app/public/ui.js")
+        self.assertIn("window.RS = {", core)
+        for script in ("index.html", "workspace.html", "hq.html", "status.html", "device.html", "login.html"):
+            text = self.html(script)
+            self.assertIn("/ui.js", text, script)
             self.assertIn("RS.", text, script)
             self.assertNotIn("http://localhost", text, script)
             self.assertNotIn("http://127.0.0.1", text, script)
@@ -520,16 +631,42 @@ class TestRepoSafety(unittest.TestCase):
         self.assertEqual(data["mode"], "remote_only")
         self.assertEqual(data["packs"], [])
 
-    def test_owner_packs_are_complete(self):
-        data = json.loads(read("owner_data/country_packs.json"))
-        self.assertEqual(len(data["packs"]), 20)
-        self.assertEqual(sum(len(pack["zones"]) for pack in data["packs"]), 400)
+    def test_client_pack_stub_has_no_coordinates(self):
+        data = json.loads(read("client_v7_1/markets/country_packs.json"))
+        self.assertEqual(data["packs"], [])
+        self.assertEqual(data.get("mode"), "remote_only")
 
     def test_no_database_or_env_files_shipped(self):
         for path in walk_files(ROOT):
             name = os.path.basename(path)
             self.assertNotIn(name, (".env", "serp_config.json", "rentagone_account.json"))
             self.assertFalse(name.endswith((".db", ".sqlite", ".log")), path)
+
+    def test_frontend_hygiene_and_legal_copy(self):
+        public_dir = os.path.join(ROOT, "cloudflare_app", "public")
+        banned = [chr(8212), chr(8211), "!" + "!", "#10B981", "renta" + "scout"]
+        for name in sorted(os.listdir(public_dir)):
+            if not name.endswith((".html", ".css", ".js", ".json", ".svg")):
+                continue
+            text = read("cloudflare_app/public/" + name)
+            for token in banned:
+                self.assertNotIn(token.lower(), text.lower(), name + " has " + token)
+            self.assertNotRegex(text, r"(?i)<select[\s>]", name)
+            self.assertNotRegex(text, r"(?i)(linear|radial|conic)-gradient", name)
+            self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(", name)
+            self.assertNotRegex(text, r"(?i)dentist|dental|clinic", name)
+        privacy = read("cloudflare_app/public/privacy.html")
+        terms = read("cloudflare_app/public/terms.html")
+        self.assertIn("support@rentasweep.com", privacy)
+        self.assertIn("support@rentasweep.com", terms)
+        self.assertIn("Refund policy", terms)
+        self.assertIn("14 days", terms)
+        self.assertIn("7 days", terms)
+
+    def test_pyinstaller_path_helpers_exist(self):
+        for rel in ("client_v7_1/markets/__init__.py", "client_v7_1/rentasweep_tui/geo.py", "client_v7_1/rentasweep_tui/discovery.py", "client_v7_1/auth_gatekeeper.py"):
+            self.assertIn('getattr(sys, "_MEIPASS"', read(rel), rel)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "client_v7_1", "rentasweep_tui", "paths.py")))
 
 
 if __name__ == "__main__":
