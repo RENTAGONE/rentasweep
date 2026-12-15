@@ -16,9 +16,9 @@ and the folder `cloudflare_app/public/` must both be present at the paths shown.
 ```bash
 git init
 git add .
-git commit -m "RentaScout by RENTAGONE v7.1"
+git commit -m "RentaSweep by RENTAGONE v7.1"
 git branch -M main
-git remote add origin git@github.com:YOUR-USER/rentascout.git
+git remote add origin git@github.com:YOUR-USER/rentasweep.git
 git push -u origin main
 ```
 
@@ -42,7 +42,7 @@ Expected: no output.
 ```bash
 cd cloudflare_app
 npx wrangler login
-npx wrangler d1 create rentascout
+npx wrangler d1 create rentasweep
 ```
 
 Expected: Wrangler prints a `database_id`. Copy it.
@@ -55,7 +55,7 @@ Open `cloudflare_app/wrangler.toml` and replace
 **5. Apply the schema**
 
 ```bash
-npx wrangler d1 execute rentascout --remote --file=./schema.sql
+npx wrangler d1 execute rentasweep --remote --file=./schema.sql
 ```
 
 Expected: statements execute for `users`, `devices`, `leads`, `country_packs`,
@@ -81,7 +81,7 @@ npx wrangler deploy
 ```
 
 Expected: a `workers.dev` URL. Open `/api/health` and confirm
-`{"ok":true,"service":"rentascout","version":"7.1.0"}`.
+`{"ok":true,"service":"rentasweep","version":"7.1.0"}`.
 
 **8. Connect the Git integration**
 
@@ -92,7 +92,7 @@ repository, then set:
 - Deploy command: `npx wrangler deploy`
 - Root directory: `cloudflare_app`
 
-Then, in the Worker settings, attach the D1 binding `DB` to `rentascout` if the
+Then, in the Worker settings, attach the D1 binding `DB` to `rentasweep` if the
 dashboard asks. Add each secret from step 6 again in Settings, Variables and
 Secrets if the Git build uses a separate environment.
 
@@ -184,7 +184,7 @@ sends one Discord alert.
 In `cloudflare_app/wrangler.toml`, set `DOWNLOAD_BASE` to
 
 ```
-https://github.com/YOUR-USER/rentascout/releases/latest/download
+https://github.com/YOUR-USER/rentasweep/releases/latest/download
 ```
 
 Redeploy.
@@ -210,7 +210,7 @@ rentagone --version
 rg --version
 ```
 
-Expected: `RentaScout by RENTAGONE v7.1.0` twice, and the binaries are compiled
+Expected: `RentaSweep by RENTAGONE v7.1.0` twice, and the binaries are compiled
 executables with no readable `.py` files.
 
 ---
@@ -245,7 +245,7 @@ Open one CRM row and click JSON. Expected: `fact_sheet_<name>.json` with
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Expected: install into `%LOCALAPPDATA%\RentaScout`, and `rentagone` plus `rg`
+Expected: install into `%LOCALAPPDATA%\RentaSweep`, and `rentagone` plus `rg`
 resolve in a new terminal.
 
 ---
