@@ -1,6 +1,6 @@
-# RentaScout by RENTAGONE v7.1 thin client
-# Pure Python wheels only. No Rust toolchain wheels, no native HTTP clients,
-# no web framework and no server in the client.
-requests>=2.28
-rich>=13.0
-beautifulsoup4>=4.12
+# RentaSweep terminal UI. Pure Python only, nothing compiles on Android Termux arm64.
+rich>=13.4,<15
+# Optional, pure Python: Free Mode through DuckDuckGo needs requests.
+# requests>=2.28
+# Optional, pure Python: needed only for "export --format xlsx"
+# openpyxl>=3.1
