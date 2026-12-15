@@ -1,4 +1,4 @@
-// Local dev server for the RentaScout portal.
+// Local dev server for the RentaSweep portal.
 //
 //   node tools/dev_server.mjs [--port 8787] [--db dev.db] [--packs owner_data/country_packs.json]
 //
@@ -45,7 +45,7 @@ function arg(name, fallback) {
 }
 
 const port = Number(arg("port", process.env.PORT || 8787));
-const dbFile = arg("db", process.env.RENTASCOUT_DB || join(root, "dev.db"));
+const dbFile = arg("db", process.env.RENTASWEEP_DB || join(root, "dev.db"));
 const packsFile = arg("packs", join(root, "owner_data", "country_packs.json"));
 
 const db = openDatabase(dbFile);
@@ -68,7 +68,7 @@ const env = {
   DISCORD_WEBHOOK: "",
   CHECKOUT_URL: "",
   PAYMENT_INSTRUCTIONS: "Development mode. Submit any TRX ID to test approval.",
-  DOWNLOAD_BASE: "https://github.com/RENTAGONE/rentascout-releases/releases/latest/download",
+  DOWNLOAD_BASE: "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download",
   UPDATE_NOTICE: "",
   GATEWAY: "lemonsqueezy",
   PRICE_PRO: "$29/mo",
@@ -90,7 +90,7 @@ const TYPES = {
   ".xml": "application/xml; charset=utf-8",
 };
 
-const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api"]);
+const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/workspace/device"]);
 
 function isWorkerPath(pathname) {
   return pathname.startsWith("/api/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
@@ -177,7 +177,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, "0.0.0.0", () => {
-  console.log("RentaScout dev server on http://localhost:" + port);
+  console.log("RentaSweep dev server on http://localhost:" + port);
   console.log("database: " + dbFile);
   console.log("admin secret: " + env.ADMIN_SECRET);
   console.log("session secret: " + env.SESSION_HMAC_SECRET);
