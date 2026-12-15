@@ -1,4 +1,4 @@
-# RentaScout by RENTAGONE v7.1
+# RentaSweep by RENTAGONE v7.1
 
 A full stack B2B lead platform in one repository:
 
@@ -28,7 +28,7 @@ Cloudflare Git integration.
 ## Repository layout
 
 ```
-rentascout-cloud-v7-1/
+rentasweep-cloud-v7-1/
   cloudflare_app/
     wrangler.toml          Worker + D1 binding + static assets
     schema.sql             Indexed D1 schema
@@ -76,7 +76,7 @@ python main.py --version
 
 Expected: 48 Python tests pass, 9 Worker unit tests pass, 71 Worker end to end
 checks pass, doctor reports 26 checks and 0 failures, and the version prints
-`RentaScout by RENTAGONE v7.1.0`.
+`RentaSweep by RENTAGONE v7.1.0`.
 
 `tests/test_worker_e2e.mjs` loads `schema.sql` into `node:sqlite`, adapts the D1
 API surface, and drives the real Worker fetch handler: signed session, nonce
