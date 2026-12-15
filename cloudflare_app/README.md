@@ -80,7 +80,7 @@ writes another account's CRM.
 
 ### Sandbox
 
-`GET /api/sandbox?niche=dental&city=Dhaka&url=https://example.com`
+`GET /api/sandbox?niche=local-services&city=Dhaka&url=https://example.com`
 
 With `url`, the Worker fetches the page and returns a real factual audit: TLS,
 status, viewport, measured response time, conversion elements, pixels and
