@@ -1,4 +1,4 @@
-# RentaScout by RENTAGONE v7.1 - Client Setup Guide
+# RentaSweep by RENTAGONE v7.1 - Client Setup Guide
 
 The thin client finds local businesses, audits their real websites, and scores
 verifiable conversion friction. It is pure Python: `requests`, `rich`,
