@@ -13,6 +13,10 @@ import time
 
 DEFAULT_SHEET_WEBHOOK = ""
 
+# Brand name shared by the cloud Worker and the CLI. Set APP_BRAND_NAME in the
+# environment (or the Worker vars) to rebrand without touching code.
+BRAND_NAME = (os.environ.get("APP_BRAND_NAME") or "RentaSweep").strip() or "RentaSweep"
+
 CONFIG_FILE = "serp_config.json"
 SEEN_FILE = "seen_places.json"
 LEGACY_LEADS_FILE = "all_locked_leads.json"
