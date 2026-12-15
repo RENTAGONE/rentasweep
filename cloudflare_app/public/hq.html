@@ -1,100 +1,495 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>HQ - RentaScout by RENTAGONE</title>
-  <script>document.documentElement.style.background="#0A0A0B";document.documentElement.style.color="#FAFAFA";</script>
-  <link rel="stylesheet" href="/assets/styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>HQ | RentaSweep</title>
+<meta name="description" content="RentaSweep control room.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+/* Page layer for HQ. Only tokens and classes from styles.css. Flat fills, uniform grids. */
+.hq-main { padding: 28px 0 72px; display: grid; gap: 24px; }
+.hq-head h1 { font-size: clamp(1.5rem, 1rem + 2vw, 2.25rem); margin: 0 0 6px; }
+.hq-head p { margin: 0; color: var(--muted); max-width: 64ch; }
+.connect { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.connect .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.conn-state { margin: 0; font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.06em; color: var(--muted); }
+.conn-state[data-on="true"] { color: var(--accent-ink); }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); }
+.kpi { background: var(--surface); padding: 14px 16px; min-width: 0; }
+.kpi-label { font: 500 11px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.kpi-val { display: block; margin-top: 8px; font: 600 30px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.kpi-sub { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font: 500 11px/1.3 var(--font-mono); color: var(--muted); }
+.kpi[data-tone="warn"] .kpi-val { color: var(--warn-fg); }
+.kpi-skel { height: 96px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.card { display: grid; gap: 14px; align-content: start; }
+.card h2 { font-size: 1.25rem; margin: 0; }
+.card .lede { margin: 0; color: var(--muted); font-size: 14px; }
+.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sec-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--surface); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th { padding: 10px 12px; text-align: left; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl .num { text-align: right; white-space: nowrap; }
+.tbl .act { white-space: nowrap; }
+.tbl .act .btn + .btn { margin-left: 6px; }
+.cred { display: grid; gap: 10px; padding: 14px; background: var(--bg); border: 1px solid var(--border); }
+.cred-row { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border); }
+.cred-row code { flex: 1; min-width: 0; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
+.cred-row .btn { border: 0; border-left: 1px solid var(--border); flex: none; }
+.cred .otp { font: 600 28px/1 var(--font-mono); letter-spacing: 0.3em; }
+.reset-line { margin: 0; font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.06em; color: var(--muted); }
+.inspect-grid { display: grid; gap: 18px; }
+.inspect-block { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+.inspect-block:first-child { padding-top: 0; border-top: 0; }
+.inspect-block h3 { margin: 0; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.result-pre { margin: 0; padding: 12px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.counter { font: 500 12px/1 var(--font-mono); color: var(--muted); }
+.counter[data-over="true"] { color: var(--danger-fg); }
+.thumb-bar.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .connect, .row2 { grid-template-columns: 1fr; } .kpi-val { font-size: 26px; } }
+</style>
 </head>
 <body>
-  <!-- Edge Heartbeat Bar -->
-  <div class="heartbeat-bar">
-    <span class="dot-live"></span>
-    <span>[ EDGE: ONLINE <span id="edge-ms" class="tabular">--</span>ms ]</span>
-    <span>|</span>
-    <span>[ RENTAGONE HQ ]</span>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" id="app-nav" aria-label="Sections" hidden ><a href="#upgrades">Upgrades</a><a href="#inspector">Inspector</a></nav>
+    <div class="nav-actions">
+      <span class="tag" id="plan-tag" hidden></span>
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <button class="btn btn-ghost btn-sm kbd-hint" type="button" data-palette-open aria-label="Open command palette">Commands <span class="kbd"><span data-mod-key>Ctrl</span> K</span></button>
+      <button class="btn btn-sm btn-destructive" type="button" id="signout" data-confirm="Confirm?" hidden>Sign Out</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<div class="wrap hq-main">
+  <div class="hq-head">
+    <p class="eyebrow">Control room</p>
+    <h1>HQ</h1>
+    <p>Enter the admin secret to connect. It lives in memory for this tab only and is sent as the <code>x-admin-secret</code> header on admin calls. Reloading the page disconnects.</p>
   </div>
 
-  <div class="wrap" style="padding:20px 0">
-    <!-- Admin secret connect bar -->
-    <div class="card cad-panel" style="margin-bottom:16px">
-      <span class="eyebrow">Admin Access</span>
-      <div class="row" style="margin-top:12px">
-        <input id="admin-secret" type="password" placeholder="Admin secret" style="flex:1" />
-        <button class="btn btn-primary" id="admin-connect">Connect</button>
-      </div>
-      <p class="tiny dim" id="admin-status" style="margin-top:8px"></p>
+  <form class="panel connect" id="connect-form" novalidate autocomplete="off">
+    <div class="field">
+      <label for="secret">Admin secret</label>
+      <input class="input" id="secret" name="secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the secret">
+      <p class="conn-state" id="conn-state" data-on="false" role="status" aria-live="polite">DISCONNECTED</p>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary btn-send" type="submit" id="connect-btn" data-manual>Connect</button>
+      <button class="btn btn-sm btn-destructive" type="button" id="disconnect-btn" data-confirm="Press again to lock" hidden>Disconnect</button>
+    </div>
+  </form>
+  <div id="connect-error" hidden></div>
+
+  <div id="dash" hidden>
+    <div class="sec-row" style="margin-bottom:14px">
+      <h2 style="margin:0;font-size:1.25rem">Overview</h2>
+      <div class="save-row"><span class="status-line" id="updated">Updated not yet</span><button class="btn btn-sm btn-refresh" type="button" id="refresh-overview">Refresh</button></div>
+    </div>
+    <div class="kpis" id="kpis" role="list">
+      <div class="kpi" role="listitem" data-key="users"><span class="kpi-label">Users</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+      <div class="kpi" role="listitem" data-key="devices"><span class="kpi-label">Devices</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+      <div class="kpi" role="listitem" data-key="leads"><span class="kpi-label">Leads</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+      <div class="kpi" role="listitem" data-key="pending_payments"><span class="kpi-label">Pending payments</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+      <div class="kpi" role="listitem" data-key="packs"><span class="kpi-label">Packs</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+      <div class="kpi" role="listitem" data-key="queue"><span class="kpi-label">Queue</span><span class="kpi-val num">0</span><span class="kpi-sub"></span></div>
+    </div>
+    <div id="overview-error" hidden style="margin-top:14px"></div>
+
+    <div class="grid2" style="margin-top:28px">
+      <form class="panel card" id="provision" novalidate>
+        <h2>Provision a user</h2>
+        <p class="lede">Creates the account and returns a one time code and a magic link. Both stop working after 15 minutes.</p>
+        <div class="field"><label for="p-email">Email</label><input class="input" id="p-email" type="email" autocomplete="off" placeholder="rep@agency.com"></div>
+        <div class="field"><span class="label" id="p-plan-l">Plan</span><div id="p-plan"></div></div>
+        <div class="field"><label for="p-dev">Max devices</label><input class="input" id="p-dev" type="number" min="1" max="50" value="1" inputmode="numeric"></div>
+        <p class="field-error" id="p-field-error" role="alert" hidden></p>
+        <div id="p-error" hidden></div>
+        <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="p-submit" data-manual>Provision User</button></div>
+        <div class="cred" id="p-cred" hidden>
+          <span class="label">One time code</span>
+          <div class="cred-row"><code class="otp" id="p-otp"></code><button class="btn btn-copy btn-sm" type="button" id="p-otp-copy">Copy OTP</button></div>
+          <span class="label">Magic URL</span>
+          <div class="cred-row"><code id="p-magic"></code><button class="btn btn-copy btn-sm" type="button" id="p-magic-copy">Copy URL</button></div>
+          <p class="reset-line" id="p-exp"></p>
+        </div>
+      </form>
+
+      <section class="panel card" id="upgrades" aria-labelledby="up-h">
+        <div class="sec-row"><h2 id="up-h">Upgrade requests</h2><button class="btn btn-sm btn-refresh" type="button" id="refresh-upgrades">Refresh</button></div>
+        <div id="up-error" hidden></div>
+        <div class="tbl-wrap"><table class="tbl" aria-label="Upgrade requests"><thead><tr><th>Who</th><th>Plan</th><th>Payment</th><th>Status</th><th></th></tr></thead><tbody id="up-body"></tbody></table></div>
+      </section>
     </div>
 
-    <!-- KPI cards -->
-    <div id="kpi-section" class="hidden">
-      <div class="grid grid-3" style="margin-bottom:16px">
-        <div class="metric"><div class="k">Users</div><div class="v" id="kpi-users">0</div></div>
-        <div class="metric"><div class="k">Devices</div><div class="v" id="kpi-devices">0</div></div>
-        <div class="metric"><div class="k">Synced Leads</div><div class="v" id="kpi-leads">0</div></div>
-        <div class="metric"><div class="k">Pending Requests</div><div class="v" id="kpi-pending">0</div></div>
-        <div class="metric"><div class="k">Packs</div><div class="v" id="kpi-packs">0</div></div>
-      </div>
-
-      <!-- Provision User -->
-      <div class="card cad-panel" style="margin-bottom:16px">
-        <span class="eyebrow">Provision User</span>
-        <div class="grid grid-3" style="gap:12px;margin-top:12px">
-          <label class="field">Email
-            <input id="prov-email" type="email" placeholder="user@example.com" />
-          </label>
-          <label class="field">Plan
-            <select id="prov-plan">
-              <option value="FREE">FREE</option>
-              <option value="PRO">PRO</option>
-              <option value="AGENCY">AGENCY</option>
-              <option value="OWNER">OWNER</option>
-            </select>
-          </label>
-          <label class="field">Max Devices
-            <input id="prov-devices" type="number" value="2" min="1" max="10" />
-          </label>
-        </div>
-        <button class="btn btn-primary" style="margin-top:12px" id="prov-btn">Grant Access and Generate Code</button>
-        <div id="prov-result" class="hidden" style="margin-top:12px">
-          <div class="panel">
-            <p class="small">OTP Code: <span id="prov-otp" class="tabular" style="font-size:18px;font-weight:700;color:var(--accent)"></span></p>
-            <p class="small" style="margin-top:8px">Magic URL: <span id="prov-magic" class="mono" style="font-size:11px;word-break:break-all"></span></p>
-            <button class="btn btn-sm btn-copy" style="margin-top:8px" onclick="RS.copyText(document.getElementById('prov-otp').textContent, this)">
-              <span class="check">&#10003;</span> Copy OTP
-            </button>
+    <section class="panel card" id="inspector" style="margin-top:20px" aria-labelledby="ins-h">
+      <h2 id="ins-h">User and device inspector</h2>
+      <p class="lede">Every action here asks for a second press. The red bar is the 3 second window to confirm.</p>
+      <div class="inspect-grid">
+        <div class="inspect-block">
+          <h3>User</h3>
+          <div class="field"><label for="i-email">Email</label><input class="input" id="i-email" type="email" autocomplete="off" placeholder="rep@agency.com"></div>
+          <div class="save-row">
+            <button class="btn btn-sm btn-destructive" type="button" id="i-rotate" data-confirm="Confirm?">Rotate Sessions</button>
+            <button class="btn btn-sm btn-destructive" type="button" id="i-suspend" data-confirm="Confirm?">Suspend</button>
+            <button class="btn btn-sm btn-destructive" type="button" id="i-reset" data-confirm="Confirm?">Reset Devices</button>
           </div>
         </div>
-      </div>
-
-      <!-- Upgrade Requests -->
-      <div class="card cad-panel" style="margin-bottom:16px">
-        <span class="eyebrow">Pending Upgrade Requests</span>
-        <div class="table-wrap" style="margin-top:12px">
-          <table>
-            <thead><tr><th>Email</th><th>Plan</th><th>Contact</th><th>Note</th><th>Actions</th></tr></thead>
-            <tbody id="upgrade-tbody">
-              <tr><td colspan="5" class="center small" style="padding:16px">No pending requests</td></tr>
-            </tbody>
-          </table>
+        <div class="inspect-block">
+          <h3>Device</h3>
+          <div class="row2">
+            <div class="field"><label for="i-hash">Device hash</label><input class="input mono" id="i-hash" autocomplete="off" spellcheck="false" placeholder="Device hash"></div>
+            <div class="field"><label for="i-devid">Device id (optional)</label><input class="input mono" id="i-devid" autocomplete="off" spellcheck="false"></div>
+          </div>
+          <div class="save-row"><button class="btn btn-sm btn-destructive" type="button" id="i-kick" data-confirm="Confirm?">Kick Device</button></div>
         </div>
+        <p class="field-error" id="i-field-error" role="alert" hidden></p>
+        <div id="i-error" hidden></div>
+        <pre class="result-pre" id="i-result" hidden></pre>
       </div>
+    </section>
 
-      <!-- User Inspector -->
-      <div class="card cad-panel" style="margin-bottom:16px">
-        <span class="eyebrow">User Inspector</span>
-        <div class="row" style="margin-top:12px">
-          <input id="inspect-email" type="email" placeholder="user@example.com" style="flex:1" />
-          <button class="btn btn-primary" id="inspect-btn">Lookup</button>
-        </div>
-        <div id="inspect-result" class="hidden" style="margin-top:12px"></div>
+    <div class="grid2" id="ops" style="margin-top:20px">
+      <section class="panel card" aria-labelledby="br-h">
+        <div class="sec-row"><h2 id="br-h">Global branch summary</h2><button class="btn btn-sm btn-refresh" type="button" id="refresh-branches">Refresh</button></div>
+        <p class="lede">Branch data uses your workspace session cookie. Sign in at the <a class="link" href="/workspace">workspace</a> with an owner account first.</p>
+        <div id="br-error" hidden></div>
+        <div class="tbl-wrap"><table class="tbl" aria-label="Branch summary"><thead><tr><th>Branch</th><th class="num">Leads</th><th class="num">Pitched</th><th class="num">Closed</th><th class="num">Payout</th></tr></thead><tbody id="br-body"></tbody></table></div>
+      </section>
+      <div style="display:grid;gap:20px">
+        <form class="panel card" id="packs-form" novalidate>
+          <h2>Country pack uploader</h2>
+          <p class="lede">Upload a JSON file or paste JSON. An array of packs, or an object with a <code>packs</code> array, is sent as is.</p>
+          <div class="field"><label for="pk-file">JSON file</label><input class="input" id="pk-file" type="file" accept="application/json,.json" style="padding-top:10px"></div>
+          <div class="field"><label for="pk-text">Or paste JSON</label><textarea class="input mono" id="pk-text" spellcheck="false" style="min-height:140px"></textarea></div>
+          <p class="counter" id="pk-info" aria-live="polite">No JSON loaded.</p>
+          <p class="field-error" id="pk-field-error" role="alert" hidden></p>
+          <div id="pk-error" hidden></div>
+          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="pk-submit" data-manual>Upload Packs</button></div>
+          <pre class="result-pre" id="pk-result" hidden></pre>
+        </form>
+        <form class="panel card" id="bc-form" novalidate>
+          <h2>Discord broadcast</h2>
+          <p class="lede">Posts one message to the configured Discord channel.</p>
+          <div class="field"><label for="bc-text">Message</label><textarea class="input" id="bc-text" maxlength="2000" style="min-height:120px"></textarea></div>
+          <p class="counter" id="bc-count" data-over="false">0 / 2000</p>
+          <p class="field-error" id="bc-field-error" role="alert" hidden></p>
+          <div id="bc-error" hidden></div>
+          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="bc-submit" data-manual>Send Broadcast</button></div>
+        </form>
       </div>
     </div>
   </div>
+</div>
 
-  <div id="toast-host" class="toast-host"></div>
-  <script src="/assets/ui.js"></script>
-  <script src="/assets/hq.js"></script>
+<nav class="thumb-bar three" aria-label="Quick actions"><a href="#main">Top</a><a href="#upgrades">Upgrades</a><a class="is-primary" href="#inspector">Inspector</a></nav>
+</main>
+
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs, qsa = RS.qsa, h = RS.h;
+  var secret = '', updatedAt = 0, EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var el = { form: qs('#connect-form'), secret: qs('#secret'), btn: qs('#connect-btn'), off: qs('#disconnect-btn'), state: qs('#conn-state'), err: qs('#connect-error'), dash: qs('#dash'), refresh: qs('#refresh-overview') };
+  var updatedAgo = RS.liveAgo(qs('#updated'), function () { return updatedAt; }, 'Updated ');
+
+  function num(v, fb) { var n = Number(v); return isFinite(n) ? n : fb; }
+  function clearBox(n) { n.textContent = ''; n.hidden = true; }
+  function fieldError(n, m) { n.textContent = m || ''; n.hidden = !m; }
+  function wireCopy(btn, getter) { btn._rsCopy = getter; return btn; }
+
+  /* Same contract as RS.apiFetch plus the x-admin-secret header. */
+  function adminFetch(path, o) {
+    o = o || {};
+    var method = String(o.method || 'GET').toUpperCase();
+    var init = { method: method, credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json', 'x-admin-secret': secret } };
+    if (o.body && method !== 'GET') { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(o.body); }
+    var t0 = performance.now();
+    return fetch(new URL(path, document.baseURI).toString(), init).then(function (res) {
+      var ms = Math.round(performance.now() - t0);
+      RS.heartbeat.report(ms, res.status);
+      return res.text().then(function (text) {
+        var data = {};
+        if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+        if (data === null || typeof data !== 'object') data = res.ok ? {} : { ok: false, code: 'HTTP_' + res.status };
+        if (!res.ok || data.ok === false) {
+          var code = data.code || data.error || ('HTTP_' + res.status);
+          if (typeof code !== 'string') code = 'UNKNOWN';
+          var message = data.message || (typeof data.error === 'string' && data.code ? data.error : '') || (!data.code && typeof data.error === 'string' ? data.error : '');
+          var retry = data.retry_after != null ? Number(data.retry_after) : Number(res.headers.get('retry-after'));
+          throw RS.ApiError(code, message, res.status, retry, data);
+        }
+        return { data: data, ms: ms, status: res.status };
+      });
+    }, function () { RS.heartbeat.fail(); throw RS.ApiError('NETWORK', 'The request never reached the edge.', 0, null, null); });
+  }
+  function admin(path, body) { return adminFetch(path, body === undefined ? {} : { method: 'POST', body: body }); }
+  function needSecret(box) {
+    if (secret) return true;
+    RS.showError(box || el.err, RS.ApiError('SESSION_MISSING', 'Connect with the admin secret first.', 401, null, null));
+    return false;
+  }
+
+  /* ---------------- connect ---------------- */
+  function setConn(on) {
+    el.state.textContent = on ? 'CONNECTED' : 'DISCONNECTED'; el.state.setAttribute('data-on', on ? 'true' : 'false');
+    el.dash.hidden = !on; el.off.hidden = !on;
+  }
+  el.form.addEventListener('submit', function (e) {
+    e.preventDefault(); clearBox(el.err);
+    var s = el.secret.value.trim();
+    if (!s) { RS.kinetic.reset(el.btn); RS.showError(el.err, RS.ApiError('INVALID_INPUT', 'Paste the admin secret first.', 0, null, null)); return; }
+    secret = s; skeletonKpis();
+    loadOverview(true).then(function (ok) {
+      if (ok) { RS.kinetic.sent(el.btn); el.secret.value = ''; setConn(true); loadUpgrades(); }
+      else { RS.kinetic.reset(el.btn); secret = ''; setConn(false); }
+    });
+  });
+  el.off.addEventListener('click', function () { secret = ''; setConn(false); RS.toast.show('Disconnected. The secret was cleared from memory.', { type: 'ok' }); });
+
+  /* ---------------- overview ---------------- */
+  function kpiValue(v) {
+    if (v == null) return { n: 0, sub: [] };
+    if (typeof v === 'number') return { n: v, sub: [] };
+    if (typeof v === 'string' && isFinite(Number(v))) return { n: Number(v), sub: [] };
+    if (Array.isArray(v)) return { n: v.length, sub: [] };
+    if (typeof v === 'object') {
+      var total = 0, sub = [];
+      Object.keys(v).forEach(function (k) { var x = Number(v[k]); if (isFinite(x)) { total += x; sub.push(k + ' ' + x); } });
+      return { n: typeof v.total === 'number' ? v.total : total, sub: sub.slice(0, 5) };
+    }
+    return { n: 0, sub: [] };
+  }
+  function skeletonKpis() {
+    qsa('.kpi', qs('#kpis')).forEach(function (k) { k.classList.add('skel', 'kpi-skel'); k.setAttribute('aria-hidden', 'true'); });
+  }
+  function renderOverview(d) {
+    qsa('.kpi', qs('#kpis')).forEach(function (k) {
+      k.classList.remove('skel', 'kpi-skel'); k.removeAttribute('aria-hidden');
+      var v = kpiValue(d[k.getAttribute('data-key')]), out = qs('.kpi-val', k);
+      RS.tween(500, function (p) { out.textContent = String(Math.round(v.n * p)); });
+      var sub = qs('.kpi-sub', k); sub.textContent = '';
+      v.sub.forEach(function (s) { sub.appendChild(h('span', { text: s })); });
+      if (k.getAttribute('data-key') === 'pending_payments') k.setAttribute('data-tone', v.n > 0 ? 'warn' : '');
+    });
+    updatedAt = Date.now(); updatedAgo.draw();
+  }
+  function loadOverview(initial) {
+    var box = initial ? el.err : qs('#overview-error');
+    clearBox(box); RS.kinetic.busy(el.refresh, true);
+    return adminFetch('/api/admin/overview').then(function (r) { renderOverview(r.data); return true; })
+      .catch(function (err) { qsa('.kpi', qs('#kpis')).forEach(function (k) { k.classList.remove('skel', 'kpi-skel'); k.removeAttribute('aria-hidden'); }); RS.showError(box, err, { onRetry: function () { loadOverview(initial); } }); return false; })
+      .then(function (ok) { RS.kinetic.busy(el.refresh, false); return ok; });
+  }
+  function refreshAll() { if (!needSecret(qs('#overview-error'))) return null; return Promise.all([loadOverview(false), loadUpgrades()]); }
+  el.refresh.addEventListener('click', refreshAll);
+  RS.pullToRefresh({ onRefresh: function () { return secret ? refreshAll() : null; } });
+
+  /* ---------------- provision ---------------- */
+  var planPills = RS.pills(qs('#p-plan'), { label: 'Plan', value: 'FREE', options: ['FREE', 'PRO', 'AGENCY'].map(function (p) { return { value: p, label: p }; }) });
+  var expTimer = 0;
+  qs('#provision').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#p-field-error'), eb = qs('#p-error'), btn = qs('#p-submit'), cred = qs('#p-cred');
+    clearBox(eb); fieldError(fe, ''); cred.hidden = true;
+    if (!needSecret(eb)) { RS.kinetic.reset(btn); return; }
+    var email = qs('#p-email').value.trim().toLowerCase(), md = num(qs('#p-dev').value, 0);
+    if (!EMAIL_RE.test(email)) { fieldError(fe, 'Enter a valid email address.'); RS.kinetic.reset(btn); return; }
+    if (md < 1 || md > 50) { fieldError(fe, 'Max devices must be between 1 and 50.'); RS.kinetic.reset(btn); return; }
+    admin('/api/admin/users/provision', { email: email, plan: planPills.value, max_devices: md }).then(function (r) {
+      var d = r.data; RS.kinetic.sent(btn);
+      qs('#p-otp').textContent = String(d.otp_code || ''); qs('#p-magic').textContent = String(d.magic_url || '');
+      wireCopy(qs('#p-otp-copy'), function () { return String(d.otp_code || ''); }); wireCopy(qs('#p-magic-copy'), function () { return String(d.magic_url || ''); });
+      cred.hidden = false;
+      var exp = Date.parse(d.expires_at), line = qs('#p-exp'); clearInterval(expTimer);
+      function draw() { var left = exp - Date.now(); if (!isFinite(left)) { line.textContent = ''; return; } if (left <= 0) { line.textContent = 'EXPIRED'; clearInterval(expTimer); return; } var s = Math.floor(left / 1000); line.textContent = 'EXPIRES IN ' + Math.floor(s / 60) + 'm ' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's'; }
+      draw(); expTimer = setInterval(draw, 1000);
+      RS.toast.show('Provisioned ' + email, { type: 'ok', title: planPills.value }); loadOverview(false);
+    }).catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+
+  /* ---------------- upgrade queue ---------------- */
+  function skeletonRows(body, cols, n) {
+    body.textContent = '';
+    for (var i = 0; i < n; i++) { var td = h('td', { colspan: String(cols) }); var sk = h('div', { class: 'skel', 'aria-hidden': 'true' }); sk.style.height = '40px'; td.appendChild(sk); body.appendChild(h('tr', null, td)); }
+  }
+  function emptyRow(cols, title, text) {
+    return h('tr', null, h('td', { colspan: String(cols) }, h('div', { class: 'empty-card' }, h('h3', { text: title }), h('p', { text: text }))));
+  }
+  function loadUpgrades() {
+    var body = qs('#up-body'), eb = qs('#up-error'), rb = qs('#refresh-upgrades');
+    clearBox(eb); RS.kinetic.busy(rb, true); skeletonRows(body, 5, 3);
+    return adminFetch('/api/admin/upgrade-requests').then(function (r) {
+      var list = Array.isArray(r.data.requests) ? r.data.requests : (Array.isArray(r.data.upgrade_requests) ? r.data.upgrade_requests : []);
+      body.textContent = '';
+      if (!list.length) body.appendChild(emptyRow(5, 'Queue is clear', 'No upgrade requests are waiting. New ones appear here with the payment method and transaction id.'));
+      list.forEach(function (u) { body.appendChild(upgradeRow(u)); });
+      RS.bind(body);
+    }).catch(function (err) { body.textContent = ''; RS.showError(eb, err, { onRetry: loadUpgrades }); }).then(function () { RS.kinetic.busy(rb, false); });
+  }
+  function upgradeRow(u) {
+    var status = String(u.status || 'PENDING').toUpperCase(), pending = status === 'PENDING';
+    var who = h('td', null, h('strong', { text: String(u.email || '') }), h('div', { class: 'muted small', text: u.created_at ? RS.ago(u.created_at) : '' }));
+    var txn = String(u.transaction_id || '');
+    var payCell = h('td', null, h('div', { text: String(u.method || 'not given') }));
+    if (txn) {
+      var cp = h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy' }); wireCopy(cp, function () { return txn; });
+      payCell.appendChild(h('div', { class: 'cred-row' }, h('code', { class: 'mono', text: txn }), cp));
+    } else payCell.appendChild(h('div', { class: 'muted small', text: 'no transaction id yet' }));
+    var tag = h('span', { class: 'tag ' + (pending ? 'tag-warn' : status === 'APPROVED' ? 'tag-primary' : ''), text: status });
+    var act = h('td', { class: 'act' });
+    var tr = h('tr', null, who, h('td', null, h('span', { class: 'mono', text: String(u.plan || u.requested_plan || '') })), payCell, h('td', null, tag), act);
+    if (pending) {
+      var ap = h('button', { class: 'btn btn-sm btn-primary btn-send', type: 'button', 'data-manual': '', text: 'Approve' });
+      var rj = h('button', { class: 'btn btn-sm', type: 'button', text: 'Reject' });
+      function resolve(decision, btn) {
+        if (!needSecret(qs('#up-error'))) return;
+        qsa('button', act).forEach(function (x) { x.disabled = true; });
+        if (decision === 'approve') RS.kinetic.launch(btn);
+        admin('/api/admin/upgrades/resolve', { id: u.id, decision: decision }).then(function () {
+          if (decision === 'approve') RS.kinetic.sent(btn);
+          RS.toast.show((decision === 'approve' ? 'Approved ' : 'Rejected ') + (u.email || 'request'), { type: 'ok' });
+          setTimeout(function () { loadUpgrades(); loadOverview(false); }, 500);
+        }).catch(function (err) { RS.kinetic.reset(ap); qsa('button', act).forEach(function (x) { x.disabled = false; }); RS.showError(qs('#up-error'), err); });
+      }
+      ap.addEventListener('click', function () { resolve('approve', ap); });
+      rj.addEventListener('click', function () { resolve('reject', rj); });
+      act.appendChild(ap); act.appendChild(rj);
+    }
+    return tr;
+  }
+  qs('#refresh-upgrades').addEventListener('click', function () { if (needSecret(qs('#up-error'))) loadUpgrades(); });
+
+  /* ---------------- inspector ---------------- */
+  var iRes = qs('#i-result'), iErr = qs('#i-error'), iField = qs('#i-field-error');
+  function inspect(path, body, okMsg) {
+    clearBox(iErr); fieldError(iField, ''); iRes.hidden = true;
+    if (!needSecret(iErr)) return;
+    admin(path, body).then(function (r) { iRes.textContent = JSON.stringify(r.data, null, 2); iRes.hidden = false; RS.toast.show(okMsg, { type: 'ok' }); loadOverview(false); })
+      .catch(function (err) { RS.showError(iErr, err); });
+  }
+  function userEmail() {
+    var email = qs('#i-email').value.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) { fieldError(iField, 'Enter the user email first.'); qs('#i-email').focus(); return ''; }
+    return email;
+  }
+  qs('#i-rotate').addEventListener('click', function () { var m = userEmail(); if (m) inspect('/api/admin/users/rotate', { email: m }, 'Sessions rotated for ' + m); });
+  qs('#i-suspend').addEventListener('click', function () { var m = userEmail(); if (m) inspect('/api/admin/users/suspend', { email: m }, 'Suspended ' + m); });
+  qs('#i-reset').addEventListener('click', function () { var m = userEmail(); if (m) inspect('/api/admin/devices/reset', { email: m }, 'Devices reset for ' + m); });
+  qs('#i-kick').addEventListener('click', function () {
+    var hash = qs('#i-hash').value.trim();
+    if (!hash) { fieldError(iField, 'Enter the device hash to kick.'); qs('#i-hash').focus(); return; }
+    var body = { device_hash: hash }, id = qs('#i-devid').value.trim(); if (id) body.device_id = id;
+    inspect('/api/admin/devices/kick', body, 'Device kicked.');
+  });
+
+  /* ---------------- branches (session cookie) ---------------- */
+  function money(v) { return '$' + num(v, 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function loadBranches() {
+    var body = qs('#br-body'), eb = qs('#br-error'), rb = qs('#refresh-branches');
+    clearBox(eb); RS.kinetic.busy(rb, true); skeletonRows(body, 5, 2);
+    return RS.api.get('/api/branches/summary').then(function (r) {
+      var list = Array.isArray(r.data.branches) ? r.data.branches : []; body.textContent = '';
+      if (!list.length) body.appendChild(emptyRow(5, 'No branches yet', 'Branches minted in the workspace appear here with their split payout.'));
+      list.forEach(function (b) { body.appendChild(h('tr', null, h('td', { text: String(b.name || b.branch_name || b.branch_id || b.id || 'Branch') }), h('td', { class: 'num', text: String(num(b.leads, 0)) }), h('td', { class: 'num', text: String(num(b.pitched, 0)) }), h('td', { class: 'num', text: money(b.closed_value) }), h('td', { class: 'num', text: money(b.split_payout) }))); });
+    }).catch(function (err) { body.textContent = ''; RS.showError(eb, err, { onRetry: loadBranches }); }).then(function () { RS.kinetic.busy(rb, false); });
+  }
+  qs('#refresh-branches').addEventListener('click', loadBranches);
+
+  /* ---------------- packs ---------------- */
+  var packsParsed = null;
+  function readPacks(text) {
+    var info = qs('#pk-info'); packsParsed = null;
+    if (!text.trim()) { info.textContent = 'No JSON loaded.'; return; }
+    try {
+      var v = JSON.parse(text), list = Array.isArray(v) ? v : (v && Array.isArray(v.packs) ? v.packs : null);
+      if (!list) { info.textContent = 'Valid JSON, but it is neither an array nor an object with a packs array.'; return; }
+      packsParsed = list; info.textContent = list.length + ' packs, ' + (new Blob([text]).size / 1024).toFixed(1) + ' KB ready to upload.';
+    } catch (e) { info.textContent = 'This is not valid JSON yet.'; }
+  }
+  qs('#pk-text').addEventListener('input', function (e) { readPacks(e.target.value); });
+  qs('#pk-file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { RS.toast.show('That file is over 5 MB.', { type: 'warn' }); e.target.value = ''; return; }
+    var rd = new FileReader();
+    rd.onload = function () { qs('#pk-text').value = String(rd.result || ''); readPacks(qs('#pk-text').value); };
+    rd.onerror = function () { RS.toast.show('Could not read that file.', { type: 'err' }); };
+    rd.readAsText(f);
+  });
+  qs('#packs-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#pk-field-error'), eb = qs('#pk-error'), btn = qs('#pk-submit'), res = qs('#pk-result');
+    clearBox(eb); fieldError(fe, ''); res.hidden = true;
+    if (!needSecret(eb)) { RS.kinetic.reset(btn); return; }
+    if (!packsParsed || !packsParsed.length) { fieldError(fe, 'Load valid packs JSON first.'); RS.kinetic.reset(btn); return; }
+    admin('/api/admin/packs', { packs: packsParsed }).then(function (r) { RS.kinetic.sent(btn); res.textContent = JSON.stringify(r.data, null, 2); res.hidden = false; RS.toast.show('Packs uploaded.', { type: 'ok' }); loadOverview(false); })
+      .catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+
+  /* ---------------- broadcast ---------------- */
+  var bcText = qs('#bc-text'), bcCount = qs('#bc-count');
+  bcText.addEventListener('input', function () { var n = bcText.value.length; bcCount.textContent = n + ' / 2000'; bcCount.setAttribute('data-over', n > 2000 ? 'true' : 'false'); });
+  qs('#bc-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#bc-field-error'), eb = qs('#bc-error'), btn = qs('#bc-submit');
+    clearBox(eb); fieldError(fe, '');
+    if (!needSecret(eb)) { RS.kinetic.reset(btn); return; }
+    var msg = bcText.value.trim();
+    if (msg.length < 3) { fieldError(fe, 'Write a message first.'); RS.kinetic.reset(btn); return; }
+    if (msg.length > 2000) { fieldError(fe, 'Discord accepts up to 2000 characters.'); RS.kinetic.reset(btn); return; }
+    admin('/api/admin/broadcast', { message: msg }).then(function () { RS.kinetic.sent(btn); RS.toast.show('Broadcast sent.', { type: 'ok' }); bcText.value = ''; bcCount.textContent = '0 / 2000'; })
+      .catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+
+  /* ---------------- palette ---------------- */
+  function whenOn(fn) { return function () { if (secret) fn(); else { el.secret.focus(); RS.toast.show('Connect first.', { type: 'warn' }); } }; }
+  RS.palette.register([
+    { id: 'hq.connect', label: 'Focus the admin secret field', hint: 'CONNECT', run: function () { el.secret.focus(); } },
+    { id: 'hq.overview', label: 'Refresh overview', hint: 'KPI', run: whenOn(refreshAll) },
+    { id: 'hq.upgrades', label: 'Refresh upgrade requests', hint: 'QUEUE', run: whenOn(loadUpgrades) },
+    { id: 'hq.branches', label: 'Load global branch summary', hint: 'BRANCH', run: whenOn(loadBranches) },
+    { id: 'hq.workspace', label: 'Open Workspace', hint: 'APP', run: function () { location.href = '/workspace'; } }
+  ]);
+  setConn(false);
+});
+</script>
 </body>
 </html>
