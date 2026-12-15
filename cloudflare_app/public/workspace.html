@@ -1,148 +1,1454 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Workspace - RentaScout by RENTAGONE</title>
-  <script>document.documentElement.style.background="#0A0A0B";document.documentElement.style.color="#FAFAFA";</script>
-  <link rel="stylesheet" href="/assets/styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>Workspace | RentaSweep</title>
+<meta name="description" content="RentaSweep workspace: leads, outreach focus mode, pitch compiler, branches, DNC guard and CLI pairing.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+/* Page layer for the workspace. Only tokens and classes from styles.css. Flat fills, uniform grids. */
+.strip { padding-top: 28px; }
+.strip-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+.strip-head h1 { font-size: clamp(1.5rem, 1rem + 2vw, 2.25rem); margin: 0; overflow-wrap: anywhere; }
+.strip-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); }
+.stat { background: var(--surface); padding: 14px 16px; min-width: 0; }
+.stat-label { font: 500 11px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.stat-val { display: block; margin-top: 8px; font: 600 32px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.stat[data-tone="warn"] .stat-val { color: var(--warn-fg); }
+.quota-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+.quota, .territory { display: grid; gap: 16px; align-content: start; }
+.meter { display: grid; gap: 8px; }
+.meter-head { display: flex; justify-content: space-between; gap: 8px; font: 500 13px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+.meter-track { height: 6px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.meter-fill { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform var(--d3) var(--ease); }
+.meter[data-tone="warn"] .meter-fill { background: var(--warn); }
+.meter[data-tone="bad"] .meter-fill { background: var(--danger); }
+.reset-line { margin: 0; font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.06em; color: var(--muted); }
+.leads-sec { padding-top: 32px; }
+.sec-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sec-row h2 { margin: 0; }
+.sec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead-cols, .lead { display: grid; gap: 14px; align-items: center; grid-template-columns: 36px minmax(180px, 1.3fr) minmax(220px, 1.7fr) minmax(130px, 1fr) 124px 150px 104px; }
+.lead-cols { padding: 0 14px 10px; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lead { position: relative; min-height: 84px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); margin-bottom: -1px; }
+.lead.is-cursor { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
+.lead.is-selected { background: var(--elevated); }
+.lead > div { min-width: 0; }
+.lead-skel { height: 84px; margin-bottom: -1px; }
+.m-label { display: none; margin-bottom: 4px; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cell-check { display: grid; place-items: center; min-height: 44px; min-width: 44px; margin: -10px; cursor: pointer; }
+.biz-name { display: inline; padding: 0; background: none; border: 0; color: var(--ink); font: 600 15px/1.3 var(--font-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.biz-name:hover { text-decoration: underline; }
+.biz-sub { margin: 2px 0 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.badges, .chan-chips, .def-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.badges .tag, .chan-chips .tag, .def-chips .tag { min-height: 24px; padding: 0 8px; font-size: 11px; }
+.tag-bad { border-color: var(--danger); color: var(--danger-fg); }
+.tag-quiet { border-color: var(--border); color: var(--muted); }
+.chan-cta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.score-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+.score-line .num { font: 600 22px/1 var(--font-mono); }
+.score-line .of { color: var(--muted); font: 500 12px/1 var(--font-mono); }
+.score-line[data-tone="high"] .num { color: var(--danger-fg); }
+.score-line[data-tone="mid"] .num { color: var(--warn-fg); }
+.views-line { font: 500 13px/1.4 var(--font-mono); }
+.views-line small { display: block; color: var(--muted); font-size: 11px; }
+.lead.is-locked { background: var(--bg); border-style: dashed; }
+.lock-body { grid-column: 2 / 4; }
+.lock-body p { margin: 4px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.lock-head { display: flex; align-items: center; gap: 8px; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-fg); font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; opacity: 0; }
+.saved.is-on { animation: saved-pulse 1.8s var(--ease) forwards; }
+@keyframes saved-pulse { 0% { opacity: 0; transform: scale(0.96); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0.7; } }
+.dock { position: fixed; left: 50%; bottom: 20px; z-index: 56; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; max-width: calc(100vw - 24px); padding: 10px 12px; background: var(--elevated); border: 1px solid var(--border-strong); opacity: 0; transform: translate(-50%, 16px); pointer-events: none; transition: opacity var(--d2) var(--ease), transform var(--d2) var(--ease); }
+.dock.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.dock-count { font: 500 13px/1 var(--font-mono); white-space: nowrap; }
+.tools-sec { padding-top: 48px; padding-bottom: 72px; }
+.tool-panel { margin-top: 18px; display: grid; gap: 20px; }
+.tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.tool-grid > .panel, .tool-panel > .panel { display: grid; gap: 14px; align-content: start; }
+.tool-grid h3, .tool-panel h3 { margin: 0; }
+.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--surface); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th { padding: 10px 12px; text-align: left; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl .num { text-align: right; white-space: nowrap; }
+.cred { display: grid; gap: 10px; padding: 14px; background: var(--bg); border: 1px solid var(--border); }
+.cred-row { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border); }
+.cred-row code { flex: 1; min-width: 0; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
+.cred-row .btn { border: 0; border-left: 1px solid var(--border); flex: none; }
+.cred .otp { font: 600 28px/1 var(--font-mono); letter-spacing: 0.3em; }
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.device-list li { padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); display: grid; gap: 2px; overflow-wrap: anywhere; }
+.device-list small { color: var(--muted); font: 500 12px/1.4 var(--font-mono); }
+.locked-field .lock-note { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font: 500 12px/1.4 var(--font-mono); }
+.chan-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.chan-pick label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); background: var(--bg); font: 500 12px/1 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
+.focus-card { display: grid; gap: 16px; }
+.focus-card h2 { margin: 0; overflow-wrap: anywhere; }
+.focus-cta { min-height: 60px; font-size: 17px; width: 100%; }
+.focus-alt, .focus-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.focus-actions .grow { flex: 1; }
+.keys { margin: 0; font: 500 11px/1.6 var(--font-mono); letter-spacing: 0.05em; color: var(--muted); }
+.gate { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--warn); background: var(--bg); }
+.gate h3 { margin: 0; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--warn-fg); text-transform: uppercase; }
+.gate p { margin: 0; font-size: 14px; }
+.gate-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pitch-pre { margin: 0; padding: 12px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+.sheet-body { display: grid; gap: 26px; }
+.sheet-sec { display: grid; gap: 12px; }
+.sheet-sec > h3 { margin: 0; font: 500 12px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.sheet-score { display: flex; align-items: baseline; gap: 8px; }
+.sheet-score .num { font: 600 44px/1 var(--font-mono); }
+.bd-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font: 500 13px/1.3 var(--font-mono); }
+.bd-row .bd-track { grid-column: 1 / -1; height: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.bd-fill { display: block; height: 100%; width: 100%; background: var(--danger); transform-origin: left center; transform: scaleX(0); transition: transform var(--d3) var(--ease); }
+.link-code { display: flex; align-items: stretch; border: 1px solid var(--border); background: var(--bg); min-width: 0; }
+.link-code code { flex: 1; min-width: 0; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
+.link-code .btn { border: 0; border-left: 1px solid var(--border); flex: none; }
+.pitch-block { display: grid; gap: 8px; }
+.pitch-block h4 { margin: 0; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.shortcuts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.shortcuts li { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.vault-dlg .stack-lg { padding-top: 4px; }
+.thumb-bar.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 980px) {
+  .lead-cols { display: none; }
+  .lead { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: "check biz biz" "chan chan chan" "score score score" "views status act"; gap: 12px; padding: 14px; margin-bottom: 12px; align-items: start; }
+  .c-check { grid-area: check; } .c-biz { grid-area: biz; } .c-chan { grid-area: chan; } .c-score { grid-area: score; } .c-views { grid-area: views; } .c-status { grid-area: status; } .c-act { grid-area: act; align-self: end; }
+  .m-label { display: block; }
+  .lock-body { grid-column: 2 / 4; }
+  .lead-skel { height: 220px; margin-bottom: 12px; }
+}
+@media (max-width: 900px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat:last-child { grid-column: 1 / -1; } .quota-row, .tool-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .dock { bottom: calc(var(--thumb-h) + 10px + env(safe-area-inset-bottom)); } .tools-sec { padding-bottom: 32px; } }
+@media (max-width: 560px) { .form-row, .gate-form { grid-template-columns: 1fr; } .stat-val { font-size: 26px; } }
+#app.is-locked { opacity: 0.35; pointer-events: none; }
+</style>
 </head>
 <body>
-  <!-- Edge Heartbeat Bar -->
-  <div class="heartbeat-bar">
-    <span class="dot-live"></span>
-    <span>[ EDGE: ONLINE <span id="edge-ms" class="tabular">--</span>ms ]</span>
-    <span>|</span>
-    <span>[ AUDIO: <button id="audio-toggle" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:11px">OFF</button> ]</span>
-    <span>|</span>
-    <span>Quota: <span id="quota-text" class="tabular">--</span></span>
-  </div>
+<a class="skip-link" href="#main">Skip to content</a>
 
-  <!-- Vault Locked (shown when unauthenticated) -->
-  <div id="vault-locked" class="hidden" style="min-height:calc(100vh - 28px);display:flex;align-items:center;justify-content:center">
-    <div class="card cad-panel" style="max-width:420px;width:90%">
-      <span class="eyebrow">Vault Locked</span>
-      <h2 style="margin-top:8px">Sign in to your workspace</h2>
-      <p class="small" style="margin-top:8px">Enter your email and the 6-digit code sent to you.</p>
-      <div class="stack" style="gap:12px;margin-top:16px">
-        <label class="field">Email
-          <input id="auth-email" type="email" placeholder="you@clinicgrowth.com" />
-        </label>
-        <label class="field">6-digit code
-          <input id="auth-code" type="text" placeholder="123456" maxlength="6" />
-        </label>
-        <button class="btn btn-primary btn-block" id="auth-verify">Verify and enter</button>
-        <p class="tiny dim" id="auth-status"></p>
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" id="app-nav" aria-label="Sections" hidden ><a href="#leads">Leads</a><a href="#tools">Tools</a></nav>
+    <div class="nav-actions">
+      <span class="tag" id="plan-tag" hidden></span>
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <button class="btn btn-ghost btn-sm kbd-hint" type="button" data-palette-open aria-label="Open command palette">Commands <span class="kbd"><span data-mod-key>Ctrl</span> K</span></button>
+      <button class="btn btn-sm btn-destructive" type="button" id="signout" data-confirm="Confirm?" hidden>Sign Out</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<div id="app" hidden>
+  <section class="wrap strip" aria-labelledby="who">
+    <div class="strip-head">
+      <div><p class="eyebrow" style="margin-bottom:8px">Telemetry</p><h1 id="who">Workspace</h1></div>
+      <div class="strip-tools">
+        <span class="pending-badge" id="pending" hidden></span>
+        <span class="status-line" id="updated">Updated not yet</span>
+        <button class="btn btn-sm btn-refresh" type="button" id="refresh-all">Refresh</button>
+      </div>
+    </div>
+    <div class="stats" role="list">
+      <div class="stat" role="listitem"><span class="stat-label">Pitched</span><span class="stat-val num" id="st-pitched">0</span></div>
+      <div class="stat" role="listitem"><span class="stat-label">Replied</span><span class="stat-val num" id="st-replied">0</span></div>
+      <div class="stat" role="listitem"><span class="stat-label">Demos</span><span class="stat-val num" id="st-demos">0</span></div>
+      <div class="stat" role="listitem" id="st-follow-wrap"><span class="stat-label">Follow-Ups Due</span><span class="stat-val num" id="st-follow">0</span></div>
+      <div class="stat" role="listitem"><span class="stat-label">Proof Views Today</span><span class="stat-val num" id="st-views">0</span></div>
+    </div>
+    <div class="quota-row">
+      <div class="panel quota">
+        <div class="meter" id="m-quota"><div class="meter-head"><span class="label" id="q-label">Lead quota</span><span id="q-text">0 / 0</span></div><div class="meter-track"><i class="meter-fill" id="q-fill"></i></div></div>
+        <div class="meter" id="m-god"><div class="meter-head"><span class="label">GOD-TIER unlocks</span><span id="g-text">0 / 0</span></div><div class="meter-track"><i class="meter-fill" id="g-fill"></i></div></div>
+        <p class="reset-line" id="q-reset" hidden></p>
+      </div>
+      <div class="panel territory">
+        <div class="field"><span class="label" id="terr-l">Territory coverage</span><div id="p-territory"></div></div>
+        <p class="muted small" id="territory-note" style="margin:0">Pick a zone to filter the lead list.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="filter-bar" id="filter-bar">
+    <div class="wrap">
+      <div class="tabs" data-tabs id="sniper-tabs" aria-label="Sniper filters">
+        <button class="tab" type="button" role="tab" aria-selected="true" data-value="all">All <span class="num" data-count="all"></span></button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-value="BURNING_AD_SPEND">AD BURN <span class="num" data-count="BURNING_AD_SPEND"></span></button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-value="RICH_NO_WEBSITE">RICH NO SITE <span class="num" data-count="RICH_NO_WEBSITE"></span></button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-value="DIRECT_MOBILE">DIRECT MOBILE <span class="num" data-count="DIRECT_MOBILE"></span></button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-value="RECEPTION">RECEPTION <span class="num" data-count="RECEPTION"></span></button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-value="followup">Follow-Up Due <span class="num" data-count="followup"></span></button>
       </div>
     </div>
   </div>
 
-  <!-- Main Workspace (shown when authenticated) -->
-  <div id="workspace-main" class="hidden">
-    <div class="wrap" style="padding:20px 0">
-      <div class="spread" style="margin-bottom:16px">
-        <div>
-          <span class="eyebrow">Workspace</span>
-          <h2 style="margin-top:4px">Lead CRM</h2>
-        </div>
-        <div class="row">
-          <span class="pill pill-accent" id="plan-badge">FREE</span>
-          <button class="btn btn-sm btn-ghost" id="signout-btn">Sign out</button>
-        </div>
-      </div>
-
-      <!-- Quota bar -->
-      <div class="card cad-panel" style="margin-bottom:16px">
-        <div class="spread">
-          <span class="small">Daily quota</span>
-          <span class="tabular" id="quota-bar-text">0 / 15</span>
-        </div>
-        <div class="score-bar" style="margin-top:8px">
-          <div class="score-fill" id="quota-fill" style="width:0%"></div>
-        </div>
-      </div>
-
-      <!-- CLI Sweep Builder -->
-      <div class="card cad-panel" style="margin-bottom:16px">
-        <span class="eyebrow">CLI Sweep Builder</span>
-        <div class="grid grid-3" style="gap:12px;margin-top:12px">
-          <label class="field">Country
-            <select id="sweep-country"></select>
-          </label>
-          <label class="field">Zone
-            <select id="sweep-zone"></select>
-          </label>
-          <label class="field">Niche
-            <input id="sweep-niche" type="text" placeholder="dental clinic" />
-          </label>
-        </div>
-        <div class="codebox" id="sweep-cmd" style="margin-top:12px">rentagone sweep --country bd --zone banani --niche "dental"</div>
-        <button class="btn btn-sm btn-copy" style="margin-top:8px" onclick="RS.copyText(document.getElementById('sweep-cmd').textContent, this)">
-          <span class="check">&#10003;</span> Copy command
-        </button>
-      </div>
-
-      <!-- Filter tabs -->
-      <div class="tab-pill" id="filter-tabs" style="margin-bottom:16px">
-        <div class="pill-indicator"></div>
-        <button class="active" data-filter="all">All</button>
-        <button data-filter="track-c">Track C</button>
-        <button data-filter="god">GOD-TIER</button>
-      </div>
-
-      <!-- Lead table -->
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Business</th>
-              <th>Zone</th>
-              <th>Score</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="leads-tbody">
-            <tr><td colspan="5" class="center small" style="padding:24px">Loading leads...</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Export buttons -->
-      <div class="row" style="margin-top:16px;flex-wrap:wrap">
-        <button class="btn btn-sm btn-export" id="export-csv">Export CSV</button>
-        <button class="btn btn-sm btn-export" id="export-xlsx">Export XLSX</button>
+  <section id="leads" class="wrap leads-sec" aria-labelledby="leads-h">
+    <div class="sec-row">
+      <h2 id="leads-h">Leads</h2>
+      <div class="sec-actions">
+        <button class="btn btn-primary btn-sm btn-send" type="button" id="open-focus" data-manual>Focus Mode</button>
+        <button class="btn btn-sm btn-export" type="button" id="export-csv">CSV</button>
+        <button class="btn btn-sm btn-export" type="button" id="export-json">JSON</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-dialog-open="help-dialog" aria-label="Keyboard shortcuts">Shortcuts <span class="kbd">?</span></button>
       </div>
     </div>
-  </div>
+    <div class="toolbar2">
+      <div class="field grow"><label for="f-q">Search</label><input class="input" id="f-q" type="search" placeholder="Business, niche or zone" autocomplete="off"></div>
+      <div class="field"><span class="label" id="fs-l">Status</span><div id="p-status"></div></div>
+      <div class="field"><span class="label" id="fc-l">Channel</span><div id="p-channel"></div></div>
+      <div class="field"><span class="label" id="fo-l">Sort</span><div id="p-sort"></div></div>
+    </div>
+    <div id="lead-error" hidden></div>
+    <div class="lead-cols" aria-hidden="true"><span></span><span>Business</span><span>Channel</span><span>Friction</span><span>Proof views</span><span>Status</span><span></span></div>
+    <div id="lead-list" role="table" aria-label="Leads" aria-live="polite"></div>
+    <div class="pager">
+      <span class="mono small muted" id="pager-text"></span>
+      <div class="sec-actions"><button class="btn btn-sm" type="button" id="pg-prev">Previous</button><button class="btn btn-sm" type="button" id="pg-next">Next page</button></div>
+    </div>
+  </section>
 
-  <div id="toast-host" class="toast-host"></div>
-  <script src="/assets/ui.js"></script>
-  <script>
-    // Zero-flash handled in head
-    // Magic link consumption
-    (function () {
-      var params = new URLSearchParams(window.location.search);
-      var hash = window.location.hash;
-      var magic = params.get("magic");
-      if (hash && hash.indexOf("magic=") !== -1) {
-        magic = hash.split("magic=")[1].split("&")[0];
-      }
-      if (magic) {
-        // Auto-verify
-        fetch("/api/auth/verify", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email: "", magic: magic })
-        }).then(function (r) { return r.json(); }).then(function (data) {
-          if (data.ok) {
-            window.history.replaceState({}, "", "/workspace");
-            location.reload();
-          }
-        }).catch(function () {});
-      }
-    })();
-  </script>
-  <script src="/assets/workspace.js"></script>
+  <section id="tools" class="wrap tools-sec" aria-labelledby="tools-h">
+    <h2 id="tools-h">Workspace tools</h2>
+    <div class="tabs" data-tabs id="tool-tabs" aria-label="Workspace tools">
+      <button class="tab" type="button" role="tab" aria-selected="true" aria-controls="tool-branches" data-value="branches" id="tab-branches" hidden>Branches</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-dnc" data-value="dnc">DNC Guard</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-agency" data-value="agency">Agency Profile</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-cli" data-value="cli">CLI Pairing</button>
+    </div>
+
+    <div id="tool-branches" class="tool-panel" role="tabpanel">
+      <div class="sec-row"><h3>Branch split ledger</h3><button class="btn btn-sm btn-refresh" type="button" id="refresh-branches">Refresh</button></div>
+      <div id="branch-error" hidden></div>
+      <div class="tbl-wrap"><table class="tbl" aria-label="Branch summary"><thead><tr><th>Branch</th><th class="num">Leads</th><th class="num">Pitched</th><th class="num">Closed value</th><th class="num">Split</th><th class="num">Split payout</th></tr></thead><tbody id="branch-body"></tbody></table></div>
+      <div class="tool-grid">
+        <form class="panel" id="mint-form" novalidate>
+          <h3>Mint a branch</h3>
+          <div class="field"><label for="b-name">Name</label><input class="input" id="b-name" maxlength="80" placeholder="Manila East"></div>
+          <div class="form-row">
+            <div class="field"><label for="b-region">Region code</label><input class="input" id="b-region" maxlength="2" placeholder="PH" autocapitalize="characters"></div>
+            <div class="field"><label for="b-split">Commission split %</label><input class="input" id="b-split" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="30"></div>
+          </div>
+          <div class="field"><span class="label" id="b-chan-l">Default channels</span><div class="chan-pick" id="b-chan" role="group" aria-labelledby="b-chan-l"></div><span class="muted small">Leave all unchecked to use the country router.</span></div>
+          <div class="form-row">
+            <div class="field"><label for="b-cap">Monthly lead cap</label><input class="input" id="b-cap" type="number" min="0" inputmode="numeric" placeholder="500"></div>
+            <div class="field"><label for="b-brand">Branding name</label><input class="input" id="b-brand" maxlength="80"></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label for="b-contact">Branding contact</label><input class="input" id="b-contact" maxlength="120"></div>
+            <div class="field"><label for="b-book">Booking URL</label><input class="input" id="b-book" type="url" inputmode="url" placeholder="https://"></div>
+          </div>
+          <p class="field-error" id="mint-field-error" role="alert" hidden></p>
+          <div id="mint-error" hidden></div>
+          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="mint-submit" data-manual>Mint Branch</button></div>
+        </form>
+        <form class="panel" id="member-form" novalidate>
+          <h3>Invite a member</h3>
+          <div class="field"><span class="label" id="m-branch-l">Branch</span><div id="p-branch"></div></div>
+          <div class="field"><label for="m-email">Email</label><input class="input" id="m-email" type="email" autocomplete="off" placeholder="rep@agency.com"></div>
+          <div class="field"><span class="label" id="m-role-l">Role</span><div id="p-role"></div></div>
+          <p class="field-error" id="member-field-error" role="alert" hidden></p>
+          <div id="member-error" hidden></div>
+          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="member-submit" data-manual>Send Invite</button></div>
+          <div class="cred" id="member-cred" hidden>
+            <span class="label">One time code</span>
+            <div class="cred-row"><code class="otp" id="cred-otp"></code><button class="btn btn-copy btn-sm" type="button" id="cred-otp-copy">Copy OTP</button></div>
+            <span class="label">Magic URL</span>
+            <div class="cred-row"><code id="cred-magic"></code><button class="btn btn-copy btn-sm" type="button" id="cred-magic-copy">Copy URL</button></div>
+            <p class="reset-line" id="cred-exp"></p>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="tool-dnc" class="tool-panel" role="tabpanel" hidden>
+      <div class="tool-grid">
+        <form class="panel" id="dnc-form" novalidate>
+          <h3>Suppress a contact</h3>
+          <p class="muted small" style="margin:0">Syncs skip suppressed domains and phones. Add a domain, a phone, or both.</p>
+          <div class="field"><label for="d-domain">Domain</label><input class="input" id="d-domain" placeholder="example.com" autocapitalize="off" spellcheck="false"></div>
+          <div class="field"><label for="d-phone">Phone</label><input class="input" id="d-phone" inputmode="tel" placeholder="+63 900 000 0000"></div>
+          <div class="field"><span class="label" id="d-reason-l">Reason</span><div id="p-reason"></div></div>
+          <div class="field" id="d-other-wrap" hidden><label for="d-other">Reason in your words</label><input class="input" id="d-other" maxlength="120"></div>
+          <p class="field-error" id="dnc-field-error" role="alert" hidden></p>
+          <div id="dnc-error" hidden></div>
+          <div class="save-row"><button class="btn btn-sm btn-destructive" type="submit" id="dnc-submit" data-confirm="Press again to suppress">Suppress</button></div>
+        </form>
+        <div class="panel">
+          <div class="sec-row"><h3>Latest 200 entries</h3><button class="btn btn-sm btn-refresh" type="button" id="refresh-dnc">Refresh</button></div>
+          <div id="dnc-list-error" hidden></div>
+          <div class="tbl-wrap"><table class="tbl" aria-label="DNC entries"><thead><tr><th>Domain</th><th>Phone</th><th>Reason</th><th>Added</th></tr></thead><tbody id="dnc-body"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tool-agency" class="tool-panel" role="tabpanel" hidden>
+      <form class="panel" id="agency-form" novalidate style="max-width:720px">
+        <h3>Agency profile</h3>
+        <p class="muted small" style="margin:0">Shown on proof cards and pitch footers.</p>
+        <div class="form-row">
+          <div class="field"><label for="a-agency">Agency name</label><input class="input" id="a-agency" maxlength="80"></div>
+          <div class="field"><label for="a-contact">Agency contact</label><input class="input" id="a-contact" maxlength="120"></div>
+        </div>
+        <div class="field"><label for="a-book">Booking URL</label><input class="input" id="a-book" type="url" inputmode="url" placeholder="https://"></div>
+        <div class="field locked-field" id="webhook-field">
+          <label for="a-hook">Webhook URL</label>
+          <input class="input" id="a-hook" type="url" inputmode="url" placeholder="https://hooks.example.com/rentasweep">
+          <div class="lock-note lock-row" id="webhook-lock" hidden tabindex="0"><span id="webhook-lock-ico"></span><span>Webhooks and API keys are part of AGENCY.</span></div>
+        </div>
+        <p class="field-error" id="agency-field-error" role="alert" hidden></p>
+        <div id="agency-error" hidden></div>
+        <div class="save-row">
+          <button class="btn btn-primary btn-send" type="submit" id="agency-submit" data-manual>Save Profile</button>
+          <span class="saved" id="agency-saved" aria-live="polite">SAVED</span>
+          <button class="btn btn-sm btn-destructive" type="button" id="rotate-key" data-confirm="Press again to rotate">Rotate API Key</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="tool-cli" class="tool-panel" role="tabpanel" hidden>
+      <div class="tool-grid">
+        <form class="panel" id="cli-form" novalidate>
+          <h3>Approve a device</h3>
+          <p class="muted small" style="margin:0">Run the installer (macOS builds <code>~/.rentasweep/venv</code> and writes <code>~/.local/bin/rentasweep</code>; Linux and Windows use the same command), then enter the code the CLI prints. You can also open <a class="link" href="/device">the device page</a>.</p>
+          <div class="field"><label for="cli-code">Device code</label><input class="input code-input" id="cli-code" maxlength="12" placeholder="RS-1234" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+          <p class="field-error" id="cli-field-error" role="alert" hidden></p>
+          <div id="cli-error" hidden></div>
+          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="cli-submit" data-manual>Approve Device</button></div>
+          <div><span class="label">Install command</span><div class="cred-row" style="margin-top:8px"><code id="cli-cmd"></code><button class="btn btn-copy btn-sm" type="button" id="cli-cmd-copy">Copy</button></div></div>
+        </form>
+        <div class="panel">
+          <h3>Active devices</h3>
+          <ul class="device-list" id="device-list"></ul>
+          <div class="save-row"><a class="btn btn-sm" href="/logout">Sign out of this browser</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="dock" id="dock" role="region" aria-label="Bulk actions" aria-hidden="true">
+  <span class="dock-count"><b class="num" id="sel-count">0</b> selected</span>
+  <div id="p-bulk"></div>
+  <button class="btn btn-sm btn-primary btn-send" type="button" id="bulk-apply" data-manual>Apply Status</button>
+  <button class="btn btn-sm btn-destructive" type="button" id="bulk-suppress" data-confirm="Press again" title="Adds domain and phone to DNC and marks the leads Lost">Suppress DNC</button>
+  <button class="btn btn-sm btn-ghost" type="button" id="bulk-clear">Clear</button>
+</div>
+
+<nav class="thumb-bar five" id="thumb" aria-label="Quick actions" hidden>
+  <a href="#leads">Leads</a><a href="#focus" data-act="focus">Focus</a><a href="#tools">Tools</a><a href="#cli" data-act="cli">CLI</a><a href="#export" data-act="export">Export</a>
+</nav>
+
+<dialog class="dlg vault-dlg" id="vault" aria-labelledby="vault-h">
+  <form class="dlg-body" id="vault-form" novalidate>
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="vault-h">Vault locked</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
+    <p class="muted" id="vault-lede" style="margin:0">Your session is missing or expired. Sign in here and you keep your filters, or <a class="link" id="vault-login" href="/login">use the full sign in page</a>.</p>
+    <p class="status-line" id="vault-status" role="status" aria-live="polite" hidden></p>
+    <div class="field"><label for="v-email">Email</label><input class="input" id="v-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@agency.com"></div>
+    <div class="field"><span class="label">6 digit code</span><div id="v-otp"></div></div>
+    <p class="field-error" id="v-field-error" role="alert" hidden></p>
+    <div id="vault-error" hidden></div>
+    <button class="btn btn-primary btn-send btn-block" type="submit" id="vault-submit" data-manual>Unlock Workspace</button>
+  </form>
+</dialog>
+
+<dialog class="dlg drawer" id="sheet" aria-labelledby="sheet-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><div><p class="eyebrow" style="margin-bottom:6px">Fact sheet</p><h2 id="sheet-title"></h2></div><button class="dlg-x" type="button" data-dialog-close aria-label="Close fact sheet">&times;</button></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</dialog>
+
+<dialog class="dlg focus-dlg" id="focus" aria-labelledby="focus-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><p class="eyebrow" id="focus-count" style="margin:0">Focus mode</p><button class="dlg-x" type="button" data-dialog-close aria-label="Close focus mode">&times;</button></div>
+    <div class="focus-card" id="focus-body"></div>
+    <div class="focus-actions">
+      <button class="btn" type="button" id="focus-skip">Skip</button>
+      <button class="btn" type="button" id="focus-next">Next</button>
+      <span class="grow"></span>
+      <button class="btn btn-ghost" type="button" id="focus-sheet">Fact Sheet <span class="kbd">F</span></button>
+    </div>
+    <p class="keys">J NEXT | K BACK | W WORK THE CHANNEL | C COPY PITCH | F FACT SHEET | ? HELP</p>
+  </div>
+</dialog>
+
+<dialog class="dlg" id="upgrade-dialog" aria-labelledby="upgrade-title">
+  <form class="dlg-body" id="upgrade-form" novalidate>
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="upgrade-title">Upgrade your plan</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
+    <p class="notice" id="up-pending" data-tone="warn" role="status" hidden></p>
+    <div class="field"><span class="label" id="up-plan-l">Plan</span><div id="p-plan"></div><p class="muted small" id="up-plan-note" style="margin:0"></p></div>
+    <div class="field"><span class="label" id="up-method-l">Payment method</span><div id="p-method"></div></div>
+    <div id="up-pay" hidden></div>
+    <div class="field"><label for="u-txn">Transaction ID</label><input class="input" id="u-txn" maxlength="80" autocomplete="off" spellcheck="false" placeholder="From your payment receipt"></div>
+    <p class="field-error" id="u-field-error" role="alert" hidden></p>
+    <div id="upgrade-error" hidden></div>
+    <div><button class="btn btn-primary btn-send" type="submit" id="upgrade-submit" data-manual>Submit for Verification</button></div>
+  </form>
+</dialog>
+
+<dialog class="dlg" id="key-dialog" aria-labelledby="key-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="key-title">Your new API key</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
+    <p class="muted" style="margin:0">This key is shown once. Only its hash is stored, so it cannot be shown again. Copy it now.</p>
+    <div class="cred-row"><code id="key-value"></code><button class="btn btn-copy btn-sm" type="button" id="key-copy">Copy key</button></div>
+    <div><button class="btn btn-primary btn-send" type="button" data-dialog-close>I stored it</button></div>
+  </div>
+</dialog>
+
+<dialog class="dlg" id="help-dialog" aria-labelledby="help-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="help-title">Keyboard triage</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
+    <ul class="shortcuts">
+      <li><span>Next lead</span><span class="kbd">J</span></li><li><span>Previous lead</span><span class="kbd">K</span></li>
+      <li><span>Work the primary channel</span><span class="kbd">W</span></li><li><span>Copy the pitch</span><span class="kbd">C</span></li>
+      <li><span>Open the fact sheet</span><span class="kbd">F</span></li><li><span>This help</span><span class="kbd">?</span></li>
+      <li><span>Command palette</span><span class="kbd"><span data-mod-key>Ctrl</span> K</span></li><li><span>Close any panel</span><span class="kbd">Esc</span></li>
+    </ul>
+    <p class="muted small" style="margin:0">Shortcuts pause while you type in a field.</p>
+  </div>
+</dialog>
+</main>
+
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs, qsa = RS.qsa, h = RS.h;
+
+  /* ---------------- constants ---------------- */
+  var STATUSES = ['New', 'Pitched', 'Replied', 'Demo', 'Closed', 'Lost'];
+  var SUPPRESS_STATUS = 'Lost';
+  var CHANNELS = ['whatsapp', 'messenger', 'viber', 'sms', 'line', 'zalo', 'email', 'call'];
+  var CHANNEL_LABEL = { whatsapp: 'WhatsApp', messenger: 'Messenger', viber: 'Viber', sms: 'SMS', line: 'LINE', zalo: 'Zalo', email: 'Email', call: 'Call' };
+  var CURRENCIES = ['USD', 'BDT', 'PHP', 'INR', 'AED', 'GBP', 'EUR', 'SGD', 'BRL', 'AUD', 'CAD', 'JPY', 'THB', 'TWD', 'VND'];
+  var DNC_REASONS = ['Asked not to be contacted', 'Wrong number', 'Competitor', 'Other'];
+  var PAGE = 25, MAX_BULK = 100, FILTER_KEY = 'rs_ws_filters', PENDING_KEY = 'rs_pending_upgrade';
+  function opts(list) { return list.map(function (x) { return { value: x, label: x }; }); }
+
+  var state = {
+    me: null, cfg: {}, leads: [], view: [], total: 0, offset: 0, updatedAt: 0, locked: false,
+    f: { tab: 'all', status: '', q: '', channel: '', sort: 'friction', zone: '' },
+    selected: new Set(), cursor: -1, engaged: new Set(), pitchCache: {},
+    focus: { queue: [], idx: 0, lang: 'english' }, ctl: null, resetTimer: 0, meTimer: 0, branches: [], toolLoaded: {}, pendingCode: ''
+  };
+  var saved = RS.store.getJSON(FILTER_KEY, null);
+  if (saved && typeof saved === 'object') Object.keys(state.f).forEach(function (k) { if (typeof saved[k] === 'string') state.f[k] = saved[k]; });
+  function persistFilters() { try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(state.f)); } catch (e) { /* ignore */ } RS.store.setJSON(FILTER_KEY, state.f); }
+
+  var el = {
+    app: qs('#app'), appNav: qs('#app-nav'), planTag: qs('#plan-tag'), signout: qs('#signout'), thumb: qs('#thumb'), who: qs('#who'),
+    list: qs('#lead-list'), leadErr: qs('#lead-error'), pagerText: qs('#pager-text'), prev: qs('#pg-prev'), next: qs('#pg-next'),
+    dock: qs('#dock'), selCount: qs('#sel-count'), bulkApply: qs('#bulk-apply'), bulkSuppress: qs('#bulk-suppress'),
+    sheet: qs('#sheet'), sheetBody: qs('#sheet-body'), sheetTitle: qs('#sheet-title'), focus: qs('#focus'), focusBody: qs('#focus-body'), focusCount: qs('#focus-count'),
+    toolTabs: qs('#tool-tabs'), refresh: qs('#refresh-all'), pending: qs('#pending'), vault: qs('#vault')
+  };
+
+  /* ---------------- utilities ---------------- */
+  function num(v, fb) { var n = Number(v); return isFinite(n) ? n : fb; }
+  function parseJSON(v, fb) { if (v == null || v === '') return fb; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (e) { return fb; } }
+  function humanize(c) { var s = String(c).replace(/[_\-]+/g, ' ').toLowerCase().trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function domainOf(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+  function digits(s) { return String(s || '').replace(/[^\d]/g, ''); }
+  function planOf() { return state.me ? String(state.me.plan || '').toUpperCase() : ''; }
+  function isManager() { var p = planOf(); return p === 'OWNER' || p === 'AGENCY' || (state.me && state.me.role === 'owner'); }
+  function canWebhook() { var p = planOf(); return p === 'OWNER' || p === 'AGENCY'; }
+  function clearBox(n) { n.textContent = ''; n.hidden = true; }
+  function fieldError(n, msg) { n.textContent = msg || ''; n.hidden = !msg; }
+  function wireCopy(btn, getter) { btn._rsCopy = getter; return btn; }
+  function copyNow(text, okMsg) {
+    return Promise.resolve(RS.copyText(text)).then(function (ok) {
+      RS.toast.show(ok ? (okMsg || 'Copied to clipboard.') : 'Copy failed. Select the text and copy it by hand.', { type: ok ? 'ok' : 'err' });
+      return ok;
+    });
+  }
+  function badge(text, cls, title) { return h('span', { class: 'tag ' + (cls || ''), text: text, title: title || null }); }
+  function scoreTone(s) { return s >= 66 ? 'high' : s >= 33 ? 'mid' : 'low'; }
+  function sessionError(err) { var c = String(err && err.code).toUpperCase(); return c === 'SESSION_MISSING' || c === 'SESSION_EXPIRED' || c === 'TOKEN_ROTATED'; }
+  function feature(name) {
+    var me = state.me || {}, cfg = state.cfg || {};
+    var v = RS.flag({ feature_flags: me.feature_flags }, name);
+    if (v === undefined) v = RS.flag(cfg, name);
+    return v;
+  }
+  function go(btn) { return { sent: function () { RS.kinetic.sent(btn); }, reset: function () { RS.kinetic.reset(btn); } }; }
+
+  /* ---------------- lead normalization ---------------- */
+  function parseChannels(v) {
+    var a = parseJSON(v, []);
+    if (!Array.isArray(a)) a = a && typeof a === 'object' ? Object.keys(a).map(function (k) { return { channel: k, url: a[k] }; }) : [];
+    var out = [], seen = {};
+    a.forEach(function (c) {
+      var name, url = '';
+      if (c && typeof c === 'object') { name = c.channel || c.name || c.type; url = c.url || c.href || c.link || ''; } else name = c;
+      name = String(name || '').toLowerCase().trim();
+      if (!name || seen[name]) return;
+      seen[name] = 1; out.push({ name: name, url: String(url || '') });
+    });
+    return out;
+  }
+  function parseDefects(v) {
+    var a = parseJSON(v, []);
+    if (!Array.isArray(a)) return [];
+    return a.map(function (d) {
+      if (d && typeof d === 'object') { var c = String(d.code || d.id || ''); return { code: c, label: String(d.label || humanize(c)) }; }
+      var s = String(d); return { code: s, label: humanize(s) };
+    });
+  }
+  function normLead(raw) {
+    var p = parseJSON(raw.payload_json, {});
+    if (!p || typeof p !== 'object') p = {};
+    var L = Object.assign({}, p, raw);
+    L.raw = raw; L.locked = Boolean(raw.locked);
+    L.channels = parseChannels(raw.channels_json != null ? raw.channels_json : p.channels);
+    var primary = String(raw.primary_channel || '').toLowerCase();
+    if (primary && !L.channels.some(function (c) { return c.name === primary; })) L.channels.unshift({ name: primary, url: '' });
+    L.primary = primary || (L.channels[0] ? L.channels[0].name : '');
+    L.defects = parseDefects(raw.defect_flags_json != null ? raw.defect_flags_json : p.defect_flags);
+    L.breakdown = parseJSON(raw.score_breakdown_json != null ? raw.score_breakdown_json : p.score_breakdown_json, null);
+    L.score = num(raw.friction_score, 0);
+    L.statusName = raw.pipeline_status || raw.status || 'New';
+    L.noteText = raw.notes != null ? String(raw.notes) : (raw.note != null ? String(raw.note) : '');
+    L.views = num(raw.proof_views, 0);
+    L.name = String(raw.business_name || p.business_name || 'Unnamed business');
+    L.tags = L.locked ? [] : RS.sniper.tags(L);
+    return L;
+  }
+  function followupDue(L) {
+    if (L.followup_due === true) return true;
+    if (L.statusName !== 'Pitched' || !L.pitched_at) return false;
+    var t = Date.parse(L.pitched_at);
+    return isFinite(t) && Date.now() - t >= 3 * 864e5;
+  }
+
+  /* ---------------- channel links ---------------- */
+  function channelUrl(L, ch) {
+    var found = L.channels.filter(function (c) { return c.name === ch && c.url; })[0];
+    if (found) { var u = RS.safeUrl(found.url); if (u) return u; }
+    var d = digits(L.phone), social = String(L.social_url || '');
+    if (ch === 'whatsapp' && d.length >= 7) return RS.safeUrl('https://wa.me/' + d);
+    if (ch === 'viber' && d.length >= 7) return RS.safeUrl('viber://chat?number=%2B' + d);
+    if (ch === 'zalo' && d.length >= 7) return RS.safeUrl('https://zalo.me/' + d);
+    if (ch === 'messenger' && /facebook\.com|fb\.com|m\.me/i.test(social)) return RS.safeUrl(social);
+    if (ch === 'line' && /line\.me/i.test(social)) return RS.safeUrl(social);
+    if (ch === 'email' && L.email) return RS.safeUrl('mailto:' + L.email);
+    if (ch === 'call' && L.phone) return RS.safeUrl('tel:' + String(L.phone).replace(/[^\d+]/g, ''));
+    return '';
+  }
+  function outreachFallback(L, ch) {
+    var contact = ch === 'email' ? L.email : L.phone;
+    if (ch === 'sms') {
+      fetchPitch(L, 'english').then(function (p) { copyNow(pitchBody(p), 'Pitch copied. Send it by SMS to ' + (L.phone || 'the lead') + '.'); })
+        .catch(function (err) { RS.toast.show('Could not load the pitch (' + err.code + ').', { type: 'err' }); });
+      return;
+    }
+    if (contact) copyNow(String(contact), 'No verified ' + (CHANNEL_LABEL[ch] || ch) + ' link. Contact copied.');
+    else RS.toast.show('No contact detail stored for this channel.', { type: 'warn' });
+  }
+  function ctaButton(L, ch, o) {
+    o = o || {};
+    var url = channelUrl(L, ch), label = CHANNEL_LABEL[ch] || ch;
+    var cls = 'btn btn-send' + (o.primary ? ' btn-primary' : '') + (o.sm ? ' btn-sm' : '') + (o.cls ? ' ' + o.cls : '');
+    var node = url
+      ? h('a', { class: cls, href: url, target: /^https?:/i.test(url) ? '_blank' : null, rel: 'noopener noreferrer', text: label, 'aria-label': 'Contact ' + L.name + ' via ' + label })
+      : h('button', { class: cls, type: 'button', text: label, 'aria-label': 'Contact ' + L.name + ' via ' + label });
+    node.addEventListener('click', function () { state.engaged.add(String(L.id)); if (!url) outreachFallback(L, ch); });
+    return node;
+  }
+
+  /* ---------------- pitch api ---------------- */
+  function fetchPitch(L, lang) {
+    var key = L.id + ':' + lang;
+    if (state.pitchCache[key]) return Promise.resolve(state.pitchCache[key]);
+    return RS.api.post('/api/leads/pitch', { id: L.id, business_name: L.name, language: lang }).then(function (r) { state.pitchCache[key] = r.data; return r.data; });
+  }
+  function pitchBody(p) { return (p.initial_pitch || '') + (p.footer ? '\n\n' + p.footer : ''); }
+  function coldEmailText(p) { var c = p.cold_email; if (c && typeof c === 'object') return (c.subject ? 'Subject: ' + c.subject + '\n\n' : '') + (c.body || c.text || ''); return String(c || ''); }
+  function gatekeeperText(L) {
+    var agency = state.me && state.me.agency_profile && state.me.agency_profile.agency_name;
+    var who = agency ? 'I am calling from ' + agency : 'I am calling about your website';
+    var top = L.defects[0] ? L.defects[0].label.toLowerCase() : 'a few quick website fixes';
+    return 'Hello, ' + who + '. I took a quick look at the ' + L.name + ' website and spotted ' + top + '. Could you tell me who owns the business or handles marketing, and the best direct number to send them a short note? Thank you.';
+  }
+
+  /* ---------------- vault drawer and boot ---------------- */
+  var vEmail = qs('#v-email'), vErr = qs('#vault-error'), vField = qs('#v-field-error'), vSubmit = qs('#vault-submit'), vStatus = qs('#vault-status'), vBusy = false;
+  var vOtp = RS.otp(qs('#v-otp'), { label: '6 digit code', onComplete: function () { vaultSubmit(); } });
+  function vaultMsg(m) { vStatus.textContent = m || ''; vStatus.hidden = !m; }
+  function openVault(err) {
+    state.locked = true;
+    el.app.classList.add('is-locked');
+    vEmail.value = RS.session.getEmail() || vEmail.value;
+    var pairNext = state.pendingCode ? '/workspace?code=' + encodeURIComponent(state.pendingCode) : '/workspace';
+    qs('#vault-login').setAttribute('href', '/login?next=' + encodeURIComponent(pairNext));
+    if (err && String(err.code).toUpperCase() !== 'SESSION_MISSING') RS.showError(vErr, err); else clearBox(vErr);
+    RS.dialog.open(el.vault);
+    if (vEmail.value) vOtp.focus(); else vEmail.focus();
+  }
+  function closeVault() { state.locked = false; el.app.classList.remove('is-locked'); RS.dialog.close(el.vault); }
+  function vaultSubmit() {
+    if (vBusy) return;
+    clearBox(vErr); fieldError(vField, '');
+    var addr = vEmail.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { fieldError(vField, 'Enter the email you were provisioned with.'); RS.kinetic.reset(vSubmit); vEmail.focus(); return; }
+    if (!vOtp.complete()) { fieldError(vField, 'The code is exactly 6 digits.'); RS.kinetic.reset(vSubmit); vOtp.focus(); return; }
+    vBusy = true; vOtp.disable(true);
+    RS.auth.verify({ email: addr, code: vOtp.value() }).then(hydrate).then(function () {
+      vBusy = false; vOtp.disable(false); RS.kinetic.sent(vSubmit); vOtp.clear(); closeVault(); RS.toast.show('Workspace unlocked.', { type: 'ok' });
+    }).catch(function (err) {
+      vBusy = false; vOtp.disable(false); RS.kinetic.reset(vSubmit);
+      if (String(err.code).toUpperCase() === 'INVALID_CODE') { vOtp.clear(); vOtp.invalid(true); }
+      RS.showError(vErr, err);
+    });
+  }
+  qs('#vault-form').addEventListener('submit', function (e) { e.preventDefault(); vaultSubmit(); });
+  el.vault.addEventListener('close', function () { if (state.locked) { el.app.hidden = false; } });
+
+  function showApp() { el.app.hidden = false; el.appNav.hidden = false; el.signout.hidden = false; el.planTag.hidden = false; el.thumb.hidden = false; }
+  function hashParam(name) { var p = new URLSearchParams(location.hash.replace(/^#/, '')); return p.get(name) || ''; }
+  function scrub(keys) {
+    var q = new URLSearchParams(location.search); keys.forEach(function (k) { q.delete(k); });
+    var rest = q.toString();
+    if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
+  }
+  function hydrate() {
+    return RS.auth.me().then(function (r) {
+      state.me = r.data; state.updatedAt = Date.now();
+      showApp(); renderMe(); loadLeads({ reset: false });
+      if (state.pendingCode) openCliPairing();
+      return r;
+    });
+  }
+  function boot() {
+    var params = new URLSearchParams(location.search);
+    var magic = params.get('magic') || params.get('token') || hashParam('magic') || hashParam('token');
+    var code = (params.get('code') || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (code) state.pendingCode = /^RS-?[A-Z0-9]{3,8}$/.test(code) ? code.replace(/^RS-?/, 'RS-') : '';
+    scrub(['magic', 'token']);
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    RS.config().then(function (c) { state.cfg = c || {}; });
+    showApp(); el.app.hidden = false;
+    skeletonRows();
+    if (magic) {
+      vaultMsg('Consuming your magic link');
+      RS.auth.verify({ magic: magic }).then(hydrate).then(function () { vaultMsg(''); }).catch(function (e) { vaultMsg(''); openVault(e); });
+    } else if (RS.session.getEmail()) {
+      hydrate().catch(function (e) { if (sessionError(e)) openVault(e); else { RS.showError(el.leadErr, e, { onRetry: boot }); } });
+    } else {
+      openVault(null);
+    }
+  }
+  el.signout.addEventListener('click', function () { location.assign('/logout'); });
+
+  /* ---------------- telemetry ---------------- */
+  var terrPicker = RS.picker({ label: 'Territory', title: 'Territory', filter: true, options: [{ value: '', label: 'All territories' }], value: state.f.zone,
+    onChange: function (v) { state.f.zone = v; persistFilters(); loadLeads({ reset: true }); } });
+  qs('#p-territory').appendChild(terrPicker.el);
+  var updatedAgo = RS.liveAgo(qs('#updated'), function () { return state.updatedAt; }, 'Updated ');
+
+  function renderMe() {
+    var me = state.me, name = (me.account && me.account.name) || me.email || 'Workspace';
+    el.who.textContent = name;
+    el.planTag.textContent = (me.plan || '') + (me.branch_info && me.branch_info.name ? ' / ' + me.branch_info.name : '');
+    renderStats(); renderQuota(); renderTerritory(); renderToolsForPlan(); renderDevices(); fillAgency(); renderPending(); updatedAgo.draw();
+    qs('#cli-cmd').textContent = /win/i.test(navigator.platform || '') ? 'irm ' + location.origin + '/install.ps1 | iex' : 'curl -fsSL ' + location.origin + '/install.sh | sh';
+  }
+  function countTo(node, to) { to = Math.max(0, Math.round(num(to, 0))); RS.tween(500, function (p) { node.textContent = String(Math.round(to * p)); }); }
+  function renderStats() {
+    var ds = (state.me && state.me.daily_stats) || {};
+    countTo(qs('#st-pitched'), ds.pitched_today); countTo(qs('#st-replied'), ds.replied_today); countTo(qs('#st-demos'), ds.demos_today);
+    countTo(qs('#st-follow'), ds.followups_due); countTo(qs('#st-views'), ds.proof_views_today);
+    qs('#st-follow-wrap').setAttribute('data-tone', num(ds.followups_due, 0) > 0 ? 'warn' : '');
+  }
+  function setMeter(id, used, limit, textNode, none) {
+    var m = qs(id), fill = qs(id + ' .meter-fill'), unlimited = !(limit > 0), ratio = unlimited ? 0 : Math.min(1, used / limit);
+    textNode.textContent = used + ' / ' + (none ? 'NOT ON THIS PLAN' : unlimited ? 'UNLIMITED' : limit);
+    fill.style.transform = 'scaleX(' + ratio + ')';
+    m.setAttribute('data-tone', unlimited ? 'ok' : ratio >= 1 ? 'bad' : ratio >= 0.8 ? 'warn' : 'ok');
+  }
+  function renderQuota() {
+    var me = state.me, p = planOf();
+    qs('#q-label').textContent = p === 'FREE' ? 'Daily lead quota' : 'Lead quota';
+    setMeter('#m-quota', num(me.quota_used, 0), num(me.quota_limit, 0), qs('#q-text'), false);
+    var gl = num(me.god_tier_limit, 0);
+    setMeter('#m-god', num(me.god_tier_used, 0), gl, qs('#g-text'), gl === 0 && p === 'FREE');
+    startReset(me.quota_reset_at);
+  }
+  function resetTarget(v) {
+    if (!v) return null;
+    var s = String(v);
+    if (/^\d{4}-\d{2}$/.test(s)) return Date.UTC(+s.slice(0, 4), +s.slice(5, 7), 1);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(s + 'T00:00:00Z') + 864e5;
+    var t = Date.parse(s); return isFinite(t) ? t : null;
+  }
+  function startReset(v) {
+    clearInterval(state.resetTimer);
+    var node = qs('#q-reset'), target = resetTarget(v);
+    if (!target) { node.hidden = true; return; }
+    node.hidden = false;
+    function z(n) { return (n < 10 ? '0' : '') + n; }
+    function draw() {
+      var d = target - Date.now();
+      if (d <= 0) { node.textContent = 'QUOTA RESET DUE, REFRESH TO UPDATE'; clearInterval(state.resetTimer); return; }
+      var s = Math.floor(d / 1000), days = Math.floor(s / 86400);
+      node.textContent = 'RESETS IN ' + (days ? days + 'd ' : '') + z(Math.floor(s % 86400 / 3600)) + 'h ' + z(Math.floor(s % 3600 / 60)) + 'm ' + z(s % 60) + 's (UTC)';
+    }
+    draw(); state.resetTimer = setInterval(draw, 1000);
+  }
+  function renderTerritory() {
+    var stats = Array.isArray(state.me.territory_stats) ? state.me.territory_stats : [];
+    var total = stats.reduce(function (a, s) { return a + num(s.c, 0); }, 0);
+    var list = [{ value: '', label: 'All territories', hint: String(total) }];
+    stats.forEach(function (s) { if (s.zone) list.push({ value: s.zone, label: s.zone, hint: (s.country ? s.country + ' ' : '') + num(s.c, 0) }); });
+    terrPicker.options(list, true);
+    if (!list.some(function (o) { return o.value === state.f.zone; })) { state.f.zone = ''; terrPicker.set(''); }
+    else terrPicker.set(state.f.zone);
+    qs('#territory-note').textContent = stats.length ? stats.length + ' zones hold leads for you.' : 'No territory data yet. Sync leads from the CLI.';
+  }
+
+  /* pending upgrade tracker */
+  var pendTimer = 0;
+  function renderPending() {
+    var pend = RS.store.getJSON(PENDING_KEY, null);
+    clearInterval(pendTimer);
+    if (pend && state.me && planOf() === String(pend.plan).toUpperCase()) {
+      RS.store.del(PENDING_KEY); pend = null;
+      RS.toast.show('Your plan is now active.', { type: 'ok', title: planOf() });
+    }
+    el.pending.hidden = !pend;
+    qs('#up-pending').hidden = !pend;
+    if (!pend) return;
+    function draw() {
+      var m = Math.max(0, Math.floor((Date.now() - num(pend.at, Date.now())) / 60000));
+      var text = 'Pending verification: ' + pend.plan + ' via ' + pend.method + ', ' + (m < 60 ? m + 'm' : Math.floor(m / 60) + 'h') + ' waiting';
+      el.pending.textContent = text; qs('#up-pending').textContent = text + '. A person checks it, then your plan switches on its own.';
+    }
+    draw(); pendTimer = setInterval(draw, 30000);
+  }
+
+  /* ---------------- leads ---------------- */
+  function skeletonRows() {
+    el.list.textContent = '';
+    for (var i = 0; i < 6; i++) el.list.appendChild(h('div', { class: 'skel lead-skel', 'aria-hidden': 'true' }));
+    el.list.setAttribute('aria-busy', 'true');
+  }
+  function loadLeads(o) {
+    o = o || {};
+    if (o.reset) state.offset = 0;
+    if (state.ctl) state.ctl.abort();
+    var ctl = state.ctl = new AbortController();
+    if (!o.silent) { clearBox(el.leadErr); skeletonRows(); }
+    RS.kinetic.busy(el.refresh, true);
+    var f = state.f;
+    return RS.api.get('/api/leads', { limit: PAGE, offset: state.offset, zone: f.zone, status: f.status, q: f.q }, { signal: ctl.signal }).then(function (r) {
+      var keep = state.selected;
+      state.leads = (r.data.leads || []).map(normLead);
+      state.total = num(r.data.total, state.leads.length);
+      state.updatedAt = Date.now(); updatedAgo.draw();
+      state.selected = new Set(state.leads.filter(function (L) { return keep.has(String(L.id)); }).map(function (L) { return String(L.id); }));
+      if (!o.silent) state.cursor = -1;
+      rebuildChannelPicker(); applyView(); clearBox(el.leadErr);
+      return r;
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!o.silent) { el.list.textContent = ''; el.list.removeAttribute('aria-busy'); el.pagerText.textContent = ''; }
+      if (sessionError(err)) { openVault(err); return; }
+      RS.showError(el.leadErr, err, { onRetry: function () { loadLeads({ reset: false }); } });
+    }).then(function () { if (state.ctl === ctl) RS.kinetic.busy(el.refresh, false); });
+  }
+  function refreshAll(silent) {
+    return RS.auth.me().then(function (r) { state.me = r.data; renderMe(); return loadLeads({ silent: Boolean(silent) }); })
+      .catch(function (e) { if (sessionError(e)) openVault(e); else if (!silent) RS.showError(el.leadErr, e); });
+  }
+  el.refresh.addEventListener('click', function () { if (state.me) refreshAll(false); else boot(); });
+
+  var statusPicker = RS.picker({ label: 'Status filter', title: 'Status', value: state.f.status, options: [{ value: '', label: 'Any status' }].concat(opts(STATUSES)),
+    onChange: function (v) { state.f.status = v; persistFilters(); loadLeads({ reset: true }); } });
+  var channelPicker = RS.picker({ label: 'Channel filter', title: 'Channel', value: state.f.channel, options: [{ value: '', label: 'Any channel' }],
+    onChange: function (v) { state.f.channel = v; persistFilters(); applyView(); } });
+  var sortPicker = RS.picker({ label: 'Sort', title: 'Sort', value: state.f.sort, options: [
+    { value: 'friction', label: 'Friction, high first' }, { value: 'views', label: 'Proof views' }, { value: 'recent', label: 'Recently synced' }],
+    onChange: function (v) { state.f.sort = v; persistFilters(); applyView(); } });
+  qs('#p-status').appendChild(statusPicker.el); qs('#p-channel').appendChild(channelPicker.el); qs('#p-sort').appendChild(sortPicker.el);
+  var qBox = qs('#f-q'), qTimer = 0; qBox.value = state.f.q;
+  qBox.addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(function () { state.f.q = qBox.value.trim(); persistFilters(); loadLeads({ reset: true }); }, 350); });
+  qs('#sniper-tabs').addEventListener('rs:tab', function (e) { state.f.tab = e.detail.value; persistFilters(); if (state.leads.length || !state.me) applyView(); });
+  RS.tabs.select(qs('#sniper-tabs'), state.f.tab);
+
+  function rebuildChannelPicker() {
+    var seen = {};
+    state.leads.forEach(function (L) { L.channels.forEach(function (c) { seen[c.name] = 1; }); });
+    var list = [{ value: '', label: 'Any channel' }];
+    CHANNELS.concat(Object.keys(seen).filter(function (c) { return CHANNELS.indexOf(c) === -1; })).forEach(function (c) { if (seen[c]) list.push({ value: c, label: CHANNEL_LABEL[c] || c }); });
+    channelPicker.options(list, true);
+    if (state.f.channel && !seen[state.f.channel]) { state.f.channel = ''; }
+    channelPicker.set(state.f.channel);
+  }
+  function matchesTab(L, tab) { if (tab === 'all') return true; if (tab === 'followup') return followupDue(L); return L.tags.indexOf(tab) > -1; }
+  function applyView() {
+    var f = state.f;
+    ['all', 'BURNING_AD_SPEND', 'RICH_NO_WEBSITE', 'DIRECT_MOBILE', 'RECEPTION', 'followup'].forEach(function (k) {
+      var n = state.leads.filter(function (L) { return !L.locked && matchesTab(L, k); }).length;
+      var c = qs('[data-count="' + k + '"]'); if (c) c.textContent = state.leads.length ? String(n) : '';
+    });
+    var v = state.leads.filter(function (L) { return L.locked || ((!f.channel || L.channels.some(function (c) { return c.name === f.channel; })) && matchesTab(L, f.tab)); });
+    v.sort(function (a, b) {
+      if (a.locked !== b.locked) return a.locked ? 1 : -1;
+      if (f.sort === 'views') return b.views - a.views;
+      if (f.sort === 'recent') return (Date.parse(b.synced_at) || 0) - (Date.parse(a.synced_at) || 0);
+      return b.score - a.score;
+    });
+    state.view = v; renderList();
+  }
+  function emptyState() {
+    var f = state.f, filtered = Boolean(f.tab !== 'all' || f.status || f.q || f.channel || f.zone);
+    var card = h('div', { class: 'empty-card' });
+    if (!filtered && state.total === 0) {
+      card.appendChild(h('h3', { text: 'No leads yet' }));
+      card.appendChild(h('p', { text: 'Leads appear here after a sweep syncs. Install the CLI, pair this device, and your first batch lands in a minute.' }));
+      var b = h('button', { class: 'btn btn-primary btn-send', type: 'button', text: 'Open CLI Pairing' });
+      b.addEventListener('click', function () { gotoTool('cli'); }); card.appendChild(b);
+    } else {
+      card.appendChild(h('h3', { text: 'No leads match these filters' }));
+      card.appendChild(h('p', { text: 'Widen the filters or clear them to see everything you have synced.' }));
+      var c = h('button', { class: 'btn btn-primary btn-refresh', type: 'button', text: 'Clear Filters' });
+      c.addEventListener('click', clearFilters); card.appendChild(c);
+    }
+    return card;
+  }
+  function clearFilters() {
+    state.f = { tab: 'all', status: '', q: '', channel: '', sort: state.f.sort, zone: '' };
+    qBox.value = ''; statusPicker.set(''); terrPicker.set(''); RS.tabs.select(qs('#sniper-tabs'), 'all'); persistFilters(); loadLeads({ reset: true });
+  }
+  function renderList() {
+    el.list.textContent = ''; el.list.removeAttribute('aria-busy');
+    if (!state.view.length) el.list.appendChild(emptyState());
+    state.view.forEach(function (L, i) { el.list.appendChild(buildRow(L, i)); });
+    var from = state.total ? state.offset + 1 : 0, to = state.offset + state.leads.length;
+    el.pagerText.textContent = state.total ? from + ' to ' + to + ' of ' + state.total : '0 leads';
+    el.prev.disabled = state.offset <= 0; el.next.disabled = state.offset + PAGE >= state.total;
+    updateDock(); RS.bind(el.list);
+  }
+  function statusOptions(L) { var list = STATUSES.slice(); if (list.indexOf(L.statusName) === -1) list.unshift(L.statusName); return opts(list); }
+  function buildRow(L, idx) {
+    if (L.locked) return buildLockedRow(L);
+    var row = h('div', { class: 'lead' + (state.selected.has(String(L.id)) ? ' is-selected' : '') + (idx === state.cursor ? ' is-cursor' : ''), role: 'row', 'data-id': L.id });
+    var cb = h('input', { type: 'checkbox', 'aria-label': 'Select ' + L.name }); cb.checked = state.selected.has(String(L.id));
+    cb.addEventListener('change', function () { toggleSelect(L, cb.checked, row); });
+    row.appendChild(h('div', { class: 'c-check', role: 'cell' }, h('label', { class: 'cell-check' }, cb)));
+    var name = h('button', { class: 'biz-name', type: 'button', text: L.name }); name.addEventListener('click', function () { state.cursor = idx; openSheet(L); });
+    var badges = h('div', { class: 'badges' });
+    if (L.primary === 'call') badges.appendChild(badge('RECEPTION LINE', 'tag-warn', 'No direct chat app detected. Call and ask for the decision maker.'));
+    if (followupDue(L)) badges.appendChild(badge('FOLLOW-UP DUE', 'tag-warn'));
+    L.tags.forEach(function (t) { badges.appendChild(badge(RS.sniper.label(t), t === 'BURNING_AD_SPEND' ? 'tag-bad' : 'tag-primary')); });
+    if (L.is_god_tier) badges.appendChild(badge('GOD-TIER', 'tag-primary'));
+    row.appendChild(h('div', { class: 'c-biz', role: 'cell' }, name, h('p', { class: 'biz-sub', text: [L.niche, L.zone, L.country].filter(Boolean).join(' / ') }), badges));
+    var chan = h('div', { class: 'c-chan', role: 'cell' }, h('span', { class: 'm-label', text: 'Channel' }));
+    if (L.primary) chan.appendChild(h('div', { class: 'chan-cta' }, ctaButton(L, L.primary, { primary: true, sm: true })));
+    var chips = h('div', { class: 'chan-chips' });
+    L.channels.forEach(function (c) { chips.appendChild(h('span', { class: 'tag' + (c.name === L.primary ? ' tag-primary' : ''), text: CHANNEL_LABEL[c.name] || c.name })); });
+    chan.appendChild(chips); row.appendChild(chan);
+    var sc = h('div', { class: 'c-score', role: 'cell' }, h('span', { class: 'm-label', text: 'Friction' }),
+      h('div', { class: 'score-line', 'data-tone': scoreTone(L.score) }, h('span', { class: 'num', text: String(L.score) }), h('span', { class: 'of', text: '/ 100' })));
+    var dc = h('div', { class: 'def-chips' });
+    L.defects.slice(0, 3).forEach(function (d) { dc.appendChild(h('span', { class: 'tag tag-bad', text: d.label, title: d.code })); });
+    if (L.defects.length > 3) dc.appendChild(h('span', { class: 'tag tag-quiet', text: '+' + (L.defects.length - 3) }));
+    sc.appendChild(dc); row.appendChild(sc);
+    row.appendChild(h('div', { class: 'c-views', role: 'cell' }, h('span', { class: 'm-label', text: 'Proof views' }),
+      h('div', { class: 'views-line' }, L.views + (L.views === 1 ? ' view' : ' views'), h('small', { text: L.last_viewed_at ? 'last ' + RS.ago(L.last_viewed_at) : 'not viewed yet' }))));
+    var sp = RS.picker({ label: 'Status for ' + L.name, title: 'Status', className: 'compact', value: L.statusName, options: statusOptions(L),
+      onChange: function (v) { saveStatus(L, { status: v }, null); } });
+    row.appendChild(h('div', { class: 'c-status', role: 'cell' }, h('span', { class: 'm-label', text: 'Status' }), sp.el));
+    var act = h('button', { class: 'btn btn-sm btn-send', type: 'button', 'data-manual': '', text: 'Fact sheet' });
+    act.addEventListener('click', function () { state.cursor = idx; openSheet(L); RS.kinetic.sent(act, 700); });
+    row.appendChild(h('div', { class: 'c-act', role: 'cell' }, act));
+    return row;
+  }
+  function buildLockedRow(L) {
+    var row = h('div', { class: 'lead is-locked lock-row', role: 'row', tabindex: '0', 'data-id': L.id });
+    row.appendChild(h('div', { class: 'c-check', role: 'cell' }, RS.kinetic.padlock()));
+    row.appendChild(h('div', { class: 'lock-body c-biz', role: 'cell' },
+      h('div', { class: 'lock-head' }, 'LOCKED', L.follower_bucket ? badge(String(L.follower_bucket), 'tag-quiet') : null, L.track ? badge('TRACK ' + L.track, 'tag-quiet') : null),
+      h('p', { text: L.teaser ? String(L.teaser) : 'This lead is over your quota or plan cap.' })));
+    var up = h('button', { class: 'btn btn-sm btn-primary btn-lock c-act', type: 'button' }, RS.kinetic.padlock(), h('span', { text: 'Unlock' }));
+    up.addEventListener('click', function () { openUpgrade(); });
+    row.appendChild(up);
+    return row;
+  }
+  function replaceRow(L) {
+    var idx = state.view.indexOf(L), old = qs('.lead[data-id="' + String(L.id).replace(/"/g, '') + '"]', el.list);
+    if (idx < 0 || !old) return;
+    var fresh = buildRow(L, idx); old.replaceWith(fresh); RS.bind(fresh);
+  }
+
+  /* selection and dock */
+  var bulkPicker = RS.picker({ label: 'Status for selected leads', title: 'Set status', className: 'compact', value: 'Pitched', options: opts(STATUSES) });
+  qs('#p-bulk').appendChild(bulkPicker.el);
+  function toggleSelect(L, on, row) {
+    var id = String(L.id);
+    if (on) {
+      if (state.selected.size >= MAX_BULK) { RS.toast.show('Bulk actions take up to ' + MAX_BULK + ' leads.', { type: 'warn' }); qs('input[type="checkbox"]', row).checked = false; return; }
+      state.selected.add(id);
+    } else state.selected.delete(id);
+    row.classList.toggle('is-selected', on); updateDock();
+  }
+  function updateDock() { var n = state.selected.size; el.selCount.textContent = String(n); el.dock.classList.toggle('is-on', n > 0); el.dock.setAttribute('aria-hidden', n > 0 ? 'false' : 'true'); }
+  function selectedLeads() { return state.leads.filter(function (L) { return state.selected.has(String(L.id)); }); }
+  qs('#bulk-clear').addEventListener('click', function () { state.selected.clear(); qsa('.lead', el.list).forEach(function (r) { var c = qs('input[type="checkbox"]', r); if (c) c.checked = false; r.classList.remove('is-selected'); }); updateDock(); });
+  function bulkDone(r, status, label) {
+    var d = r.data || {};
+    selectedLeads().forEach(function (L) {
+      L.statusName = status;
+      if (status === 'Pitched') { L.pitched_at = d.pitched_at || L.pitched_at || new Date().toISOString(); L.followup_due = false; }
+      else L.followup_due = false;
+    });
+    RS.toast.show(label.replace('{u}', num(d.updated, 0)).replace('{s}', num(d.suppressed, 0)), { type: 'ok' });
+    state.selected.clear(); applyView(); scheduleMe();
+  }
+  el.bulkApply.addEventListener('click', function () {
+    var leads = selectedLeads(); if (!leads.length) { RS.kinetic.reset(el.bulkApply); return; }
+    var status = bulkPicker.value;
+    RS.api.post('/api/leads/bulk', { ids: leads.map(function (L) { return L.id; }), status: status }).then(function (r) { RS.kinetic.sent(el.bulkApply); bulkDone(r, status, '{u} leads set to ' + status + '.'); })
+      .catch(function (err) { RS.kinetic.reset(el.bulkApply); if (sessionError(err)) openVault(err); else { RS.showError(el.leadErr, err); el.leadErr.scrollIntoView({ block: 'center' }); } });
+  });
+  el.bulkSuppress.addEventListener('click', function () {
+    var leads = selectedLeads(); if (!leads.length) return;
+    var body = { ids: leads.map(function (L) { return L.id; }), status: SUPPRESS_STATUS,
+      suppress: leads.map(function (L) { return { domain: L.normalized_domain || domainOf(L.website || ''), website: L.website || '', phone: L.phone || '' }; }) };
+    RS.api.post('/api/leads/bulk', body).then(function (r) { bulkDone(r, SUPPRESS_STATUS, '{u} leads marked ' + SUPPRESS_STATUS + ', {s} added to DNC.'); if (state.toolLoaded.dnc) loadDnc(); })
+      .catch(function (err) { if (sessionError(err)) openVault(err); else { RS.showError(el.leadErr, err); el.leadErr.scrollIntoView({ block: 'center' }); } });
+  });
+  el.prev.addEventListener('click', function () { state.offset = Math.max(0, state.offset - PAGE); loadLeads({}); });
+  el.next.addEventListener('click', function () { state.offset += PAGE; loadLeads({}); });
+
+  /* export */
+  function exportRows() {
+    return state.leads.filter(function (L) { return !L.locked; }).map(function (L) {
+      return { id: L.id, business_name: L.name, niche: L.niche, zone: L.zone, country: L.country, primary_channel: L.primary, channels: L.channels.map(function (c) { return c.name; }).join('|'),
+        sniper_tags: L.tags.map(RS.sniper.label).join('|'), phone: L.phone, email: L.email, website: L.website, friction_score: L.score, defects: L.defects.map(function (d) { return d.code; }).join('|'),
+        status: L.statusName, proof_views: L.views, last_viewed_at: L.last_viewed_at, deal_value: L.deal_value, deal_currency: L.deal_currency, notes: L.noteText };
+    });
+  }
+  function doExport(kind) {
+    var rows = exportRows(); if (!rows.length) { RS.toast.show('Nothing to export on this page.', { type: 'warn' }); return; }
+    if (kind === 'csv') RS.download('rentasweep-leads.csv', RS.toCSV(rows), 'text/csv;charset=utf-8');
+    else RS.download('rentasweep-leads.json', JSON.stringify(rows, null, 2), 'application/json');
+  }
+  qs('#export-csv').addEventListener('click', function () { doExport('csv'); });
+  qs('#export-json').addEventListener('click', function () { doExport('json'); });
+
+  function scheduleMe() { clearTimeout(state.meTimer); state.meTimer = setTimeout(function () { RS.auth.me().then(function (r) { state.me = r.data; renderStats(); renderQuota(); renderPending(); }).catch(function () { /* quiet */ }); }, 800); }
+
+  /* optimistic status saving */
+  function saveStatus(L, patch, ui) {
+    var prev = { statusName: L.statusName, noteText: L.noteText, deal_value: L.deal_value, deal_currency: L.deal_currency };
+    var body = { id: L.id, proof_id: L.proof_id, place_hash: L.place_hash };
+    if (patch.status != null) { L.statusName = patch.status; body.status = patch.status; }
+    if (patch.note != null) { L.noteText = patch.note; body.note = patch.note; }
+    if (patch.deal_value != null) { L.deal_value = patch.deal_value; body.deal_value = patch.deal_value; }
+    if (patch.deal_currency != null) { L.deal_currency = patch.deal_currency; body.deal_currency = patch.deal_currency; }
+    if (ui && ui.pulse) ui.pulse();
+    if (ui && ui.errBox) clearBox(ui.errBox);
+    replaceRow(L);
+    return RS.api.post('/api/leads/status', body).then(function (r) {
+      var d = r.data || {};
+      if (d.status != null) L.statusName = d.status;
+      if (d.note != null) L.noteText = String(d.note);
+      if (d.deal_value != null) L.deal_value = d.deal_value;
+      if (d.deal_currency != null) L.deal_currency = d.deal_currency;
+      if (d.pitched_at !== undefined) L.pitched_at = d.pitched_at;
+      if (d.followup_cleared) L.followup_due = false;
+      if (d.followup_due === true) L.followup_due = true;
+      replaceRow(L); scheduleMe();
+      if (!ui) RS.toast.show('Saved.', { type: 'ok', ms: 1800 });
+      if (state.focus.queue.length && el.focus.open) renderFocus();
+      return r;
+    }).catch(function (err) {
+      Object.assign(L, prev); replaceRow(L);
+      if (ui && ui.revert) ui.revert();
+      if (sessionError(err)) openVault(err);
+      else if (ui && ui.errBox) RS.showError(ui.errBox, err); else RS.toast.show('Could not save (' + err.code + ').', { type: 'err' });
+      throw err;
+    });
+  }
+
+  /* ---------------- fact sheet ---------------- */
+  function sec(title) { var s = h('section', { class: 'sheet-sec' }); if (title) s.appendChild(h('h3', { text: title })); return s; }
+  function proofLink(L) { return L.proof_id ? location.origin + '/p/' + encodeURIComponent(L.proof_id) : ''; }
+  function gatekeeperBlock(L, onAdd) {
+    var wrap = h('div', { class: 'gate' }, h('h3', { text: 'Reception gatekeeper script' }), h('p', { text: gatekeeperText(L) }));
+    wrap.appendChild(h('div', null, wireCopy(h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy script' }), function () { return gatekeeperText(L); })));
+    if (onAdd) {
+      var nm = h('input', { class: 'input', placeholder: 'Owner or decision maker name', maxlength: '80', 'aria-label': 'Decision maker name' });
+      var wa = h('input', { class: 'input', placeholder: 'Direct WhatsApp number', inputmode: 'tel', maxlength: '30', 'aria-label': 'Direct WhatsApp' });
+      var add = h('button', { class: 'btn btn-sm btn-send', type: 'button', 'data-manual': '', text: 'Add to note and save' });
+      add.addEventListener('click', function () {
+        var parts = [];
+        if (nm.value.trim()) parts.push('Decision maker: ' + nm.value.trim());
+        if (wa.value.trim()) parts.push('Direct WhatsApp: ' + wa.value.trim());
+        if (!parts.length) { RS.toast.show('Enter a name or a number first.', { type: 'warn' }); RS.kinetic.reset(add); return; }
+        onAdd(parts.join('. ') + '.'); nm.value = ''; wa.value = ''; RS.kinetic.sent(add, 900);
+      });
+      wrap.appendChild(h('div', { class: 'gate-form' }, nm, wa)); wrap.appendChild(h('div', null, add));
+    }
+    return wrap;
+  }
+  function pitchPanel(L) {
+    var box = h('div', { class: 'sheet-sec' }), out = h('div', { class: 'sheet-sec' }), current = '';
+    var langBox = h('div', {});
+    function load(lang) {
+      current = lang; out.textContent = '';
+      var sk = h('div', { class: 'skel', 'aria-hidden': 'true' }); sk.style.height = '120px'; out.appendChild(sk);
+      fetchPitch(L, lang).then(function (p) {
+        if (current !== lang) return;
+        out.textContent = '';
+        [['Initial pitch', pitchBody(p)], ['Day 3 follow up', p.day3_followup || ''], ['Cold email', coldEmailText(p)]].forEach(function (b) {
+          if (!b[1]) return;
+          out.appendChild(h('div', { class: 'pitch-block' }, h('h4', { text: b[0] }), h('pre', { class: 'pitch-pre', text: b[1] }),
+            h('div', null, wireCopy(h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy' }), function () { return b[1]; }))));
+        });
+        RS.bind(out);
+      }).catch(function (err) { if (current === lang) RS.showError(out, err, { onRetry: function () { load(lang); } }); });
+    }
+    var pl = RS.pills(langBox, { label: 'Pitch language', value: 'english', options: [{ value: 'english', label: 'English' }, { value: 'banglish', label: 'Banglish' }, { value: 'taglish', label: 'Taglish' }], onChange: load });
+    box.appendChild(h('h3', { text: 'Pitch compiler' })); box.appendChild(langBox); box.appendChild(out);
+    load(pl.value);
+    return box;
+  }
+  function openSheet(L) {
+    el.sheetTitle.textContent = L.name; el.sheetBody.textContent = '';
+    var body = el.sheetBody;
+    var s1 = sec('Summary'), site = L.website ? RS.safeUrl(L.website) : '';
+    s1.appendChild(h('div', { class: 'sheet-score' }, h('span', { class: 'num', text: String(L.score) }), h('span', { class: 'muted mono', text: '/ 100 friction' })));
+    s1.appendChild(h('p', { class: 'muted', text: [L.niche, L.zone, L.country].filter(Boolean).join(' / ') }));
+    var meta = h('div', { class: 'badges' });
+    if (L.primary === 'call') meta.appendChild(badge('RECEPTION LINE', 'tag-warn'));
+    if (followupDue(L)) meta.appendChild(badge('FOLLOW-UP DUE', 'tag-warn'));
+    L.tags.forEach(function (t) { meta.appendChild(badge(RS.sniper.label(t), t === 'BURNING_AD_SPEND' ? 'tag-bad' : 'tag-primary')); });
+    meta.appendChild(badge(L.views + (L.views === 1 ? ' proof view' : ' proof views') + (L.last_viewed_at ? ', last ' + RS.ago(L.last_viewed_at) : ''), 'tag-quiet'));
+    s1.appendChild(meta);
+    if (site) s1.appendChild(h('p', null, h('a', { href: site, target: '_blank', rel: 'noopener noreferrer', class: 'mono', text: site.replace(/^https?:\/\//, '') })));
+    if (L.leak_summary) s1.appendChild(h('p', { text: String(L.leak_summary) }));
+    body.appendChild(s1);
+
+    var s2 = sec('Score breakdown'), bd = L.breakdown && typeof L.breakdown === 'object' && !Array.isArray(L.breakdown) ? L.breakdown : null;
+    if (bd && Object.keys(bd).length) {
+      var entries = Object.keys(bd).map(function (k) { return [k, num(bd[k], 0)]; }).sort(function (a, b) { return b[1] - a[1]; });
+      var max = Math.max.apply(null, entries.map(function (e) { return e[1]; }).concat([1])), ul = h('ul', { class: 'bd-list' });
+      entries.forEach(function (e) {
+        var fill = h('i', { class: 'bd-fill' });
+        ul.appendChild(h('li', { class: 'bd-row' }, h('span', { text: humanize(e[0]) }), h('span', { text: '+' + e[1] }), h('div', { class: 'bd-track' }, fill)));
+        requestAnimationFrame(function () { requestAnimationFrame(function () { fill.style.transform = 'scaleX(' + (e[1] / max) + ')'; }); });
+      });
+      s2.appendChild(ul);
+    } else s2.appendChild(h('p', { class: 'empty-note', text: 'No score breakdown is stored for this lead.' }));
+    if (L.defects.length) { var dc = h('div', { class: 'def-chips' }); L.defects.forEach(function (d) { dc.appendChild(h('span', { class: 'tag tag-bad', text: d.label, title: d.code })); }); s2.appendChild(dc); }
+    body.appendChild(s2);
+
+    var s3 = sec('Outreach');
+    if (L.primary) s3.appendChild(h('div', { class: 'chan-cta' }, ctaButton(L, L.primary, { primary: true })));
+    var cc = h('div', { class: 'chan-chips' });
+    L.channels.forEach(function (c) { cc.appendChild(h('span', { class: 'tag' + (c.name === L.primary ? ' tag-primary' : ''), text: CHANNEL_LABEL[c.name] || c.name })); });
+    s3.appendChild(cc); body.appendChild(s3);
+
+    var s4 = sec('Pipeline');
+    var stPick = RS.picker({ label: 'Status', title: 'Status', value: L.statusName, options: statusOptions(L) });
+    var curPick = RS.picker({ label: 'Currency', title: 'Currency', filter: true, value: L.deal_currency || 'USD', options: opts(CURRENCIES) });
+    var note = h('textarea', { class: 'input', id: 'sf-note', maxlength: '1000' }); note.value = L.noteText;
+    var dv = h('input', { class: 'input', id: 'sf-value', type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: '0' });
+    if (L.deal_value != null && L.deal_value !== '') dv.value = L.deal_value;
+    var savedEl = h('span', { class: 'saved', 'aria-live': 'polite', text: 'SAVED' }), errBox = h('div', { hidden: true });
+    var save = h('button', { class: 'btn btn-primary btn-send', type: 'button', 'data-manual': '', text: 'Save Pipeline' });
+    function pulse() { savedEl.classList.remove('is-on'); void savedEl.offsetWidth; savedEl.classList.add('is-on'); }
+    function revert() { savedEl.classList.remove('is-on'); }
+    function doSave(extra) {
+      if (typeof extra === 'string') note.value = (note.value ? note.value.replace(/\s+$/, '') + '\n' : '') + extra;
+      var patch = { status: stPick.value, note: note.value };
+      if (dv.value !== '') { patch.deal_value = Number(dv.value); patch.deal_currency = curPick.value; }
+      return saveStatus(L, patch, { pulse: pulse, revert: revert, errBox: errBox }).then(function () { RS.kinetic.sent(save, 1200); }).catch(function () { RS.kinetic.reset(save); });
+    }
+    save.addEventListener('click', function () { doSave(); });
+    s4.appendChild(h('div', { class: 'field' }, h('span', { class: 'label', text: 'Status' }), stPick.el));
+    s4.appendChild(h('div', { class: 'field' }, h('label', { for: 'sf-note', text: 'Note' }), note));
+    s4.appendChild(h('div', { class: 'form-row' }, h('div', { class: 'field' }, h('label', { for: 'sf-value', text: 'Deal value' }), dv), h('div', { class: 'field' }, h('span', { class: 'label', text: 'Currency' }), curPick.el)));
+    s4.appendChild(h('div', { class: 'save-row' }, save, savedEl)); s4.appendChild(errBox); body.appendChild(s4);
+
+    if (L.primary === 'call') { var s5 = sec('Reception line'); s5.appendChild(gatekeeperBlock(L, function (line) { doSave(line); })); body.appendChild(s5); }
+    var s6 = sec('Proof card'), link = proofLink(L);
+    if (link) {
+      s6.appendChild(h('div', { class: 'link-code' }, h('code', { text: link }), wireCopy(h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy link' }), function () { return link; })));
+      s6.appendChild(h('p', { class: 'small' }, h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', text: 'Open the public proof card' })));
+    } else s6.appendChild(h('p', { class: 'empty-note', text: 'This lead has no proof card yet.' }));
+    body.appendChild(s6);
+    body.appendChild(pitchPanel(L));
+    RS.bind(body); RS.dialog.open(el.sheet);
+  }
+
+  /* ---------------- focus mode ---------------- */
+  function curFocus() { return state.focus.queue[state.focus.idx]; }
+  function openFocus(startId) {
+    var queue = state.view.filter(function (L) { return !L.locked; });
+    if (!queue.length) { RS.toast.show('No open leads to work. Adjust your filters.', { type: 'warn' }); return; }
+    state.focus.queue = queue;
+    var i = 0;
+    if (startId != null) i = Math.max(0, queue.findIndex(function (L) { return String(L.id) === String(startId); }));
+    else if (state.cursor >= 0 && state.view[state.cursor] && !state.view[state.cursor].locked) i = Math.max(0, queue.indexOf(state.view[state.cursor]));
+    state.focus.idx = i; renderFocus(); RS.dialog.open(el.focus);
+  }
+  function renderFocus() {
+    var L = curFocus(), q = state.focus.queue;
+    if (!L) { RS.dialog.close(el.focus); return; }
+    el.focusCount.textContent = 'Focus mode ' + (state.focus.idx + 1) + ' / ' + q.length;
+    var b = el.focusBody; b.textContent = '';
+    b.appendChild(h('div', null, h('h2', { id: 'focus-title', text: L.name }), h('p', { class: 'muted', text: [L.niche, L.zone, L.country].filter(Boolean).join(' / ') })));
+    var badges = h('div', { class: 'badges' });
+    if (L.primary === 'call') badges.appendChild(badge('RECEPTION LINE', 'tag-warn'));
+    if (followupDue(L)) badges.appendChild(badge('FOLLOW-UP DUE', 'tag-warn'));
+    L.tags.forEach(function (t) { badges.appendChild(badge(RS.sniper.label(t), t === 'BURNING_AD_SPEND' ? 'tag-bad' : 'tag-primary')); });
+    badges.appendChild(badge('FRICTION ' + L.score, L.score >= 66 ? 'tag-bad' : L.score >= 33 ? 'tag-warn' : 'tag-quiet'));
+    badges.appendChild(badge(L.views + (L.views === 1 ? ' view' : ' views'), 'tag-quiet'));
+    badges.appendChild(badge('STATUS ' + L.statusName.toUpperCase(), 'tag-quiet'));
+    b.appendChild(badges);
+    if (L.leak_summary) b.appendChild(h('p', { text: String(L.leak_summary) }));
+    var dc = h('div', { class: 'def-chips' });
+    L.defects.slice(0, 6).forEach(function (d) { dc.appendChild(h('span', { class: 'tag tag-bad', text: d.label, title: d.code })); });
+    if (dc.children.length) b.appendChild(dc);
+    if (L.primary) b.appendChild(ctaButton(L, L.primary, { primary: true, cls: 'focus-cta' }));
+    var alt = h('div', { class: 'focus-alt' });
+    L.channels.filter(function (c) { return c.name !== L.primary; }).forEach(function (c) { alt.appendChild(ctaButton(L, c.name, { sm: true })); });
+    if (alt.children.length) b.appendChild(alt);
+    if (L.primary === 'call') b.appendChild(gatekeeperBlock(L, function (line) {
+      saveStatus(L, { note: (L.noteText ? L.noteText.replace(/\s+$/, '') + '\n' : '') + line }, null).then(function () { RS.toast.show('Saved to the lead note.', { type: 'ok' }); }).catch(function () { /* toast shown */ });
+    }));
+    var copy = h('button', { class: 'btn btn-copy', type: 'button', text: 'Copy pitch', disabled: true });
+    var langBox = h('div', {});
+    var lp = RS.pills(langBox, { label: 'Pitch language', value: state.focus.lang, options: [{ value: 'english', label: 'English' }, { value: 'banglish', label: 'Banglish' }, { value: 'taglish', label: 'Taglish' }], onChange: prime });
+    function prime() {
+      copy.disabled = true; state.focus.lang = lp.value;
+      fetchPitch(L, lp.value).then(function (p) { wireCopy(copy, function () { return pitchBody(p); }); copy.disabled = false; })
+        .catch(function (err) { RS.toast.show('Pitch unavailable (' + err.code + ').', { type: 'err' }); });
+    }
+    b.appendChild(h('div', { class: 'focus-actions' }, langBox, copy));
+    RS.bind(b); prime(); state.cursor = state.view.indexOf(L);
+  }
+  function focusStep(d) { var q = state.focus.queue; if (!q.length) return; state.focus.idx = (state.focus.idx + d + q.length) % q.length; renderFocus(); }
+  qs('#focus-skip').addEventListener('click', function () { focusStep(1); });
+  qs('#focus-next').addEventListener('click', function () {
+    var L = curFocus(); if (!L) return;
+    if (state.engaged.has(String(L.id)) && (L.statusName === 'New' || !L.statusName)) saveStatus(L, { status: 'Pitched' }, null).catch(function () { /* toast shown */ });
+    focusStep(1);
+  });
+  qs('#focus-sheet').addEventListener('click', function () { var L = curFocus(); if (L) openSheet(L); });
+  qs('#open-focus').addEventListener('click', function () { openFocus(); RS.kinetic.sent(qs('#open-focus'), 700); });
+
+  /* ---------------- upgrade dialog ---------------- */
+  var upPlan = null, upMethod = null, upBuilt = false;
+  function upPlans() { var p = planOf(); return p === 'PRO' ? ['AGENCY'] : p === 'AGENCY' || p === 'OWNER' ? [] : ['PRO', 'AGENCY']; }
+  var PLAN_NOTE = { PRO: '1,500 leads and 30 GOD-TIER unlocks per month.', AGENCY: 'Unlimited leads, 200 GOD-TIER unlocks per month, branches and webhooks.' };
+  function railNames() { var r = RS.rails(state.cfg.payment_rails).map(function (x) { return x.name; }); return r.length ? r : ['bKash', 'Nagad', 'USDT', 'Payoneer']; }
+  function paintUpgrade() {
+    if (!upPlan) return;
+    var p = upPlan.value, price = RS.priceOf(state.cfg, p, p === 'PRO' ? 29 : 79);
+    qs('#up-plan-note').textContent = p ? p + ', $' + price + ' per month. ' + PLAN_NOTE[p] : '';
+    RS.paymentRails(qs('#up-pay'), state.cfg, upMethod.value);
+  }
+  function openUpgrade() {
+    RS.config().then(function (c) {
+      state.cfg = c || state.cfg;
+      var plans = upPlans();
+      clearBox(qs('#upgrade-error')); fieldError(qs('#u-field-error'), '');
+      if (!plans.length) { RS.toast.show('You are on the top plan already.', { type: 'ok' }); return; }
+      var planOpts = plans.map(function (p) { return { value: p, label: p }; });
+      if (!upBuilt) {
+        upPlan = RS.pills(qs('#p-plan'), { label: 'Plan', options: planOpts, value: plans[0], onChange: paintUpgrade });
+        upMethod = RS.pills(qs('#p-method'), { label: 'Payment method', options: opts(railNames()), value: railNames()[0], onChange: paintUpgrade });
+        upBuilt = true;
+      } else { upPlan.options(planOpts); upMethod.options(opts(railNames())); }
+      paintUpgrade(); renderPending();
+      RS.dialog.open('upgrade-dialog');
+    });
+  }
+  qs('#upgrade-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var eb = qs('#upgrade-error'), fe = qs('#u-field-error'), btn = qs('#upgrade-submit');
+    clearBox(eb); fieldError(fe, '');
+    var txn = qs('#u-txn').value.trim();
+    if (!txn) { fieldError(fe, 'Enter the transaction ID from your payment receipt.'); RS.kinetic.reset(btn); qs('#u-txn').focus(); return; }
+    var body = { email: (state.me && state.me.email) || RS.session.getEmail(), plan: upPlan.value, method: upMethod.value, transaction_id: txn };
+    RS.api.post('/api/upgrades/request', body).then(function () {
+      RS.kinetic.sent(btn);
+      RS.store.setJSON(PENDING_KEY, { plan: body.plan, method: body.method, at: Date.now() });
+      renderPending(); qs('#u-txn').value = '';
+      RS.toast.show('Submitted. Verification is pending.', { type: 'ok', title: body.plan });
+    }).catch(function (err) { RS.kinetic.reset(btn); if (sessionError(err)) { RS.dialog.close('upgrade-dialog'); openVault(err); } else RS.showError(eb, err); });
+  });
+  el.pending.addEventListener('click', openUpgrade);
+
+  /* ---------------- tools ---------------- */
+  function renderToolsForPlan() {
+    var mgr = isManager(); qs('#tab-branches').hidden = !mgr;
+    var want = state.toolWant || (mgr ? 'branches' : 'dnc');
+    RS.tabs.select(el.toolTabs, want); loadTool(want);
+    var allow = canWebhook(); qs('#a-hook').disabled = !allow; qs('#rotate-key').disabled = !allow; qs('#webhook-lock').hidden = allow;
+    var ico = qs('#webhook-lock-ico'); ico.textContent = ''; if (!allow) ico.appendChild(RS.kinetic.padlock());
+  }
+  function gotoTool(v) { state.toolWant = v; if (state.me) { RS.tabs.select(el.toolTabs, v); loadTool(v); } qs('#tools').scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' }); }
+  el.toolTabs.addEventListener('rs:tab', function (e) { state.toolWant = e.detail.value; if (state.me) loadTool(e.detail.value); });
+  function loadTool(v) { if (state.toolLoaded[v]) return; state.toolLoaded[v] = true; if (v === 'branches') loadBranches(); if (v === 'dnc') loadDnc(); }
+  function money(v) { return '$' + num(v, 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function emptyRow(cols, text) { return h('tr', null, h('td', { colspan: String(cols), class: 'muted', text: text })); }
+
+  /* branches */
+  var bChan = qs('#b-chan');
+  CHANNELS.forEach(function (c) { bChan.appendChild(h('label', null, h('input', { type: 'checkbox', value: c }), CHANNEL_LABEL[c])); });
+  var branchPick = RS.picker({ label: 'Branch', title: 'Branch', placeholder: 'Select a branch', options: [] });
+  var rolePills = RS.pills(qs('#p-role'), { label: 'Role', value: 'rep', options: [{ value: 'rep', label: 'rep' }, { value: 'branch_lead', label: 'branch_lead' }] });
+  qs('#p-branch').appendChild(branchPick.el);
+  function loadBranches() {
+    var body = qs('#branch-body'), eb = qs('#branch-error'), rb = qs('#refresh-branches');
+    clearBox(eb); RS.kinetic.busy(rb, true);
+    return RS.api.get('/api/branches/summary').then(function (r) {
+      var list = Array.isArray(r.data.branches) ? r.data.branches : []; state.branches = list; body.textContent = '';
+      if (!list.length) body.appendChild(emptyRow(6, 'No branches yet. Mint one below.'));
+      list.forEach(function (b) {
+        body.appendChild(h('tr', null, h('td', { text: String(b.name || b.branch_name || b.branch_id || b.id || 'Branch') }), h('td', { class: 'num', text: String(num(b.leads, 0)) }),
+          h('td', { class: 'num', text: String(num(b.pitched, 0)) }), h('td', { class: 'num', text: money(b.closed_value) }),
+          h('td', { class: 'num', text: num(b.commission_split_pct, 0) + '%' }), h('td', { class: 'num', text: money(b.split_payout) })));
+      });
+      var o = []; list.forEach(function (b) { var id = b.branch_id != null ? b.branch_id : b.id; if (id != null) o.push({ value: String(id), label: String(b.name || b.branch_name || id) }); });
+      branchPick.options(o);
+    }).catch(function (err) { if (sessionError(err)) openVault(err); else RS.showError(eb, err, { onRetry: loadBranches }); }).then(function () { RS.kinetic.busy(rb, false); });
+  }
+  qs('#refresh-branches').addEventListener('click', loadBranches);
+  qs('#mint-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#mint-field-error'), eb = qs('#mint-error'), btn = qs('#mint-submit');
+    clearBox(eb); fieldError(fe, '');
+    var name = qs('#b-name').value.trim();
+    if (!name) { fieldError(fe, 'A branch name is required.'); RS.kinetic.reset(btn); qs('#b-name').focus(); return; }
+    var split = qs('#b-split').value;
+    if (split !== '' && (num(split, -1) < 0 || num(split, -1) > 100)) { fieldError(fe, 'Commission split must be from 0 to 100.'); RS.kinetic.reset(btn); return; }
+    var body = { name: name }, region = qs('#b-region').value.trim().toUpperCase();
+    if (region) body.region_code = region;
+    var chans = qsa('input:checked', bChan).map(function (i) { return i.value; }); if (chans.length) body.default_channels = chans;
+    if (qs('#b-cap').value !== '') body.monthly_lead_cap = num(qs('#b-cap').value, 0);
+    if (qs('#b-brand').value.trim()) body.branding_name = qs('#b-brand').value.trim();
+    if (qs('#b-contact').value.trim()) body.branding_contact = qs('#b-contact').value.trim();
+    if (qs('#b-book').value.trim()) body.booking_url = qs('#b-book').value.trim();
+    if (split !== '') body.commission_split_pct = num(split, 0);
+    RS.api.post('/api/branches/mint', body).then(function (r) { RS.kinetic.sent(btn); RS.toast.show('Branch minted: ' + (r.data.branch_id || name), { type: 'ok' }); qs('#mint-form').reset(); loadBranches(); })
+      .catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+  var credTimer = 0;
+  qs('#member-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#member-field-error'), eb = qs('#member-error'), btn = qs('#member-submit'), cred = qs('#member-cred');
+    clearBox(eb); fieldError(fe, ''); cred.hidden = true;
+    var email = qs('#m-email').value.trim();
+    if (!branchPick.value) { fieldError(fe, 'Choose a branch first.'); RS.kinetic.reset(btn); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fieldError(fe, 'Enter the member email.'); RS.kinetic.reset(btn); return; }
+    RS.api.post('/api/branches/members', { branch_id: branchPick.value, email: email, role: rolePills.value }).then(function (r) {
+      var d = r.data; RS.kinetic.sent(btn);
+      qs('#cred-otp').textContent = String(d.otp_code || ''); qs('#cred-magic').textContent = String(d.magic_url || '');
+      wireCopy(qs('#cred-otp-copy'), function () { return String(d.otp_code || ''); }); wireCopy(qs('#cred-magic-copy'), function () { return String(d.magic_url || ''); });
+      cred.hidden = false;
+      var exp = Date.parse(d.expires_at), line = qs('#cred-exp'); clearInterval(credTimer);
+      function draw() { var left = exp - Date.now(); if (!isFinite(left)) { line.textContent = ''; return; } if (left <= 0) { line.textContent = 'EXPIRED'; clearInterval(credTimer); return; } var s = Math.floor(left / 1000); line.textContent = 'EXPIRES IN ' + Math.floor(s / 60) + 'm ' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's'; }
+      draw(); credTimer = setInterval(draw, 1000);
+      RS.toast.show('Invite created for ' + d.email, { type: 'ok' });
+    }).catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+
+  /* dnc */
+  var reasonPills = RS.pills(qs('#p-reason'), { label: 'Reason', value: DNC_REASONS[0], options: opts(DNC_REASONS), onChange: function (v) { qs('#d-other-wrap').hidden = v !== 'Other'; } });
+  function loadDnc() {
+    var body = qs('#dnc-body'), eb = qs('#dnc-list-error'), rb = qs('#refresh-dnc');
+    clearBox(eb); RS.kinetic.busy(rb, true);
+    return RS.api.get('/api/dnc').then(function (r) {
+      var list = Array.isArray(r.data.entries) ? r.data.entries : []; body.textContent = '';
+      if (!list.length) body.appendChild(emptyRow(4, 'No suppressed contacts yet.'));
+      list.forEach(function (d) { body.appendChild(h('tr', null, h('td', { class: 'mono', text: String(d.normalized_domain || d.domain || '') }), h('td', { class: 'mono', text: String(d.phone || '') }), h('td', { text: String(d.reason || '') }), h('td', { class: 'muted', text: d.created_at ? RS.ago(d.created_at) : '' }))); });
+    }).catch(function (err) { if (sessionError(err)) openVault(err); else RS.showError(eb, err, { onRetry: loadDnc }); }).then(function () { RS.kinetic.busy(rb, false); });
+  }
+  qs('#refresh-dnc').addEventListener('click', loadDnc);
+  qs('#dnc-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#dnc-field-error'), eb = qs('#dnc-error');
+    clearBox(eb); fieldError(fe, '');
+    var domain = qs('#d-domain').value.trim(), phone = qs('#d-phone').value.trim();
+    if (!domain && !phone) { fieldError(fe, 'Add a domain, a phone, or both.'); return; }
+    var reason = reasonPills.value === 'Other' ? (qs('#d-other').value.trim() || 'Other') : reasonPills.value;
+    var body = { reason: reason }; if (domain) body.domain = domain; if (phone) body.phone = phone;
+    if (state.me && state.me.branch_id) body.branch_id = state.me.branch_id;
+    RS.api.post('/api/dnc', body).then(function (r) { RS.toast.show('Suppressed ' + (r.data.domain || r.data.phone || 'contact') + '.', { type: 'ok' }); qs('#dnc-form').reset(); loadDnc(); })
+      .catch(function (err) { RS.showError(eb, err); });
+  });
+
+  /* agency */
+  function fillAgency() { var p = (state.me && state.me.agency_profile) || {}; qs('#a-agency').value = p.agency_name || ''; qs('#a-contact').value = p.agency_contact || ''; qs('#a-book').value = p.booking_url || ''; qs('#a-hook').value = p.webhook_url || ''; }
+  function agencyBody(extra) {
+    var b = { agency_name: qs('#a-agency').value.trim(), agency_contact: qs('#a-contact').value.trim(), booking_url: qs('#a-book').value.trim() };
+    if (canWebhook()) b.webhook_url = qs('#a-hook').value.trim();
+    return Object.assign(b, extra || {});
+  }
+  qs('#agency-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var eb = qs('#agency-error'), fe = qs('#agency-field-error'), btn = qs('#agency-submit'), sv = qs('#agency-saved');
+    clearBox(eb); fieldError(fe, '');
+    var hook = qs('#a-hook').value.trim();
+    if (hook && !/^https:\/\//i.test(hook)) { fieldError(fe, 'The webhook URL must start with https://'); RS.kinetic.reset(btn); return; }
+    RS.api.post('/api/agency/profile', agencyBody()).then(function (r) {
+      RS.kinetic.sent(btn); sv.classList.remove('is-on'); void sv.offsetWidth; sv.classList.add('is-on');
+      state.me.agency_profile = Object.assign({}, state.me.agency_profile, { agency_name: r.data.agency_name, agency_contact: r.data.agency_contact, booking_url: r.data.booking_url, webhook_url: r.data.webhook_url });
+    }).catch(function (err) { RS.kinetic.reset(btn); RS.showError(eb, err); });
+  });
+  qs('#rotate-key').addEventListener('click', function () {
+    var eb = qs('#agency-error'); clearBox(eb);
+    RS.api.post('/api/agency/profile', agencyBody({ rotate_api_key: true })).then(function (r) {
+      if (!r.data.api_key) { RS.toast.show('No key was returned. Rotation needs an AGENCY plan.', { type: 'warn' }); return; }
+      qs('#key-value').textContent = String(r.data.api_key); wireCopy(qs('#key-copy'), function () { return String(r.data.api_key); }); RS.dialog.open('key-dialog');
+    }).catch(function (err) { RS.showError(eb, err); });
+  });
+  qs('#key-dialog').addEventListener('close', function () { qs('#key-value').textContent = ''; });
+
+  /* cli pairing */
+  function renderDevices() {
+    var ul = qs('#device-list'); ul.textContent = '';
+    var devs = Array.isArray(state.me.devices) ? state.me.devices : [];
+    if (!devs.length) ul.appendChild(h('li', { class: 'muted', text: 'No devices paired yet.' }));
+    devs.forEach(function (d) { ul.appendChild(h('li', null, h('strong', { text: String(d.device_name || d.device_id || 'Device') }), h('small', { text: (d.last_seen_at ? 'last seen ' + RS.ago(d.last_seen_at) : 'never seen') + (d.device_hash ? ' / ' + String(d.device_hash).slice(0, 8) : '') }))); });
+  }
+  function openCliPairing() {
+    var code = state.pendingCode; state.pendingCode = '';
+    gotoTool('cli');
+    var input = qs('#cli-code');
+    input.value = code;
+    RS.tabs.select(el.toolTabs, 'cli');
+    setTimeout(function () { input.focus(); qs('#cli-submit').focus(); }, 350);
+    if (window.history && history.replaceState) { var q = new URLSearchParams(location.search); q.delete('code'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '')); }
+  }
+  wireCopy(qs('#cli-cmd-copy'), function () { return qs('#cli-cmd').textContent; });
+  qs('#cli-code').addEventListener('input', function (e) { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12); });
+  qs('#cli-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var fe = qs('#cli-field-error'), eb = qs('#cli-error'), btn = qs('#cli-submit');
+    clearBox(eb); fieldError(fe, '');
+    var code = qs('#cli-code').value.trim().toUpperCase();
+    if (!/^RS-[A-Z0-9]{3,8}$/.test(code)) { fieldError(fe, 'Enter the code exactly as the CLI shows it, like RS-1234.'); RS.kinetic.reset(btn); return; }
+    RS.api.post('/api/auth/device/approve', { user_code: code }).then(function () {
+      RS.kinetic.sent(btn, 2000); RS.toast.show('Device approved. The CLI picks it up in a moment.', { type: 'ok' }); qs('#cli-code').value = '';
+      RS.auth.me().then(function (r) { state.me = r.data; renderDevices(); }).catch(function () { /* quiet */ });
+    }).catch(function (err) { RS.kinetic.reset(btn); if (sessionError(err)) openVault(err); else RS.showError(eb, err); });
+  });
+
+  /* ---------------- keyboard triage ---------------- */
+  function isTyping(t) { if (!t || !t.tagName) return false; var tg = t.tagName.toLowerCase(); return tg === 'input' || tg === 'textarea' || tg === 'select' || t.isContentEditable; }
+  function moveCursor(d) {
+    var v = state.view; if (!v.length) return;
+    state.cursor = state.cursor < 0 ? (d > 0 ? 0 : v.length - 1) : (state.cursor + d + v.length) % v.length;
+    var rows = qsa('.lead', el.list); rows.forEach(function (r, i) { r.classList.toggle('is-cursor', i === state.cursor); });
+    var r = rows[state.cursor]; if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest', behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' });
+    RS.audio.play('tick');
+  }
+  function activeLead() {
+    if (el.focus.open) return curFocus();
+    var L = state.view[state.cursor];
+    if (!L) { RS.toast.show('Press J to pick a lead first.', { type: 'warn', ms: 2200 }); return null; }
+    if (L.locked) { RS.toast.show('That lead is locked on your plan.', { type: 'warn', ms: 2200 }); return null; }
+    return L;
+  }
+  function workChannel(L) {
+    if (!L.primary) { RS.toast.show('No channel stored for this lead.', { type: 'warn' }); return; }
+    var url = channelUrl(L, L.primary); state.engaged.add(String(L.id));
+    if (url) { var w = window.open(url, /^https?:/i.test(url) ? '_blank' : '_self', 'noopener'); if (!w && /^https?:/i.test(url)) RS.toast.show('Your browser blocked the pop up. Use the channel button instead.', { type: 'warn' }); }
+    else outreachFallback(L, L.primary);
+  }
+  function copyPitchKey(L) {
+    fetchPitch(L, state.focus.lang || 'english').then(function (p) {
+      return Promise.resolve(RS.copyText(pitchBody(p))).then(function (ok) { RS.toast.show(ok ? 'Pitch copied for ' + L.name + '.' : 'Pitch is ready. Press C again to copy.', { type: ok ? 'ok' : 'warn' }); });
+    }).catch(function (err) { RS.toast.show('Pitch unavailable (' + err.code + ').', { type: 'err' }); });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || !state.me || isTyping(e.target)) return;
+    var open = qsa('dialog[open]');
+    if (open.length > 1 || (open.length === 1 && open[0] !== el.focus)) return;
+    var k = e.key.toLowerCase();
+    if (k === '?') { e.preventDefault(); RS.dialog.open('help-dialog'); return; }
+    if (k === 'j') { e.preventDefault(); if (el.focus.open) focusStep(1); else moveCursor(1); }
+    else if (k === 'k') { e.preventDefault(); if (el.focus.open) focusStep(-1); else moveCursor(-1); }
+    else if (k === 'w') { var a = activeLead(); if (a) { e.preventDefault(); workChannel(a); } }
+    else if (k === 'c') { var b = activeLead(); if (b) { e.preventDefault(); copyPitchKey(b); } }
+    else if (k === 'f') { var c = activeLead(); if (c) { e.preventDefault(); openSheet(c); } }
+  });
+
+  /* ---------------- thumb bar, palette, refresh, boot ---------------- */
+  el.thumb.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-act]'); if (!a) return;
+    e.preventDefault();
+    var act = a.getAttribute('data-act');
+    if (act === 'focus') openFocus(); else if (act === 'cli') gotoTool('cli'); else if (act === 'export') doExport('csv');
+  });
+  RS.palette.register([
+    { id: 'ws.focus', label: 'Open Focus Mode', hint: 'FOCUS', keywords: 'sprint outreach', run: function () { if (state.me) openFocus(); } },
+    { id: 'ws.refresh', label: 'Refresh leads', hint: 'LEADS', run: function () { if (state.me) refreshAll(false); } },
+    { id: 'ws.csv', label: 'Export leads as CSV', hint: 'EXPORT', run: function () { if (state.me) doExport('csv'); } },
+    { id: 'ws.json', label: 'Export leads as JSON', hint: 'EXPORT', run: function () { if (state.me) doExport('json'); } },
+    { id: 'ws.dnc', label: 'Open DNC Guard', hint: 'TOOLS', run: function () { gotoTool('dnc'); } },
+    { id: 'ws.agency', label: 'Open Agency Profile', hint: 'TOOLS', run: function () { gotoTool('agency'); } },
+    { id: 'ws.cli', label: 'Open CLI Pairing', hint: 'TOOLS', run: function () { gotoTool('cli'); } },
+    { id: 'ws.branches', label: 'Open Branches and Split Ledger', hint: 'TOOLS', run: function () { if (isManager()) gotoTool('branches'); } },
+    { id: 'ws.upgrade', label: 'Upgrade your plan', hint: 'PLAN', run: function () { if (state.me) openUpgrade(); } },
+    { id: 'ws.help', label: 'Keyboard shortcuts', hint: '?', run: function () { RS.dialog.open('help-dialog'); } },
+    { id: 'ws.logout', label: 'Sign out', hint: 'LOGOUT', run: function () { location.assign('/logout'); } }
+  ]);
+  RS.pullToRefresh({ onRefresh: function () { return state.me && !state.locked ? refreshAll(false) : null; } });
+  RS.autoSync(function () { if (state.me && !state.locked) return refreshAll(true); }, { every: 45000 }).start(false);
+  window.addEventListener('rs:theme', function () { /* tokens drive every colour, nothing to repaint */ });
+
+  boot();
+});
+</script>
 </body>
 </html>
