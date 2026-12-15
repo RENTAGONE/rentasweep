@@ -1,0 +1,81 @@
+# Build the RentaSweep macOS arm64 client with PyInstaller.
+#
+# Ready to mirror into RENTAGONE/rentasweep-releases. Runs on macos-latest,
+# builds in an isolated virtual environment, smoke tests the frozen binary on
+# the runner, then publishes the tarball and source bundle to a GitHub Release.
+
+name: build-macos
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macos-arm64
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Create isolated virtual environment
+        run: python3 -m venv .venv
+
+      - name: Install build dependencies
+        run: |
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r client_v7_1/requirements.txt
+          .venv/bin/python -m pip install pyinstaller
+
+      - name: Build with PyInstaller
+        run: |
+          .venv/bin/pyinstaller \
+            --onefile \
+            --name rentasweep-macos-arm64 \
+            --paths client_v7_1 \
+            --collect-submodules rentasweep_tui \
+            --hidden-import discovery \
+            --hidden-import ddgs \
+            --collect-submodules markets \
+            --collect-submodules providers \
+            --add-data "client_v7_1/markets:markets" \
+            --add-data "client_v7_1/providers:providers" \
+            client_v7_1/rentasweep_cli.py
+
+      - name: Smoke test the frozen binary on the runner
+        run: |
+          ./dist/rentasweep-macos-arm64 --version
+          ./dist/rentasweep-macos-arm64 --demo --doctor
+
+      - name: Package release assets
+        run: |
+          tar -czf rentasweep-macos-arm64.tar.gz -C dist rentasweep-macos-arm64
+          tar -czf rentasweep-client.tar.gz client_v7_1 install.sh install.ps1
+          sh -n install.sh
+
+      - name: Publish the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: RentaSweep ${{ github.ref_name }}
+          body: |
+            RentaSweep client ${{ github.ref_name }}.
+
+            - macOS arm64 binary: rentasweep-macos-arm64.tar.gz
+            - Source bundle for install.sh: rentasweep-client.tar.gz
+
+            Install from your portal:
+            curl -fsSL https://YOUR-DOMAIN/install.sh | sh
+          files: |
+            rentasweep-macos-arm64.tar.gz
+            rentasweep-client.tar.gz
+          fail_on_unmatched_files: true
