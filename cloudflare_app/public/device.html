@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>Approve a device | RentaSweep</title>
+<meta name="description" content="Approve an RS code from the RentaSweep command line client.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/docs">Docs</a>
+      <a href="/login">Log In</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
+      <a class="btn btn-primary" href="/signup">Start Free</a>
+      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
+    <ul class="menu-list">
+      <li><a href="/docs">Docs</a></li>
+      <li><a href="/changelog">Changelog</a></li>
+      <li><a href="/status">Status</a></li>
+      <li><a href="/login">Log In</a></li>
+      <li><a href="/workspace">Workspace</a></li>
+      <li><button type="button" data-theme-open>Theme and accent</button></li>
+    </ul>
+    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+  </div>
+</dialog>
+
+<main id="main">
+<div class="wrap auth-wrap">
+  <section class="panel auth-card" aria-labelledby="device-h">
+    <div>
+      <p class="eyebrow">CLI pairing</p>
+      <h1 id="device-h">Approve a device</h1>
+    </div>
+
+    <div id="need-login" class="stack" hidden>
+      <p class="notice" data-tone="warn" role="status">Sign in first, then come back to approve this code.</p>
+      <div class="row-actions"><a class="btn btn-primary" id="login-link" href="/login">Sign in</a></div>
+    </div>
+
+    <div id="session-box" class="stack" hidden>
+      <dl class="kv">
+        <dt>Signed in</dt><dd id="s-email"></dd>
+        <dt>Plan</dt><dd id="s-plan"></dd>
+      </dl>
+    </div>
+
+    <form id="device-form" class="stack-lg" novalidate>
+      <p class="muted">Your terminal printed a code like <span class="mono nowrap">RS-1234</span>. Check that it matches, then approve. Codes last 15 minutes.</p>
+      <div class="field">
+        <label for="code">Device code</label>
+        <input class="input code-input" id="code" name="code" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RS-1234">
+      </div>
+      <p class="field-error" id="field-error" role="alert" hidden></p>
+      <div id="err" hidden></div>
+      <p class="notice" id="result" data-tone="accent" role="status" hidden></p>
+      <div class="row-actions">
+        <button class="btn btn-primary btn-send" type="submit" id="approve" data-manual>Approve Device</button>
+        <button class="btn btn-ghost" type="button" id="deny">Deny</button>
+      </div>
+    </form>
+
+    <div id="devices-box" class="stack" hidden>
+      <span class="label">Paired devices</span>
+      <ul class="device-list" id="devices"></ul>
+    </div>
+
+    <div class="auth-links">
+      <a class="link" href="/workspace">Open workspace</a>
+      <a class="link" href="/#install">Install the CLI</a>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
+      </div>
+      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
+      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+    </div>
+    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+  </div>
+</footer>
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs, h = RS.h;
+  var form = qs('#device-form'), codeEl = qs('#code'), fe = qs('#field-error'), err = qs('#err'), res = qs('#result');
+  var approve = qs('#approve'), signedIn = false, busy = false;
+
+  function field(m) { fe.textContent = m || ''; fe.hidden = !m; }
+  function normalize(v) {
+    var s = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (s.indexOf('RS') === 0) s = s.slice(2);
+    return s ? 'RS-' + s.slice(0, 8) : '';
+  }
+  function valid(v) { return /^RS-[A-Z0-9]{3,8}$/.test(v); }
+
+  var fromUrl = new URLSearchParams(location.search).get('code');
+  if (fromUrl) codeEl.value = normalize(fromUrl);
+  codeEl.addEventListener('input', function () {
+    var raw = codeEl.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    codeEl.value = raw.slice(0, 12);
+  });
+  codeEl.addEventListener('blur', function () { if (codeEl.value) codeEl.value = normalize(codeEl.value); });
+
+  function needLogin() {
+    signedIn = false;
+    var back = '/device' + (valid(codeEl.value) ? '?code=' + encodeURIComponent(codeEl.value) : '');
+    qs('#login-link').setAttribute('href', '/login?next=' + encodeURIComponent(back));
+    qs('#need-login').hidden = false;
+    qs('#session-box').hidden = true;
+    approve.disabled = true;
+  }
+  function showSession(me) {
+    signedIn = true;
+    qs('#need-login').hidden = true;
+    qs('#session-box').hidden = false;
+    qs('#s-email').textContent = String(me.email || '');
+    qs('#s-plan').textContent = String(me.plan || '');
+    approve.disabled = false;
+    var list = qs('#devices'); list.textContent = '';
+    var devs = Array.isArray(me.devices) ? me.devices : [];
+    devs.forEach(function (d) {
+      var seen = d.last_seen_at ? 'last seen ' + new Date(d.last_seen_at).toLocaleString() : 'never seen';
+      list.appendChild(h('li', null, h('strong', { text: String(d.device_name || d.device_id || 'Device') }), h('small', { text: seen })));
+    });
+    qs('#devices-box').hidden = devs.length === 0;
+  }
+
+  if (RS.session.getEmail()) {
+    RS.auth.me().then(function (r) { showSession(r.data); }).catch(function (e) {
+      var c = String(e.code).toUpperCase();
+      if (c === 'SESSION_MISSING' || c === 'SESSION_EXPIRED' || c === 'TOKEN_ROTATED') needLogin();
+      else { needLogin(); RS.showError(err, e); }
+    });
+  } else {
+    needLogin();
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (busy || !signedIn) { RS.kinetic.reset(approve); return; }
+    field(''); err.hidden = true; err.textContent = ''; res.hidden = true;
+    var code = normalize(codeEl.value);
+    if (!valid(code)) { field('Enter the code exactly as the terminal shows it, like RS-1234.'); RS.kinetic.reset(approve); codeEl.focus(); return; }
+    codeEl.value = code;
+    busy = true;
+    RS.api.post('/api/auth/device/approve', { user_code: code }).then(function (r) {
+      busy = false;
+      if (r.data && r.data.approved === false) {
+        RS.kinetic.reset(approve);
+        res.textContent = 'The server did not approve ' + code + '. Check the code and try again.';
+        res.setAttribute('data-tone', 'warn'); res.hidden = false;
+        return;
+      }
+      RS.kinetic.sent(approve, 2400);
+      res.setAttribute('data-tone', 'accent');
+      res.textContent = code + ' approved. Return to your terminal, it picks this up on its own.';
+      res.hidden = false;
+      RS.toast.show('Device approved.', { type: 'ok', title: code });
+      RS.auth.me().then(function (m) { showSession(m.data); }).catch(function () { /* list refresh is optional */ });
+    }).catch(function (e2) {
+      busy = false; RS.kinetic.reset(approve);
+      var c = String(e2.code).toUpperCase();
+      if (c === 'SESSION_MISSING' || c === 'SESSION_EXPIRED' || c === 'TOKEN_ROTATED') needLogin();
+      RS.showError(err, e2, { onRetry: function () { form.requestSubmit ? form.requestSubmit() : approve.click(); } });
+    });
+  });
+
+  qs('#deny').addEventListener('click', function () {
+    RS.confirmDialog({
+      title: 'Discard this code',
+      body: 'Nothing is approved. The terminal keeps waiting until the code expires on its own, within 15 minutes.',
+      confirmLabel: 'Discard code', armedLabel: 'Press again to discard'
+    }).then(function (yes) {
+      if (!yes) return;
+      codeEl.value = ''; field(''); err.hidden = true; err.textContent = '';
+      res.setAttribute('data-tone', 'warn');
+      res.textContent = 'Code discarded on this page. Nothing was approved.';
+      res.hidden = false;
+      if (window.history && history.replaceState) history.replaceState(null, '', location.pathname);
+    });
+  });
+});
+</script>
+</body>
+</html>
