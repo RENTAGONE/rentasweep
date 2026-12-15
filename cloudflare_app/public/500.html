@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>500 edge fault | RentaSweep</title>
+<meta name="description" content="The RentaSweep edge hit an unexpected fault.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/docs">Docs</a>
+      <a href="/login">Log In</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
+      <a class="btn btn-primary" href="/signup">Start Free</a>
+      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
+    <ul class="menu-list">
+      <li><a href="/docs">Docs</a></li>
+      <li><a href="/changelog">Changelog</a></li>
+      <li><a href="/status">Status</a></li>
+      <li><a href="/login">Log In</a></li>
+      <li><a href="/workspace">Workspace</a></li>
+      <li><button type="button" data-theme-open>Theme and accent</button></li>
+    </ul>
+    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+  </div>
+</dialog>
+
+<main id="main">
+<div class="wrap diag-wrap">
+  <section class="panel diag" aria-labelledby="diag-h">
+    <p class="eyebrow">Diagnostic</p>
+    <h1 class="diag-title" id="diag-h"><span class="diag-code">ERR 500:</span><span class="diag-sub-lg">EDGE_FAULT</span></h1>
+    <p class="muted">The edge failed while handling your request. Nothing you typed was lost on this device. Try again in a moment.</p>
+    <dl class="kv">
+      <dt>Edge</dt><dd id="edge-state">checking</dd>
+    </dl>
+    <div id="err" hidden></div>
+    <div class="diag-actions">
+      <button class="btn btn-primary btn-refresh" type="button" id="retry">Retry</button>
+      <a class="btn" href="/">Home</a>
+      <a class="btn" href="/workspace">Workspace</a>
+      <a class="btn" href="/docs">Docs</a>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
+      </div>
+      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
+      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+    </div>
+    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+  </div>
+</footer>
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs, err = qs('#err');
+  
+  function probe() {
+    var edge = qs('#edge-state');
+    edge.textContent = 'checking';
+    return RS.apiFetch('/api/health').then(function (r) {
+      edge.textContent = 'online, ' + r.ms + 'ms';
+      return true;
+    }).catch(function (e) {
+      edge.textContent = String(e.code).toLowerCase();
+      return false;
+    });
+  }
+
+  probe();
+  var retry = qs('#retry');
+  retry.addEventListener('click', function () {
+    err.hidden = true; err.textContent = '';
+    RS.kinetic.busy(retry, true);
+    RS.apiFetch('/api/health').then(function (r) {
+      qs('#edge-state').textContent = 'online, ' + r.ms + 'ms';
+      RS.toast.show('The edge answered in ' + r.ms + 'ms. Reloading.', { type: 'ok' });
+      setTimeout(function () { location.reload(); }, RS.reduceMotion.matches ? 0 : 700);
+    }).catch(function (e) {
+      qs('#edge-state').textContent = String(e.code).toLowerCase();
+      RS.kinetic.busy(retry, false);
+      RS.showError(err, e, { onRetry: function () { retry.click(); } });
+    });
+  });
+});
+</script>
+</body>
+</html>
