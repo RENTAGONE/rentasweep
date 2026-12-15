@@ -1,17 +1,20 @@
 {
-  "name": "rentascout-cloud",
+  "name": "rentasweep-cloud",
   "version": "7.1.2",
   "private": true,
-  "description": "RentaScout by RENTAGONE v7.1 Cloudflare Workers, D1 and portal",
+  "description": "RentaSweep by RENTAGONE v7.1 Cloudflare Workers, D1 and portal",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:init": "wrangler d1 execute rentascout --remote --file=./schema.sql",
-    "db:local": "wrangler d1 execute rentascout --local --file=./schema.sql",
+    "db:init": "wrangler d1 execute rentasweep --remote --file=./schema.sql",
+    "db:local": "wrangler d1 execute rentasweep --local --file=./schema.sql",
     "tail": "wrangler tail"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.11.17"
   }
 }
