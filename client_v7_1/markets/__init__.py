@@ -14,14 +14,23 @@ Only pure Python modules are required. No web server, no ports.
 import json
 import os
 import re
+import sys
 
-PACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "country_packs.json")
-LOCAL_PACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "country_packs.local.json")
+# PyInstaller onefile builds unpack bundled data under sys._MEIPASS. In a
+# source checkout the same lookup uses the markets folder beside this file.
+_PACK_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+PACK_FILE = os.path.join(_PACK_DIR, "country_packs.json")
+LOCAL_PACK_FILE = os.path.join(_PACK_DIR, "country_packs.local.json")
 EXTERNAL_PACK_FILE = "country_packs.json"
 
 DEFAULT_MARKET = "dhaka_bd"
 
 _RUNTIME_PACKS = {}
+
+
+def bundle_root():
+    """Return the folder that holds markets and country packs for this run."""
+    return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 
 # Country calling code to phone rule. National significant number (NSN) excludes
 # the country code and the national trunk zero.
