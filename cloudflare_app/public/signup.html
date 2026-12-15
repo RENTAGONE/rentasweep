@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en" data-base="dark" data-accent="bubblegum">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<title>Request access | RentaSweep</title>
+<meta name="description" content="Request a RentaSweep account. Pick a plan and a payment method, send one request, and get a 6 digit code or a magic link once approved.">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#09090B">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="edge-bar" data-edge data-state="checking">
+  <div class="wrap edge-in">
+    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
+    <span class="edge-sep" aria-hidden="true">|</span>
+    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
+    <span class="edge-grow"></span>
+    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
+      <span data-brand>RentaSweep</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/docs">Docs</a>
+      <a href="/login">Log In</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
+      <a class="btn btn-primary" href="/signup">Start Free</a>
+      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </div>
+</header>
+
+<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="dlg-body">
+    <div class="dlg-grab" aria-hidden="true"></div>
+    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
+    <ul class="menu-list">
+      <li><a href="/docs">Docs</a></li>
+      <li><a href="/changelog">Changelog</a></li>
+      <li><a href="/status">Status</a></li>
+      <li><a href="/login">Log In</a></li>
+      <li><a href="/workspace">Workspace</a></li>
+      <li><button type="button" data-theme-open>Theme and accent</button></li>
+    </ul>
+    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+  </div>
+</dialog>
+
+<main id="main">
+<div class="wrap auth-wrap">
+  <section class="panel auth-card wide" aria-labelledby="signup-h">
+    <div class="stack">
+      <p class="eyebrow">New account</p>
+      <h1 id="signup-h">Request access</h1>
+      <span class="ref-badge" id="ref-badge" hidden></span>
+    </div>
+
+    <p class="notice" id="closed" data-tone="warn" role="status" hidden>Public signup is closed on this deployment. Access is by invitation from your account manager.</p>
+    <p class="notice" id="lead-note" data-tone="accent" role="status" hidden></p>
+
+    <form id="signup-form" class="stack-lg" novalidate>
+      <div class="field">
+        <label for="email">Email</label>
+        <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@agency.com">
+      </div>
+
+      <div class="field">
+        <span class="label" id="plan-label">Plan</span>
+        <div id="plan-pills"></div>
+        <p class="notice" id="plan-detail" aria-live="polite"></p>
+      </div>
+
+      <div id="paid" class="stack-lg" hidden>
+        <div class="field">
+          <span class="label" id="method-label">Payment method</span>
+          <div id="method-pills"></div>
+        </div>
+        <div id="pay" hidden></div>
+        <div class="field">
+          <label for="txn">Transaction ID (optional)</label>
+          <input class="input" id="txn" name="txn" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Add it after you pay">
+        </div>
+      </div>
+
+      <p class="notice" id="free-note" hidden>FREE accounts start from the command line. Install the CLI, pair the device, and your first scan runs on the free quota.</p>
+      <p class="field-error" id="field-error" role="alert" hidden></p>
+      <div id="err" hidden></div>
+      <p class="notice" id="done" data-tone="accent" role="status" hidden></p>
+
+      <div class="row-actions">
+        <button class="btn btn-primary btn-send" type="submit" id="go" data-manual>Send Access Request</button>
+        <span class="cooldown" id="cooldown" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="auth-links">
+      <a class="link" href="/login">Already have a code? Sign in</a>
+      <a class="link" href="/device">Pair a CLI device</a>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
+      </div>
+      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
+      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+    </div>
+    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+  </div>
+</footer>
+
+<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<script src="/ui.js"></script>
+<script>
+RS.ready(function () {
+  'use strict';
+  var qs = RS.qs;
+  var REF_KEY = 'rs_ref', RESEND_SECONDS = 45;
+  var form = qs('#signup-form'), email = qs('#email'), go = qs('#go'), fe = qs('#field-error'), err = qs('#err');
+  var done = qs('#done'), cool = qs('#cooldown'), pay = qs('#pay');
+  var cfg = {}, coolTimer = 0, busy = false, planPills, methodPills;
+  var PLAN_INFO = {
+    FREE: { price: 0, note: '15 leads per day, started from the CLI.' },
+    PRO: { price: 29, note: '1,500 leads and 30 GOD-TIER unlocks per month.' },
+    AGENCY: { price: 79, note: 'Unlimited leads, 200 GOD-TIER unlocks per month, branches and webhooks.' }
+  };
+  var DEFAULT_METHODS = ['bKash', 'Nagad', 'USDT', 'Payoneer'];
+
+  function field(msg) { fe.textContent = msg || ''; fe.hidden = !msg; }
+  function setLabel(text) { var l = go.querySelector('.btn-label'); (l || go).textContent = text; }
+  function plan() { return planPills.value || 'PRO'; }
+
+  /* referral capture from ?ref=, kept for later visits */
+  var ref = '';
+  var params = new URLSearchParams(location.search);
+  var fromUrl = params.get('ref');
+  if (fromUrl && /^[A-Za-z0-9_-]{3,32}$/.test(fromUrl)) { ref = fromUrl; RS.store.set(REF_KEY, ref); }
+  else { var saved = RS.store.get(REF_KEY); if (saved && /^[A-Za-z0-9_-]{3,32}$/.test(saved)) ref = saved; }
+  if (ref) { var badge = qs('#ref-badge'); badge.textContent = 'Referral ' + ref + ' // +50 bonus leads'; badge.hidden = false; }
+
+  /* a lead saved from the landing page audit rides along to the workspace */
+  var lead = RS.store.getJSON('rs_pending_lead', null);
+  if (lead && lead.domain) {
+    var note = qs('#lead-note');
+    note.textContent = 'Your audit of ' + String(lead.domain) + (lead.score != null ? ' (friction ' + lead.score + ' of ' + (lead.max || 100) + ')' : '') + ' is saved on this browser. Sign in after approval and it is ready to work.';
+    note.hidden = false;
+  }
+
+  function methodNames() {
+    var rails = RS.rails(cfg.payment_rails).map(function (r) { return r.name; });
+    return rails.length ? rails : DEFAULT_METHODS;
+  }
+  function priceText(p) { var info = PLAN_INFO[p]; var price = RS.priceOf(cfg, p, info.price); return price === 0 ? '$0' : '$' + price + ' per month'; }
+  function paint() {
+    var p = plan(), free = p === 'FREE';
+    qs('#plan-detail').textContent = p + ', ' + priceText(p) + '. ' + PLAN_INFO[p].note;
+    qs('#paid').hidden = free;
+    qs('#free-note').hidden = !free;
+    setLabel(free ? 'Open CLI Install' : 'Send Access Request');
+    if (!free) RS.paymentRails(pay, cfg, methodPills.value);
+  }
+
+  planPills = RS.pills(qs('#plan-pills'), {
+    label: 'Plan', value: ['FREE', 'PRO', 'AGENCY'].indexOf(params.get('plan')) > -1 ? params.get('plan') : 'PRO',
+    options: [{ value: 'FREE', label: 'FREE' }, { value: 'PRO', label: 'PRO' }, { value: 'AGENCY', label: 'AGENCY' }],
+    onChange: paint
+  });
+  methodPills = RS.pills(qs('#method-pills'), {
+    label: 'Payment method', options: DEFAULT_METHODS.map(function (m) { return { value: m, label: m }; }),
+    value: DEFAULT_METHODS[0], onChange: paint
+  });
+  paint();
+
+  RS.config().then(function (c) {
+    cfg = c || {};
+    methodPills.options(methodNames().map(function (m) { return { value: m, label: m }; }));
+    if (RS.flag(cfg, 'PUBLIC_SIGNUP_ENABLED') === false) { qs('#closed').hidden = false; go.disabled = true; }
+    paint();
+  });
+
+  function cooldown() {
+    var left = RESEND_SECONDS;
+    go.disabled = true;
+    clearInterval(coolTimer);
+    function draw() {
+      if (left <= 0) { clearInterval(coolTimer); go.disabled = false; cool.textContent = ''; setLabel('Send Request Again'); return; }
+      cool.textContent = 'RESEND IN ' + left + 's'; left -= 1;
+    }
+    draw(); coolTimer = setInterval(draw, 1000);
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (busy) return;
+    field(''); err.hidden = true; err.textContent = ''; done.hidden = true;
+    if (plan() === 'FREE') { RS.kinetic.sent(go, 900); setTimeout(function () { location.assign('/#install'); }, 350); return; }
+    var addr = email.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { field('Enter the email you want the account on.'); RS.kinetic.reset(go); email.focus(); return; }
+    var body = { email: addr, plan: plan(), method: methodPills.value, transaction_id: qs('#txn').value.trim() };
+    busy = true;
+    RS.api.post('/api/upgrades/request', body).then(function () {
+      busy = false;
+      RS.kinetic.sent(go, 1800);
+      RS.store.setJSON('rs_pending_upgrade', { email: addr, plan: body.plan, method: body.method, at: Date.now() });
+      done.textContent = 'Request received for ' + addr + ' on ' + body.plan + ' via ' + body.method + '. A person checks it, then you get a 6 digit code or a magic link.';
+      done.hidden = false;
+      RS.toast.show('Access request sent.', { type: 'ok', title: body.plan });
+      cooldown();
+    }).catch(function (e2) {
+      busy = false; RS.kinetic.reset(go);
+      RS.showError(err, e2, { onRetry: function () { form.requestSubmit ? form.requestSubmit() : go.click(); } });
+    });
+  });
+});
+</script>
+</body>
+</html>
