@@ -6,6 +6,11 @@ the bindings and flags in `cloudflare_app/wrangler.toml`. It is written for the
 frontend team so the portal can be rebuilt or restyled without reading the
 Worker source. Every route, key and code below was taken from that source.
 
+|  |  |
+| --- | --- |
+|  |  |
+|  |  |
+
 Brand name is runtime configuration: `APP_BRAND_NAME` in `wrangler.toml`, with
 the literal fallback `"RentaSweep"` inside the Worker. The brand appears in the
 proof card title, watermark and `x-app-brand` header, in pitch footers, and in
@@ -361,11 +366,11 @@ read `code || error`.
 
 ### Bindings and secrets (`wrangler.toml`)
 
-- `name = "rentascout"`, `main = "src/worker.js"`,
+- `name = "rentasweep"`, `main = "src/worker.js"`,
   `compatibility_date = "2026-12-01"`, `workers_dev = true`.
 - `[assets]` directory `./public`, binding `ASSETS`, SPA not found handling.
 - `[observability] enabled = true`.
-- D1 binding `DB`, database name `rentascout`.
+- D1 binding `DB`, database name `rentasweep`.
 - Vars: `APP_BRAND_NAME`, `LATEST_VERSION`, `PUBLIC_ORIGIN`, `GATEWAY`,
   `PRICE_PRO`, `PRICE_AGENCY`, `DOWNLOAD_BASE`, `PAYMENT_INSTRUCTIONS`,
   `UPDATE_NOTICE`, `PAYMENTS_ENABLED`, `PUBLIC_SIGNUP_ENABLED`,
