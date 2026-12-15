@@ -1,10 +1,10 @@
--- RentaScout by RENTAGONE v7.1.2 - Cloudflare D1 schema
+-- RentaSweep by RENTAGONE v7.1.2 - Cloudflare D1 schema
 -- Multi-tenant B2B SaaS: users, branches, scoped leads, DNC, jobs.
 -- Every hot read path is indexed so one API invocation stays inside the D1
 -- free plan: 5M rows read/day, 100k rows written/day, 50 queries/invocation.
 --
 -- Apply with:
---   wrangler d1 execute rentascout --remote --file=./schema.sql
+--   wrangler d1 execute rentasweep --remote --file=./schema.sql
 --
 -- Safe migrations (ALTER TABLE ... ADD COLUMN) are applied once per isolate
 -- cold start by the Worker so an existing D1 table upgrades in place.
@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS users (
   god_tier_used INTEGER NOT NULL DEFAULT 0,
   referral_code TEXT UNIQUE,
   referred_by TEXT,
+  referral_credited INTEGER NOT NULL DEFAULT 0,
+  referrals_count INTEGER NOT NULL DEFAULT 0,
+  bonus_unlocks INTEGER NOT NULL DEFAULT 0,
+  god_bonus INTEGER NOT NULL DEFAULT 0,
   disabled INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -114,6 +118,21 @@ CREATE TABLE IF NOT EXISTS leads (
   payload_json TEXT,
   proof_views INTEGER NOT NULL DEFAULT 0,
   last_viewed_at TEXT,
+  phone_type TEXT DEFAULT 'UNKNOWN',
+  reception_number TEXT,
+  secondary_phone TEXT,
+  tech_stack TEXT DEFAULT '',
+  outreach_url TEXT DEFAULT '',
+  money_leak_summary TEXT DEFAULT '',
+  benchmark_line TEXT DEFAULT '',
+  place_id TEXT,
+  hot_view INTEGER NOT NULL DEFAULT 0,
+  next_followup_at TEXT,
+  followup_step INTEGER NOT NULL DEFAULT 0,
+  owner_name TEXT,
+  owner_title TEXT,
+  owner_confidence TEXT,
+  owner_profiles_json TEXT DEFAULT '[]',
   synced_at TEXT NOT NULL,
   UNIQUE (user_id, place_hash)
 );
@@ -125,6 +144,10 @@ CREATE INDEX IF NOT EXISTS idx_leads_proof ON leads(proof_id);
 CREATE INDEX IF NOT EXISTS idx_leads_branch ON leads(branch_id);
 CREATE INDEX IF NOT EXISTS idx_leads_user_track ON leads(user_id, track);
 CREATE INDEX IF NOT EXISTS idx_leads_user_synced ON leads(user_id, synced_at);
+CREATE INDEX IF NOT EXISTS idx_leads_user_status_friction ON leads(user_id, status, friction_score DESC);
+CREATE INDEX IF NOT EXISTS idx_leads_branch_place ON leads(branch_id, place_id);
+CREATE INDEX IF NOT EXISTS idx_leads_followup ON leads(user_id, pipeline_status, next_followup_at);
+CREATE INDEX IF NOT EXISTS idx_leads_hot ON leads(user_id, hot_view);
 
 CREATE TABLE IF NOT EXISTS dnc_list (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -241,8 +264,20 @@ CREATE TABLE IF NOT EXISTS upgrade_requests (
   requested_plan TEXT,
   contact_handle TEXT,
   note TEXT,
+  transaction_id TEXT,
+  method TEXT,
   status TEXT NOT NULL DEFAULT 'PENDING',
   created_at TEXT NOT NULL,
   reviewed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_upgrade_requests_status ON upgrade_requests(status, created_at);
+
+CREATE TABLE IF NOT EXISTS referrals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  referrer_user_id INTEGER NOT NULL,
+  referred_user_id INTEGER NOT NULL UNIQUE,
+  credit_kind TEXT NOT NULL DEFAULT 'unlocks',
+  credit_amount INTEGER NOT NULL DEFAULT 50,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_user_id, created_at);
