@@ -312,6 +312,76 @@ def contact_routes(lead, market=None):
     return routes
 
 
+COUNTRY_CHANNELS = {
+    "PH": ["messenger", "viber", "whatsapp", "call", "email"],
+    "BD": ["whatsapp", "messenger", "call", "email"],
+    "IN": ["whatsapp", "messenger", "call", "email"],
+    "AE": ["whatsapp", "messenger", "call", "email"],
+    "GB": ["whatsapp", "messenger", "call", "email"],
+    "SG": ["whatsapp", "messenger", "call", "email"],
+    "BR": ["whatsapp", "messenger", "call", "email"],
+    "US": ["sms", "email", "call", "messenger"],
+    "CA": ["sms", "email", "call", "messenger"],
+    "AU": ["sms", "email", "call", "messenger"],
+    "JP": ["line", "email", "call"],
+    "TH": ["line", "email", "call"],
+    "TW": ["line", "email", "call"],
+    "VN": ["zalo", "messenger", "call"],
+}
+
+COUNTRY_NAMES = {
+    "philippines": "PH", "bangladesh": "BD", "india": "IN",
+    "united arab emirates": "AE", "uae": "AE", "united kingdom": "GB",
+    "singapore": "SG", "brazil": "BR", "united states": "US", "usa": "US",
+    "canada": "CA", "australia": "AU", "japan": "JP", "thailand": "TH",
+    "taiwan": "TW", "vietnam": "VN",
+}
+
+
+def channels_for_country(country):
+    """Country priority list, tolerant of a two-letter code or a full name."""
+    raw = str(country or "").strip()
+    code = raw.upper()
+    if len(code) > 2:
+        code = COUNTRY_NAMES.get(raw.lower(), code[:2])
+    return list(COUNTRY_CHANNELS.get(code, ["whatsapp", "email", "call"]))
+
+
+def primary_channel(lead, market=None, country=None):
+    """Pick the best reachable channel country-first, never assuming WhatsApp.
+
+    A Dhaka landline cannot be on WhatsApp, so it falls back to call. A PH
+    mobile can take Viber, and a Facebook page exposes Messenger. The returned
+    list contains only channels that a real link or number proves reachable.
+    """
+    lead = lead or {}
+    routes = contact_routes(lead, market)
+    resolved = country or lead.get("country") or ""
+    preset = channels_for_country(resolved)
+    available = []
+    if routes.get("wa_link"):
+        available.append("whatsapp")
+    if routes.get("messenger_link"):
+        available.append("messenger")
+    if routes.get("instagram_dm"):
+        available.append("instagram")
+    if routes.get("tel_link") or len(digits_only(lead.get("phone"))) >= 6:
+        available.append("call")
+    if routes.get("is_mobile") is True and "viber" in preset:
+        available.append("viber")
+    if lead.get("email_found") or lead.get("email"):
+        available.append("email")
+    if lead.get("line_link"):
+        available.append("line")
+    if lead.get("zalo_link"):
+        available.append("zalo")
+    ordered = [channel for channel in preset if channel in available]
+    ordered += [channel for channel in available if channel not in preset]
+    if not ordered:
+        ordered = preset
+    return {"primary_channel": ordered[0], "channels": ordered}
+
+
 def _verdict(
     accepted,
     track="",
