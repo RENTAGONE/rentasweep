@@ -16,6 +16,7 @@ import json
 import os
 import platform
 import secrets
+import sys
 import threading
 import time
 from urllib.parse import quote_plus
@@ -664,8 +665,13 @@ def install_session_packs(packs):
     return sorted(clean.keys())
 
 
+def _bundle_root():
+    """Folder that holds bundled data for this run, including frozen builds."""
+    return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
 def owner_console_present():
-    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_console.py"))
+    return os.path.exists(os.path.join(_bundle_root(), "owner_console.py"))
 
 
 def owner_local_packs_allowed():
@@ -760,7 +766,7 @@ def update_banner(config=None, current_version="7.1.2"):
 
 def load_owner_packs():
     """Owner-only local pack loader. Buyer builds never ship full coordinates."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "markets", "country_packs.json")
+    path = os.path.join(_bundle_root(), "markets", "country_packs.json")
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -1121,6 +1127,67 @@ def cloud_sync(account, config, leads):
     if not response.ok or not data.get("ok"):
         return {"ok": False, "error": data.get("error") or "sync rejected"}
     return {"ok": True, "synced": int(data.get("synced") or 0)}
+
+
+def cloud_dnc_list(account, config):
+    """GET /api/dnc with a signed query for the current account."""
+    config = config or {}
+    base = str(config.get("backend_url") or "").rstrip("/")
+    email = str((account or {}).get("email") or "")
+    if not base or not email:
+        return {"ok": False, "error": "backend URL or email missing", "entries": []}
+    secret = _clean_secret(
+        config.get("session_hmac_secret") or os.environ.get("RENTAGONE_HMAC_SECRET")
+    )
+    if not secret:
+        return {"ok": False, "error": "session HMAC secret missing or placeholder", "entries": []}
+    params = {
+        "email": email,
+        "timestamp": _iso(_now()),
+        "nonce": secrets.token_hex(12),
+    }
+    params["signature"] = sign_payload(params, secret)
+    try:
+        response = requests.get(base + "/api/dnc", params=params, timeout=20)
+        data = response.json()
+    except (requests.RequestException, ValueError) as err:
+        return {"ok": False, "error": str(err)[:120], "entries": []}
+    if not response.ok or not data.get("ok"):
+        return {"ok": False, "error": data.get("error") or "rejected", "entries": []}
+    return {"ok": True, "entries": data.get("entries") or []}
+
+
+def cloud_dnc_add(account, config, domain="", phone="", reason="cli"):
+    """POST /api/dnc with a signed body. Domain, phone or both are required."""
+    config = config or {}
+    base = str(config.get("backend_url") or "").rstrip("/")
+    email = str((account or {}).get("email") or "")
+    if not base or not email:
+        return {"ok": False, "error": "backend URL or email missing"}
+    secret = _clean_secret(
+        config.get("session_hmac_secret") or os.environ.get("RENTAGONE_HMAC_SECRET")
+    )
+    if not secret:
+        return {"ok": False, "error": "session HMAC secret missing or placeholder"}
+    body = {
+        "email": email,
+        "domain": str(domain or "").strip(),
+        "phone": str(phone or "").strip(),
+        "reason": str(reason or "cli").strip(),
+        "timestamp": _iso(_now()),
+        "nonce": secrets.token_hex(12),
+    }
+    if not body["domain"] and not body["phone"]:
+        return {"ok": False, "error": "domain or phone is required"}
+    body["signature"] = sign_payload(body, secret)
+    try:
+        response = requests.post(base + "/api/dnc", json=body, timeout=20)
+        data = response.json()
+    except (requests.RequestException, ValueError) as err:
+        return {"ok": False, "error": str(err)[:120]}
+    if not response.ok or not data.get("ok"):
+        return {"ok": False, "error": data.get("error") or "rejected"}
+    return {"ok": True, "domain": data.get("domain") or "", "phone": data.get("phone") or ""}
 
 
 def cloud_leads(account, config, limit=200):
