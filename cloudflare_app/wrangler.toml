@@ -1,18 +1,18 @@
-# RentaScout by RENTAGONE v7.1.2
+# RentaSweep by RENTAGONE v7.1.2
 # One repository, one push: Cloudflare Git integration builds the Worker from
 # src/worker.js and publishes public/ as static assets on the same origin.
 
-name = "rentascout-cloud"
+name = "rentasweep"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
 # Static assets. `binding = "ASSETS"` exposes env.ASSETS.fetch() to the Worker,
-# so API routes run first and unknown paths fall back to the SPA shell.
+# so API routes and clean HTML routes run first. Unknown paths get 404.html.
 [assets]
 directory = "./public"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+not_found_handling = "404-page"
 
 [observability]
 enabled = true
@@ -20,23 +20,30 @@ enabled = true
 [vars]
 APP_BRAND_NAME = "RentaSweep"
 LATEST_VERSION = "7.1.2"
-PUBLIC_ORIGIN = "https://rentascout-cloud.rentagone-social.workers.dev"
+PUBLIC_ORIGIN = "https://rentasweep-cloud.rentagone-social.workers.dev"
+SUPPORT_EMAIL = "support@rentasweep.com"
 GATEWAY = "lemonsqueezy"
 PRICE_PRO = "$29/mo"
 PRICE_AGENCY = "$79/mo"
 DOWNLOAD_BASE = "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download"
-PAYMENT_INSTRUCTIONS = "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
+PAYMENT_INSTRUCTIONS = "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog."
+# Set these to the owner payment handles for this deployment.
+PAY_BKASH_NUMBER = ""
+PAY_NAGAD_NUMBER = ""
+PAY_USDT_ADDRESS = ""
+PAY_USDT_NETWORK = "TRC20"
+PAY_PAYONEER_EMAIL = "support@rentasweep.com"
 UPDATE_NOTICE = ""
 PAYMENTS_ENABLED = "false"
 PUBLIC_SIGNUP_ENABLED = "false"
 EMAIL_AUTH_ENABLED = "false"
 
 # D1 database. Create it once, then paste the id printed by:
-#   wrangler d1 create rentascout
+#   wrangler d1 create rentasweep
 [[d1_databases]]
 binding = "DB"
-database_name = "rentascout"
-database_id = "24b6ca72-d218-4110-aa47-603257573b73"
+database_name = "rentasweep"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
 
 # Secrets are set with `wrangler secret put NAME`, never committed:
 #   SESSION_HMAC_SECRET   shared secret used by the thin client
