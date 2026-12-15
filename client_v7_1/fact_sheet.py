@@ -12,6 +12,7 @@ import json
 import os
 import re
 
+import config
 import friction
 
 FACT_SHEET_VERSION = "7.1.2"
@@ -48,7 +49,7 @@ def build_fact_sheet(lead, niche_text=""):
     block = friction.audit_block(lead, niche_text)
     sheet = {
         "fact_sheet_version": FACT_SHEET_VERSION,
-        "generated_by": "RentaScout by RENTAGONE",
+        "generated_by": config.BRAND_NAME,
         "business": {
             "name": str(lead.get("name") or ""),
             "zone": str(lead.get("zone") or ""),
