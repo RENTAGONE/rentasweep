@@ -8,16 +8,17 @@
 // that the sandbox sample path is exercised without a url so it never fetches.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../cloudflare_app/src/worker.js";
+import { auditLead, classifyPhone, extractOwnerCandidates, hasPackPreset, rankChannels } from "../cloudflare_app/src/audit_engine.js";
 import { makeD1, openDatabase, seedPacks } from "./lib/d1_sqlite.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schema = readFileSync(join(here, "..", "cloudflare_app", "schema.sql"), "utf8");
 
-const HOST = "https://rentascout.test";
+const HOST = "https://rentasweep.test";
 const SECRET = "e2e-session-secret";
 const ADMIN = "e2e-admin-secret";
 const LS_SECRET = "e2e-lemon-secret";
@@ -63,17 +64,21 @@ async function signed(body) {
   return { ...body, signature };
 }
 
-function request(env, path, options = {}) {
+async function request(env, path, options = {}) {
   const url = HOST + path;
-  return worker.fetch(
+  const pending = [];
+  const response = await worker.fetch(
     new Request(url, {
       method: options.method || "GET",
       headers: options.headers || {},
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     }),
     env,
-    { waitUntil() {} }
+    { waitUntil(promise) { pending.push(Promise.resolve(promise)); } }
   );
+  // Await deferred work so telemetry and background writes are observable.
+  if (pending.length) await Promise.all(pending);
+  return response;
 }
 
 function lead(overrides = {}) {
@@ -98,7 +103,7 @@ function lead(overrides = {}) {
   };
 }
 
-const db = openDatabase(process.env.RENTASCOUT_TEST_DB || ":memory:");
+const db = openDatabase(process.env.RENTASWEEP_TEST_DB || ":memory:");
 db.exec(schema);
 
 const pack = {
@@ -477,7 +482,7 @@ async function score(leads) {
         user_email: "webhook@example.com",
         status: "paid",
         total: "2900",
-        variant_name: "RentaScout PRO",
+        variant_name: "RentaSweep PRO",
         order_number: "LS-991",
       },
     },
@@ -536,13 +541,16 @@ async function score(leads) {
 
   const shell = await request(env, "/install.sh");
   const shellBody = await shell.text();
-  check("install.sh served", shell.status === 200 && shellBody.includes("rentagone"));
-  check("install.sh registers rg", shellBody.includes("rg"));
+  check("install.sh served", shell.status === 200 && shellBody.includes("RentaSweep"));
+  check("install.sh points at rentasweep-releases", shellBody.includes("RENTAGONE/rentasweep-releases") && !shellBody.toLowerCase().includes("renta" + "scout"));
+  check("install.sh handles macOS with an isolated venv", shellBody.includes("Darwin") && shellBody.includes("python3") && shellBody.includes(".rentasweep/venv") && shellBody.includes(".local/bin/rentasweep"));
+  check("install.sh avoids Linux package managers and uses pbcopy/open cleanly", !shellBody.includes("apt-get") && !shellBody.includes(" pkg ") && shellBody.includes("pbcopy") && shellBody.includes("open "));
   check("install.sh mentions the version", shellBody.includes("7.1.2"));
 
   const ps1 = await request(env, "/install.ps1");
   const ps1Body = await ps1.text();
-  check("install.ps1 served", ps1.status === 200 && ps1Body.includes("rentagone.exe"));
+  check("install.ps1 served", ps1.status === 200 && ps1Body.includes("rentasweep.exe"));
+  check("install.ps1 points at rentasweep-releases", ps1Body.includes("RENTAGONE/rentasweep-releases") && !ps1Body.toLowerCase().includes("renta" + "scout"));
 
   const health = await request(env, "/api/health");
   const healthBody = await health.json();
@@ -554,6 +562,607 @@ async function score(leads) {
     { waitUntil() {} }
   );
   check("OPTIONS preflight answers 204", preflight.status === 204);
+}
+
+// -------------------------------------- multi-channel country router
+
+{
+  check("PH routes messenger first", __test.channelsForCountry("PH")[0] === "messenger");
+  check("BD routes whatsapp first", __test.channelsForCountry("BD")[0] === "whatsapp");
+  check("US routes sms first", __test.channelsForCountry("US")[0] === "sms");
+  check("JP routes line first", __test.channelsForCountry("JP")[0] === "line");
+  check("VN routes zalo first", __test.channelsForCountry("VN")[0] === "zalo");
+  check("unknown country falls back to whatsapp", __test.channelsForCountry("ZZ")[0] === "whatsapp");
+  const links = __test.extractChannelLinks('<a href="https://m.me/smile">chat</a><a href="viber://chat?number=63917">v</a>');
+  check("extracts m.me messenger link", links.messenger === "https://m.me/smile", JSON.stringify(links));
+  check("extracts viber link", String(links.viber || "").startsWith("viber://"), JSON.stringify(links));
+  check("normalizedDomain strips protocol and www", __test.normalizedDomain("https://www.Smile.example/path") === "smile.example");
+}
+
+// -------------------------------------- branches, isolation, DNC, proof
+
+async function cookieFor(email) {
+  const u = db.prepare("SELECT id, token_version FROM users WHERE email = ?").get(email);
+  return "rs_session=" + (await __test.hmacHex(SECRET, u.id + ":" + (u.token_version || 1)));
+}
+
+{
+  const ownerEmail = "owner_" + Date.now() + "@rentagone.test";
+  const prov = await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: ownerEmail, plan: "OWNER", max_devices: 5 },
+  });
+  check("owner provisioned", prov.status === 200, String(prov.status));
+  db.prepare("UPDATE users SET role = 'owner' WHERE email = ?").run(ownerEmail);
+  const ownerCookie = await cookieFor(ownerEmail);
+  const q = "?email=" + encodeURIComponent(ownerEmail);
+
+  const mint = await request(env, "/api/branches/mint" + q, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ownerCookie },
+    body: { name: "Manila Branch", region_code: "PH", commission_split_pct: 20, monthly_lead_cap: 100 },
+  });
+  const mintData = await mint.json();
+  check("branch minted", mint.status === 200 && mintData.branch_id > 0, JSON.stringify(mintData));
+  check("branch channels default to PH order", mintData.branch.default_channels[0] === "messenger");
+  const branchId = mintData.branch_id;
+
+  const memberEmail = "rep_" + Date.now() + "@rentagone.test";
+  const member = await request(env, "/api/branches/members" + q, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ownerCookie },
+    body: { branch_id: branchId, email: memberEmail, role: "rep" },
+  });
+  const memberData = await member.json();
+  check("branch member minted with OTP", member.status === 200 && /^\d{6}$/.test(memberData.otp_code || ""), JSON.stringify(memberData));
+  const memberRow = db.prepare("SELECT branch_id, role FROM users WHERE email = ?").get(memberEmail);
+  check("member scoped to branch", Number(memberRow.branch_id) === branchId && memberRow.role === "rep");
+  const memberCookie = await cookieFor(memberEmail);
+  const mq = "?email=" + encodeURIComponent(memberEmail);
+
+  // DNC: member suppresses a domain, then a sync of that domain is skipped.
+  const dnc = await request(env, "/api/dnc" + mq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: memberCookie },
+    body: { domain: "https://dncskip.example", reason: "asked" },
+  });
+  check("DNC add accepted", dnc.status === 200, String(dnc.status));
+
+  const syncMember = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(memberEmail, [
+      lead({ place_id: "ChIJdnc", site_url: "https://dncskip.example", phone: "+639171000000" }),
+      lead({ place_id: "ChIJmember", site_url: "https://member.example", phone: "+639172000000", country: "Philippines", rating: 4.5, reviews: 60, track: "Track C", followers: 3000, views: 9000 }),
+    ]),
+  });
+  const syncData = await syncMember.json();
+  check("DNC domain skipped on sync", syncData.skipped_dnc === 1, JSON.stringify(syncData));
+  check("DNC lead not stored", db.prepare("SELECT COUNT(*) AS c FROM leads WHERE normalized_domain = 'dncskip.example'").get().c === 0);
+  const godRow = db.prepare("SELECT is_god_tier, primary_channel, channels_json FROM leads WHERE normalized_domain = 'member.example'").get();
+  check("god-tier flag stored", Number(godRow.is_god_tier) === 1, JSON.stringify(godRow));
+  check("member lead routed to PH channel", (() => { const ch = JSON.parse(godRow.channels_json || "[]"); return ch[0] === "messenger"; })(), godRow.channels_json);
+
+  // Branch isolation: member list shows only their own branch leads.
+  const mList = await request(env, "/api/leads" + mq + "&limit=50", { headers: { cookie: memberCookie } });
+  const mData = await mList.json();
+  check("member lead list scoped", mData.ok === true && mData.leads.every((l) => Number(l.branch_id) === branchId), JSON.stringify(mData.leads.map((l) => l.branch_id)));
+
+  // Pitch + bulk + proof card on the member lead.
+  const leadRow = db.prepare("SELECT id, proof_id FROM leads WHERE normalized_domain = 'member.example'").get();
+  const pitch = await request(env, "/api/leads/pitch" + mq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: memberCookie },
+    body: { id: leadRow.id, language: "taglish" },
+  });
+  const pitchData = await pitch.json();
+  check("pitch compiles", pitch.status === 200 && typeof pitchData.initial_pitch === "string" && pitchData.initial_pitch.length > 10, JSON.stringify(pitchData).slice(0, 120));
+  check("pitch returns day3 and cold email", typeof pitchData.day3_followup === "string" && typeof pitchData.cold_email === "string");
+  check("pitch footer carries APP_BRAND_NAME", typeof pitchData.footer === "string" && pitchData.footer.includes("RentaSweep"), String(pitchData.footer));
+
+  const bulk = await request(env, "/api/leads/bulk" + mq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: memberCookie },
+    body: { ids: [leadRow.id], status: "Pitched" },
+  });
+  check("bulk status update accepted", bulk.status === 200, String(bulk.status));
+  const afterBulk = db.prepare("SELECT pipeline_status, pitched_at FROM leads WHERE id = ?").get(leadRow.id);
+  check("bulk set Pitched and pitched_at", afterBulk.pipeline_status === "Pitched" && afterBulk.pitched_at, JSON.stringify(afterBulk));
+
+  const proof = await request(env, "/p/" + leadRow.proof_id);
+  const proofHtml = await proof.text();
+  check("proof card renders", proof.status === 200 && proofHtml.includes("<html"), String(proof.status));
+  check("proof card watermark uses APP_BRAND_NAME", proofHtml.includes("RentaSweep"), proofHtml.slice(0, 120));
+  check("proof card sends brand header", proof.headers.get("x-app-brand") === "RentaSweep", String(proof.headers.get("x-app-brand")));
+
+  // View telemetry: the GET above ran its waitUntil update, so the row and the
+  // read APIs must now report the view.
+  const viewed = db.prepare("SELECT proof_views, last_viewed_at FROM leads WHERE id = ?").get(leadRow.id);
+  check("proof view increments proof_views", Number(viewed.proof_views) === 1, JSON.stringify(viewed));
+  check("proof view stamps last_viewed_at", typeof viewed.last_viewed_at === "string" && viewed.last_viewed_at.length >= 10, JSON.stringify(viewed));
+  const listAfterView = await request(env, "/api/leads" + mq + "&limit=50", { headers: { cookie: memberCookie } });
+  const listAfterData = await listAfterView.json();
+  const viewedLead = (listAfterData.leads || []).find((l) => l.id === leadRow.id);
+  check("lead list exposes proof_views", Boolean(viewedLead) && Number(viewedLead.proof_views) >= 1 && Boolean(viewedLead.last_viewed_at), JSON.stringify(viewedLead && { proof_views: viewedLead.proof_views }));
+  const meAfterView = await request(env, "/api/auth/me" + mq, { headers: { cookie: memberCookie } });
+  const meAfterData = await meAfterView.json();
+  check("daily stats expose proof_views_today", meAfterData.ok === true && Number(meAfterData.daily_stats.proof_views_today) >= 1, JSON.stringify(meAfterData.daily_stats));
+
+  // Branch summary math.
+  const summary = await request(env, "/api/branches/summary" + q, { headers: { cookie: ownerCookie } });
+  const sumData = await summary.json();
+  check("branch summary returns branches", summary.status === 200 && sumData.branches.some((b) => b.branch_id === branchId), JSON.stringify(sumData).slice(0, 120));
+  const own = sumData.branches.find((b) => b.branch_id === branchId);
+  check("branch summary counts leads", own.leads >= 1, JSON.stringify(own));
+  check("branch split math", own.split_payout === Math.round(own.closed_value * 0.2 * 100) / 100, JSON.stringify(own));
+
+  // Upgrades request path.
+  const up = await request(env, "/api/upgrades/request", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: { email: ownerEmail, plan: "AGENCY" },
+  });
+  check("upgrade request stored", up.status === 200, String(up.status));
+  check("upgrade row present", db.prepare("SELECT COUNT(*) AS c FROM upgrade_requests WHERE email = ?").get(ownerEmail).c >= 1);
+
+  // QA cleanup removes disposable rows.
+  const qaEmail = "qa_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: qaEmail, plan: "FREE" },
+  });
+  const cleanup = await request(env, "/api/admin/qa/cleanup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: {},
+  });
+  check("qa cleanup ran", cleanup.status === 200, String(cleanup.status));
+  check("qa user removed", db.prepare("SELECT COUNT(*) AS c FROM users WHERE email = ?").get(qaEmail).c === 0);
+}
+
+// -------------------------------------- v7.2 worldwide audit upgrades
+
+{
+  const mobileBd = classifyPhone("+8801712345678", "BD");
+  check("BD number classifies MOBILE", mobileBd.type === "MOBILE" && mobileBd.e164 === "+8801712345678", JSON.stringify(mobileBd));
+  const landlineUk = classifyPhone("+442079460958", "GB");
+  check("UK landline classifies FIXED_LINE", landlineUk.type === "FIXED_LINE", JSON.stringify(landlineUk));
+  const tollFreeUs = classifyPhone("+18005551234", "US");
+  check("US toll free classifies TOLL_FREE", tollFreeUs.type === "TOLL_FREE", JSON.stringify(tollFreeUs));
+  check("pack preset detects PH", hasPackPreset("PH") === true && hasPackPreset("ZZ") === false);
+  const globalOrder = rankChannels({}, [], "MOBILE");
+  check("global fallback starts whatsapp then sms", globalOrder[0] === "whatsapp" && globalOrder[1] === "sms", JSON.stringify(globalOrder.slice(0, 4)));
+  const noSite = auditLead({ business_name: "No Site Co" }, { html: "" });
+  check("audit tags missing website", noSite.defect_codes.includes("NO_WEBSITE"), JSON.stringify(noSite.defect_codes));
+  const richNoSite = auditLead({ business_name: "Rich Co", rating: 4.6, reviews: 80, website: "https://rich.wixsite.com/x" }, { html: "" });
+  check("audit tags rich no website", richNoSite.defect_codes.includes("RICH_NO_WEBSITE"), JSON.stringify(richNoSite.defect_codes));
+  const wp = auditLead({ business_name: "WP Co", website: "https://wp.example", ssl_ok: true, rating: 3 }, { html: "<html><link href='/wp-content/x.css'><body>hello</body></html>" });
+  check("audit detects WordPress", wp.tech_stack === "WordPress", wp.tech_stack);
+  check("audit tags missing CTA", wp.defect_codes.includes("NO_CTA"), JSON.stringify(wp.defect_codes));
+
+  const v72Email = "v72owner_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: v72Email, plan: "OWNER", max_devices: 5 },
+  });
+  db.prepare("UPDATE users SET plan = 'OWNER', role = 'owner' WHERE email = ?").run(v72Email);
+  const v72Cookie = await cookieFor(v72Email);
+  const v72q = "?email=" + encodeURIComponent(v72Email);
+  const v72row = db.prepare("SELECT id, referral_code FROM users WHERE email = ?").get(v72Email);
+
+  const ref = await request(env, "/api/referrals" + v72q, { headers: { cookie: v72Cookie } });
+  const refData = await ref.json();
+  check("referral code is RS-REF", ref.status === 200 && /^RS-REF-[0-9A-F]{4}$/.test(refData.code || ""), JSON.stringify(refData));
+  check("referral cap is five", refData.cap === 5 && refData.count === 0, JSON.stringify(refData));
+
+  const meTier = await request(env, "/api/auth/me" + v72q, { headers: { cookie: v72Cookie, "x-preview-tier": "FREE" } });
+  const meTierData = await meTier.json();
+  check("OWNER preview header applies FREE", meTier.status === 200 && meTierData.plan === "FREE" && meTierData.preview_tier === "FREE", JSON.stringify({ plan: meTierData.plan }));
+  check("hunt owner flag defaults off", meTierData.flags.hunt_owner_agency_enabled === false);
+
+  const placeHash = "v72" + Date.now();
+  db.prepare("INSERT INTO leads (user_id, place_hash, proof_id, business_name, zone, status, synced_at, phone, website) VALUES (?, ?, ?, 'V72 Co', 'Banani', 'LOCKED', ?, '+8801712345678', 'https://v72.example')").run(v72row.id, placeHash, "pf_" + placeHash, timestamp());
+  const v72Lead = db.prepare("SELECT id FROM leads WHERE place_hash = ?").get(placeHash);
+
+  const pitched = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-preview-tier": "FREE" },
+    body: { email: v72Email, place_hash: placeHash, status: "Pitched" },
+  });
+  const pitchedData = await pitched.json();
+  check("pitch schedules Day 2 follow up", pitched.status === 200 && pitchedData.followup_step === 1 && Boolean(pitchedData.next_followup_at), JSON.stringify(pitchedData));
+  const step2 = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: { email: v72Email, place_hash: placeHash, status: "Pitched", advance_followup: true },
+  });
+  const step2Data = await step2.json();
+  check("second step schedules Day 5", step2Data.followup_step === 2, JSON.stringify(step2Data));
+
+  const noUrl = await request(env, "/api/leads/hunt-owner" + v72q, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v72Cookie },
+    body: {},
+  });
+  check("hunt owner needs a url", noUrl.status === 400, String(noUrl.status));
+
+  const blockedHook = await request(env, "/api/leads/push-webhook" + v72q, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v72Cookie },
+    body: { ids: [v72Lead.id], url: "http://127.0.0.1/hook" },
+  });
+  check("webhook push blocks loopback", blockedHook.status === 400, String(blockedHook.status));
+
+  const upg = await request(env, "/api/upgrades/request", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: { email: v72Email, plan: "PRO", method: "bkash", transaction_id: "TXN-V72" },
+  });
+  const upgData = await upg.json();
+  check("manual upgrade accepts transaction_id", upg.status === 200 && upgData.transaction_id === "TXN-V72", JSON.stringify(upgData));
+  check("manual upgrade lists four payment methods", Boolean(upgData.methods && upgData.methods.bkash && upgData.methods.nagad && upgData.methods.usdt && upgData.methods.payoneer));
+  const adminQueue = await request(env, "/api/admin/upgrade-requests", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: {},
+  });
+  const adminData = await adminQueue.json();
+  check("admin queue exposes transaction_id", (adminData.requests || []).some((r) => r.transaction_id === "TXN-V72"), JSON.stringify(adminData.requests || []).slice(0, 140));
+}
+
+// -------------------------------------- v7.2 waterfall, hot view, referrals
+
+{
+  const owners = extractOwnerCandidates("<h3>Jane Doe</h3><p>Founder</p><p>Contact our team today</p>");
+  check("owner hunter extracts name and title", owners.some((o) => o.name === "Jane Doe" && o.title === "Founder"), JSON.stringify(owners));
+
+  const wfEmail = "v72wf_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: wfEmail, plan: "OWNER", max_devices: 3 },
+  });
+  const wfSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(wfEmail, [
+      lead({
+        place_id: "ChIJwf" + Date.now(),
+        name: "London Legal Co",
+        phone: "+442079460958",
+        country: "United Kingdom",
+        country_code: "GB",
+        site_url: "https://londonlegal.example",
+        homepage_html: "<html><body><a href='tel:+447911123456'>Call us</a><a href='mailto:hi@londonlegal.example'>Email</a></body></html>",
+      }),
+    ]),
+  });
+  check("waterfall sync accepted", wfSync.status === 200, String(wfSync.status));
+  const wfRow = db.prepare("SELECT phone_type, reception_number, secondary_phone, primary_channel, outreach_url, money_leak_summary, tech_stack FROM leads WHERE normalized_domain = 'londonlegal.example'").get();
+  check("landline tagged FIXED_LINE", wfRow.phone_type === "FIXED_LINE", JSON.stringify(wfRow));
+  check("reception number kept", wfRow.reception_number === "+442079460958", String(wfRow.reception_number));
+  check("secondary mobile found in HTML", wfRow.secondary_phone === "+447911123456", String(wfRow.secondary_phone));
+  check("mobile promoted to WhatsApp", wfRow.primary_channel === "whatsapp", String(wfRow.primary_channel));
+  check("outreach url is wa.me", String(wfRow.outreach_url || "").startsWith("https://wa.me/447911123456"), String(wfRow.outreach_url));
+  check("money leak summary is plain English", String(wfRow.money_leak_summary || "").length > 20, String(wfRow.money_leak_summary));
+
+  const wfLead = db.prepare("SELECT id, proof_id FROM leads WHERE normalized_domain = 'londonlegal.example'").get();
+  await request(env, "/p/" + wfLead.proof_id);
+  const hot = db.prepare("SELECT hot_view, proof_views FROM leads WHERE id = ?").get(wfLead.id);
+  check("first view flags HOT_VIEW", Number(hot.hot_view) === 1 && Number(hot.proof_views) >= 1, JSON.stringify(hot));
+
+  const wfCookie = await cookieFor(wfEmail);
+  const wfq = "?email=" + encodeURIComponent(wfEmail);
+  const freeCard = await request(env, "/p/" + wfLead.proof_id + wfq, { headers: { cookie: wfCookie, "x-preview-tier": "FREE" } });
+  const freeHtml = await freeCard.text();
+  check("FREE proof card keeps the badge", freeHtml.includes("Audited with RentaSweep"), freeHtml.slice(0, 160));
+  const paidCard = await request(env, "/p/" + wfLead.proof_id + wfq, { headers: { cookie: wfCookie, "x-preview-tier": "PRO" } });
+  const paidHtml = await paidCard.text();
+  check("paid proof card drops the badge", !paidHtml.includes("Audited with RentaSweep"), paidHtml.slice(0, 160));
+  check("proof card shows the money leak", paidHtml.includes("What this costs"));
+
+  // Referral credit: referrer earns 50 unlocks after the referred user pairs a
+  // device and completes a first sync. Cap is five per account.
+  const refCode = "RS-REF-A1B2";
+  const referrerEmail = "refsrc_" + Date.now() + "@rentagone.test";
+  const referredEmail = "refnew_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, plan, referral_code, created_at) VALUES (?, 'FREE', ?, ?)").run(referrerEmail, refCode, timestamp());
+  db.prepare("INSERT INTO users (email, plan, referral_code, referred_by, created_at) VALUES (?, 'FREE', 'RS-REF-C3D4', ?, ?)").run(referredEmail, refCode, timestamp());
+  const referredRow = db.prepare("SELECT id FROM users WHERE email = ?").get(referredEmail);
+  db.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, 'cli', 0, ?)").run("dev_" + Date.now(), referredRow.id, timestamp());
+  const refSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(referredEmail, [lead({ place_id: "ChIJref" + Date.now(), site_url: "https://reflead.example" })]),
+  });
+  check("referred user sync accepted", refSync.status === 200, String(refSync.status));
+  const referrerRow = db.prepare("SELECT bonus_unlocks, referrals_count FROM users WHERE email = ?").get(referrerEmail);
+  check("referrer earns 50 unlocks", Number(referrerRow.bonus_unlocks) === 50 && Number(referrerRow.referrals_count) === 1, JSON.stringify(referrerRow));
+  const refLedger = db.prepare("SELECT COUNT(*) AS c FROM referrals WHERE referrer_user_id = (SELECT id FROM users WHERE email = ?)").get(referrerEmail);
+  check("referral ledger row written", Number(refLedger.c) === 1, JSON.stringify(refLedger));
+}
+
+// -------------------------------------- integration pass A (web UI + worker)
+
+{
+  const config = await request(env, "/api/config");
+  const configData = await config.json();
+  check("public config answers", config.status === 200 && configData.ok === true, String(config.status));
+  check("config carries payment instructions", typeof configData.payment_instructions === "string" && configData.payment_instructions.length > 10);
+  check("config carries four payment rails", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && configData.payment_methods.payoneer));
+
+  const deviceRedirect = await request(env, "/workspace/device?code=RS-1234");
+  check("workspace device link redirects", deviceRedirect.status === 302 && String(deviceRedirect.headers.get("location") || "").includes("/workspace?code=RS-1234"), String(deviceRedirect.headers.get("location")));
+
+  const dncEmail = "dnccli_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: dncEmail, plan: "PRO" },
+  });
+  const signedGet = await request(env, "/api/dnc?" + await signedListQuery({ email: dncEmail }));
+  check("DNC accepts a signed query", signedGet.status === 200, String(signedGet.status));
+  const dncBody = { email: dncEmail, domain: "https://signed-dnc.example", phone: "+8801712000999", timestamp: timestamp(), nonce: nonce() };
+  dncBody.signature = await __test.hmacHex(SECRET, __test.canonical(dncBody));
+  const signedPost = await request(env, "/api/dnc", { method: "POST", headers: { "content-type": "application/json" }, body: dncBody });
+  check("DNC accepts a signed body", signedPost.status === 200, String(signedPost.status));
+  const dncRow = db.prepare("SELECT COUNT(*) AS c FROM dnc_list WHERE normalized_domain = 'signed-dnc.example'").get();
+  check("signed DNC entry stored", Number(dncRow.c) === 1, JSON.stringify(dncRow));
+  const badSig = await request(env, "/api/dnc", { method: "POST", headers: { "content-type": "application/json" }, body: { email: dncEmail, domain: "bad.example", timestamp: timestamp(), nonce: nonce(), signature: "0".repeat(64) } });
+  check("DNC rejects a bad signature", badSig.status === 401, String(badSig.status));
+
+  const tagsEmail = "tags_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: tagsEmail, plan: "PRO" },
+  });
+  const tagsSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(tagsEmail, [
+      lead({
+        place_id: "ChIJtags" + Date.now(),
+        name: "Tag Parity Co",
+        phone: "+442079460958",
+        country: "United Kingdom",
+        country_code: "GB",
+        site_url: "https://tagparity.example",
+        homepage_html: "<html><body><a href='tel:+447911123456'>Mobile</a></body></html>",
+      }),
+    ]),
+  });
+  check("tag parity sync accepted", tagsSync.status === 200, String(tagsSync.status));
+  const tagsRow = db.prepare("SELECT defect_flags_json FROM leads WHERE normalized_domain = 'tagparity.example'").get();
+  const tagsJson = String((tagsRow && tagsRow.defect_flags_json) || "[]");
+  check("lead carries RECEPTION tag", tagsJson.includes("RECEPTION"), tagsJson.slice(0, 160));
+  check("lead carries DIRECT_MOBILE tag", tagsJson.includes("DIRECT_MOBILE"), tagsJson.slice(0, 160));
+
+  const ui = readFileSync(join(here, "..", "cloudflare_app", "public", "ui.js"), "utf8");
+  check("ui.js shares sniper labels", ui.includes("'AD BURN'") && ui.includes("'RICH NO SITE'") && ui.includes("'DIRECT MOBILE'") && ui.includes("'RECEPTION'"));
+  const ws = readFileSync(join(here, "..", "cloudflare_app", "public", "workspace.html"), "utf8");
+  check("workspace pre-fills the pair code", ws.includes("state.pendingCode") && ws.includes("openCliPairing") && ws.includes("RS-[A-Z0-9]{3,8}"));
+  check("workspace focuses Approve after the code arrives", ws.includes("qs('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
+  check("workspace calls the real device approval endpoint", ws.includes("/api/auth/device/approve"));
+  check("workspace renders config payment rails", ws.includes("up-pay") && ws.includes("RS.config()") && ws.includes("RS.paymentRails"));
+}
+
+// ------------------------------------------------ integration pass v2 wiring
+
+{
+  const v2Email = "v2wired_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: v2Email, plan: "PRO", max_devices: 4 },
+  });
+  const v2Cookie = await cookieFor(v2Email);
+  const v2Query = "?email=" + encodeURIComponent(v2Email);
+  const v2Sync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(v2Email, [
+      lead({
+        place_id: "ChIJv2" + Date.now(),
+        name: "V2 Wiring Co",
+        site_url: "https://v2wiring.example",
+        country: "United Kingdom",
+        country_code: "GB",
+      }),
+    ]),
+  });
+  check("v2 fixture lead sync accepted", v2Sync.status === 200, String(v2Sync.status));
+  const v2Row = db.prepare("SELECT id, proof_id, place_hash FROM leads WHERE normalized_domain = 'v2wiring.example'").get();
+  db.prepare("UPDATE leads SET defect_flags_json = ? WHERE id = ?").run(
+    JSON.stringify([{ code: "BURNING_AD_SPEND" }, { code: "RICH_NO_WEBSITE" }, { code: "DIRECT_MOBILE" }, { code: "RECEPTION" }]),
+    v2Row.id
+  );
+
+  // Sniper tags: the stored backend defects render as the exact four codes.
+  const v2List = await request(env, "/api/leads" + v2Query + "&limit=50", { headers: { cookie: v2Cookie } });
+  const v2ListData = await v2List.json();
+  const v2Lead = (v2ListData.leads || []).find((item) => item.id === v2Row.id) || {};
+  const expectedTags = ["BURNING_AD_SPEND", "RICH_NO_WEBSITE", "DIRECT_MOBILE", "RECEPTION"];
+  check("leads list exposes stored sniper_tags", Array.isArray(v2Lead.sniper_tags) && expectedTags.every((tag) => v2Lead.sniper_tags.includes(tag)), JSON.stringify(v2Lead.sniper_tags));
+  check("sniper_tags keep all four codes once each", v2Lead.sniper_tags && v2Lead.sniper_tags.length === 4, JSON.stringify(v2Lead.sniper_tags));
+  check("fresh lead is not followup due", v2Lead.followup_due === false, JSON.stringify(v2Lead.followup_due));
+
+  // Single status updates accept every v2 CRM status and return pitched_at.
+  const statuses = ["New", "Replied", "Demo", "Closed", "Lost"];
+  for (const status of statuses) {
+    const res = await request(env, "/api/leads/status", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: v2Cookie },
+      body: { email: v2Email, id: v2Row.id, status },
+    });
+    const data = await res.json();
+    check("single status accepts " + status, res.status === 200 && data.status === status, JSON.stringify(data));
+  }
+  const pitchedRes = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, id: v2Row.id, status: "Pitched" },
+  });
+  const pitchedBody = await pitchedRes.json();
+  check("Pitched status returns pitched_at timestamp", pitchedRes.status === 200 && typeof pitchedBody.pitched_at === "string" && !Number.isNaN(Date.parse(pitchedBody.pitched_at)), JSON.stringify(pitchedBody));
+  check("Pitched status is not yet followup due", pitchedBody.followup_due === false);
+
+  // Three or more days in Pitched flips the followup badge on GET /api/leads.
+  const oldStamp = new Date(Date.now() - 4 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  db.prepare("UPDATE leads SET pitched_at = ? WHERE id = ?").run(oldStamp, v2Row.id);
+  const dueList = await request(env, "/api/leads" + v2Query + "&limit=50&status=Pitched", { headers: { cookie: v2Cookie } });
+  const dueData = await dueList.json();
+  const dueLead = (dueData.leads || []).find((item) => item.id === v2Row.id) || {};
+  check("Pitched lead 3+ days old is followup due", dueLead.followup_due === true && dueLead.pitched_at === oldStamp, JSON.stringify({ due: dueLead.followup_due, at: dueLead.pitched_at }));
+  const demoFilter = await request(env, "/api/leads" + v2Query + "&status=Demo", { headers: { cookie: v2Cookie } });
+  check("Demo status filter answers", demoFilter.status === 200, String(demoFilter.status));
+
+  // Bulk update accepts v2 statuses and suppress sends Lost plus DNC entries.
+  const bulkSuppress = await request(env, "/api/leads/bulk", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: {
+      email: v2Email,
+      ids: [v2Row.id],
+      status: "Lost",
+      suppress: [{ domain: "v2-suppressed.example", phone: "+8801712000123" }],
+    },
+  });
+  const bulkSuppressData = await bulkSuppress.json();
+  const afterSuppress = db.prepare("SELECT pipeline_status FROM leads WHERE id = ?").get(v2Row.id);
+  const dncSuppressed = db.prepare("SELECT COUNT(*) AS c FROM dnc_list WHERE normalized_domain = 'v2-suppressed.example'").get();
+  check("bulk suppress accepts Lost", bulkSuppress.status === 200 && bulkSuppressData.updated === 1 && bulkSuppressData.suppressed === 1, JSON.stringify(bulkSuppressData));
+  check("bulk Lost stored on the lead", afterSuppress.pipeline_status === "Lost", String(afterSuppress.pipeline_status));
+  check("bulk suppress writes the DNC entry", Number(dncSuppressed.c) === 1, JSON.stringify(dncSuppressed));
+  const bulkPitch = await request(env, "/api/leads/bulk", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, ids: [v2Row.id], status: "Demo" },
+  });
+  check("bulk update accepts Demo", bulkPitch.status === 200, String(bulkPitch.status));
+  const badStatus = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, id: v2Row.id, status: "NotAStatus" },
+  });
+  check("unknown status stays rejected", badStatus.status === 400, String(badStatus.status));
+
+  // Config shape for the v2 portal: four copyable rails, uppercase prices, flags.
+  const v2ConfigRes = await request(env, "/api/config");
+  const configData = await v2ConfigRes.json();
+  check("config has four payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 4, JSON.stringify(configData.payment_rails));
+  const railNames = (configData.payment_rails || []).map((r) => r.name);
+  check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
+  check("every rail has a copyable account handle", (configData.payment_rails || []).every((r) => typeof r.account === "string" && r.account.length > 2), JSON.stringify(configData.payment_rails));
+  check("prices use the uppercase keys the v2 portal reads", typeof configData.prices.PRO === "string" && typeof configData.prices.AGENCY === "string" && configData.prices.FREE === "$0", JSON.stringify(configData.prices));
+  check("config carries uppercase feature_flags", configData.feature_flags && typeof configData.feature_flags.PUBLIC_SIGNUP_ENABLED === "boolean");
+
+  // Upgrade submit takes four fields with no referral requirement.
+  const trx = "V2TXN" + Date.now();
+  const upgrade = await request(env, "/api/upgrades/request", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, plan: "PRO", method: "bKash", transaction_id: trx },
+  });
+  const upgradeData = await upgrade.json();
+  check("upgrade submit accepts email, plan, method and transaction_id", upgrade.status === 200 && upgradeData.status === "PENDING" && upgradeData.transaction_id === trx, JSON.stringify(upgradeData));
+  const upgradeRow = db.prepare("SELECT plan, method, transaction_id, status FROM upgrade_requests WHERE transaction_id = ?").get(trx);
+  check("upgrade request stored without a referral field", Boolean(upgradeRow) && upgradeRow.status === "PENDING" && upgradeRow.plan === "PRO", JSON.stringify(upgradeRow));
+
+  // Device pairing: both URLs open the workspace, approval works with a cookie
+  // and with email only (inline sign in).
+  const deepLink = await request(env, "/workspace?code=RS-1234");
+  const deepBody = await deepLink.text();
+  check("workspace?code opens the workspace with the prefill script", deepLink.status === 200 && deepBody.includes("state.pendingCode") && deepBody.includes("openCliPairing"));
+  const deviceLink = await request(env, "/workspace/device?code=RS-1234");
+  check("workspace/device redirects to workspace with the same code", deviceLink.status === 302 && String(deviceLink.headers.get("location") || "").includes("/workspace?code=RS-1234"));
+  const startA = await request(env, "/api/auth/device/start", { method: "POST", headers: { "content-type": "application/json" }, body: { device_id: "v2dev-a-" + Date.now(), os_info: "test" } });
+  const startAData = await startA.json();
+  const approveA = await request(env, "/api/auth/device/approve", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { user_code: startAData.user_code, email: v2Email },
+  });
+  check("device approve works for an already signed in browser", approveA.status === 200 && (await approveA.json()).approved === true, JSON.stringify(startAData));
+  const startB = await request(env, "/api/auth/device/start", { method: "POST", headers: { "content-type": "application/json" }, body: { device_id: "v2dev-b-" + Date.now(), os_info: "test" } });
+  const startBData = await startB.json();
+  const approveB = await request(env, "/api/auth/device/approve", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: { user_code: startBData.user_code, email: v2Email },
+  });
+  check("device approve works right after inline sign in", approveB.status === 200 && (await approveB.json()).approved === true);
+
+  // Clean HTML routes resolve to the matching files and unknown paths get 404.
+  const cleanRoutes = {
+    "/login": "login.html", "/signup": "signup.html", "/verify": "verify.html",
+    "/logout": "logout.html", "/device": "device.html", "/workspace": "workspace.html",
+    "/hq": "hq.html", "/docs": "docs.html", "/changelog": "changelog.html",
+    "/status": "status.html", "/privacy": "privacy.html", "/terms": "terms.html",
+  };
+  let cleanOk = true;
+  for (const [cleanPath, fileName] of Object.entries(cleanRoutes)) {
+    const res = await request(env, cleanPath);
+    const body = await res.text();
+    const want = readFileSync(join(here, "..", "cloudflare_app", "public", fileName), "utf8");
+    if (res.status !== 200 || !String(res.headers.get("content-type")).includes("text/html") || body !== want) {
+      cleanOk = false;
+      console.log("route mismatch", cleanPath, res.status);
+    }
+  }
+  check("all twelve clean HTML paths serve their matching file", cleanOk);
+  const missing = await request(env, "/this-route-does-not-exist");
+  const missingBody = await missing.text();
+  check("unknown route serves the branded 404 page", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep"), missingBody.slice(0, 120));
+  const apiMissing = await request(env, "/api/definitely-missing");
+  check("/api/* unknown route stays JSON 404", apiMissing.status === 404 && (await apiMissing.json()).ok === false);
+  const proof = await request(env, "/p/" + v2Row.proof_id);
+  check("SSR proof card still renders", proof.status === 200 && (await proof.text()).includes("Friction score"));
+
+  // Sandbox rate limit response maps to limited, not down.
+  const wrangler = readFileSync(join(here, "..", "cloudflare_app", "wrangler.toml"), "utf8");
+  check("wrangler serves 404.html on unknown routes", wrangler.includes('not_found_handling = "404-page"'));
+  const statusPage = readFileSync(join(here, "..", "cloudflare_app", "public", "status.html"), "utf8");
+  check("status page maps 429 to limited", statusPage.includes("RATE_LIMITED") && statusPage.includes("e.status === 429") && statusPage.includes("'limited'"));
+  let limited = false;
+  for (let i = 0; i < 15 && !limited; i += 1) {
+    const res = await request(env, "/api/sandbox", { headers: { "cf-connecting-ip": "203.0.113.9" } });
+    if (res.status === 429) {
+      const data = await res.json();
+      limited = data.code === "RATE_LIMITED";
+    }
+  }
+  check("sandbox rate limit answers 429 with RATE_LIMITED code", limited);
+
+  // Legal copy carries a real support email and explicit refund terms.
+  const privacy = readFileSync(join(here, "..", "cloudflare_app", "public", "privacy.html"), "utf8");
+  const terms = readFileSync(join(here, "..", "cloudflare_app", "public", "terms.html"), "utf8");
+  check("privacy lists the support email", privacy.includes("support@rentasweep.com"));
+  check("terms lists the support email", terms.includes("support@rentasweep.com"));
+  check("terms carry an explicit refund policy", terms.includes("Refund policy") && terms.includes("14 days") && terms.includes("7 days") && terms.includes("10 business days"));
+
+  // Source hygiene across the shipped v2 frontend.
+  const publicDir = join(here, "..", "cloudflare_app", "public");
+  const publicFiles = readdirSync(publicDir).filter((f) => /\.(html|css|js|json|svg)$/.test(f));
+  let clean = true;
+  for (const name of publicFiles) {
+    const text = readFileSync(join(publicDir, name), "utf8");
+    if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
+    if (/linear-gradient|radial-gradient|conic-gradient/i.test(text)) { clean = false; console.log("gradient", name); }
+    if (/#10b981/i.test(text)) { clean = false; console.log("old green", name); }
+    if (/<select[\s>]/i.test(text)) { clean = false; console.log("native select", name); }
+    if (/(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(/i.test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
+    if (text.toLowerCase().includes("renta" + "scout") || /dentist|dental|clinic/i.test(text)) { clean = false; console.log("banned word", name); }
+  }
+  check("v2 frontend is free of banned markup, dashes and old brand", clean);
+  const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
+  check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
+  const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
+  check("device page calls the same approval endpoint", devicePage.includes("/api/auth/device/approve"));
+  check("ui.js sends the session email on every API call", uiSource.includes("url.pathname.indexOf('/api/') === 0"));
 }
 
 // --------------------------------------------------------------------- done
