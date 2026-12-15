@@ -1,4 +1,4 @@
-"""Zero-dependency Tkinter dark launcher for RentaScout by RENTAGONE."""
+"""Zero-dependency Tkinter dark launcher for RentaSweep by RENTAGONE."""
 
 import os
 import shutil
@@ -33,11 +33,11 @@ def run_command(arguments):
 class Launcher:
     def __init__(self, root):
         self.root = root
-        root.title("RentaScout by RENTAGONE")
+        root.title("RentaSweep by RENTAGONE")
         root.configure(bg=BG)
         root.geometry("620x520")
         root.minsize(520, 440)
-        tk.Label(root, text="RentaScout", bg=BG, fg=TEXT, font=("Segoe UI", 24, "bold")).pack(anchor="w", padx=24, pady=(22, 0))
+        tk.Label(root, text="RentaSweep", bg=BG, fg=TEXT, font=("Segoe UI", 24, "bold")).pack(anchor="w", padx=24, pady=(22, 0))
         tk.Label(root, text="by RENTAGONE  |  v7.1.2", bg=BG, fg=ACCENT, font=("Segoe UI", 10)).pack(anchor="w", padx=24, pady=(0, 14))
         card = tk.Frame(root, bg=CARD, padx=14, pady=14)
         card.pack(fill="both", expand=True, padx=24, pady=(0, 18))
