@@ -17,7 +17,7 @@ def os_info():
 
 
 def approval_url(base_url, user_code):
-    return "%s/workspace/device?code=%s" % (base_url.rstrip("/"), urllib.parse.quote(user_code))
+    return "%s/device?code=%s" % (base_url.rstrip("/"), urllib.parse.quote(user_code))
 
 
 def start_pairing(api, device_id):
