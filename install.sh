@@ -18,7 +18,7 @@
 
 set -eu
 
-VERSION="${RENTASWEEP_VERSION:-7.1.2}"
+VERSION="${RENTASWEEP_VERSION:-1.0.0}"
 BASE="${RENTASWEEP_BASE:-https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download}"
 APP_DIR="${RENTASWEEP_HOME:-$HOME/.rentasweep}"
 VENV="$APP_DIR/venv"
