@@ -1064,7 +1064,13 @@ async function cookieFor(email) {
   check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
   check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
   const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
-  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && String(r.note).includes("Contact support@rentasweep.com for live number")), JSON.stringify(emptyRails));
+  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && String(r.note).includes("Live number via support@rentasweep.com")), JSON.stringify(emptyRails));
+  const railEnv = { ...env, PAY_BKASH_NUMBER: "", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
+  const railRes = await request(railEnv, "/api/config");
+  const railData = await railRes.json();
+  const payoneerRail = (railData.payment_rails || []).find((r) => r.name === "Payoneer") || {};
+  const bkashRail = (railData.payment_rails || []).find((r) => r.name === "bKash") || {};
+  check("Payoneer stays configured and copyable while empty rails stay empty", payoneerRail.configured === true && payoneerRail.account === "support@rentasweep.com" && bkashRail.configured === false && bkashRail.number === "", JSON.stringify({ payoneerRail, bkashRail }));
   check("prices use the uppercase keys the v2 portal reads", typeof configData.prices.PRO === "string" && typeof configData.prices.AGENCY === "string" && configData.prices.FREE === "$0", JSON.stringify(configData.prices));
   check("config carries uppercase feature_flags", configData.feature_flags && typeof configData.feature_flags.PUBLIC_SIGNUP_ENABLED === "boolean");
 
@@ -1193,11 +1199,47 @@ async function cookieFor(email) {
   const provData = await prov.json();
   check(
     "provision works on a fresh D1 with no schema loaded",
-    prov.status === 200 && provData.ok === true && provData.email === freshEmail && provData.plan === "PRO" && /^\d{6}$/.test(String(provData.code || "")) && String(provData.magic_url || "").includes("/workspace?magic="),
+    prov.status === 200 && provData.ok === true && provData.email === freshEmail && provData.plan === "PRO" && provData.user_id > 0 && provData.max_devices === 3 && /^\d{6}$/.test(String(provData.code || "")) && String(provData.magic_url || "").includes("/verify?magic="),
     JSON.stringify(provData).slice(0, 240)
   );
-  const freshRow = freshDb.prepare("SELECT email, plan FROM users WHERE email = ?").get(freshEmail);
-  check("fresh provision row stored in D1", Boolean(freshRow) && freshRow.plan === "PRO", JSON.stringify(freshRow));
+  const freshRow = freshDb.prepare("SELECT email, plan, license_key, referral_code FROM users WHERE email = ?").get(freshEmail);
+  check("fresh provision row stored in D1 with license and referral codes", Boolean(freshRow) && freshRow.plan === "PRO" && Boolean(freshRow.license_key) && Boolean(freshRow.referral_code), JSON.stringify(freshRow));
+  const verifyCode = await request(freshEnv, "/api/auth/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.21" },
+    body: { email: freshEmail, code: provData.code },
+  });
+  const verifyCodeData = await verifyCode.json();
+  check(
+    "provision code verifies through /api/auth/verify",
+    verifyCode.status === 200 && verifyCodeData.ok === true && verifyCodeData.email === freshEmail && String(verifyCode.headers.get("set-cookie") || "").includes("rs_session="),
+    JSON.stringify(verifyCodeData)
+  );
+  const magicEmail = "magic_" + Date.now() + "@example.com";
+  const provMagic = await request(freshEnv, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "198.51.100.22" },
+    body: { email: magicEmail, plan: "PRO", max_devices: 2 },
+  });
+  const provMagicData = await provMagic.json();
+  const magicUrl = new URL(provMagicData.magic_url);
+  const rawMagic = magicUrl.searchParams.get("magic");
+  check(
+    "provision magic_url points at /verify with a 32 byte token and email",
+    provMagic.status === 200 && magicUrl.pathname === "/verify" && Boolean(rawMagic) && rawMagic.length === 64 && magicUrl.searchParams.get("email") === magicEmail,
+    String(provMagicData.magic_url)
+  );
+  const verifyMagic = await request(freshEnv, "/api/auth/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.23" },
+    body: { magic: rawMagic, email: magicEmail },
+  });
+  const verifyMagicData = await verifyMagic.json();
+  check(
+    "provision magic token verifies through /api/auth/verify",
+    verifyMagic.status === 200 && verifyMagicData.ok === true && verifyMagicData.email === magicEmail,
+    JSON.stringify(verifyMagicData)
+  );
   freshDb.close();
 }
 
@@ -1249,7 +1291,7 @@ async function cookieFor(email) {
   const signupCookie = String(signupRes.headers.get("set-cookie") || "");
   check(
     "POST /api/auth/signup creates an active FREE user and sets a cookie",
-    signupRes.status === 200 && signupData.ok === true && signupData.plan === "FREE" && signupData.redirect === "/workspace" && signupCookie.includes("rs_session="),
+    signupRes.status === 200 && signupData.ok === true && signupData.created === true && signupData.plan === "FREE" && signupData.redirect === "/workspace" && signupCookie.includes("rs_session=") && signupCookie.includes("SameSite=Lax"),
     JSON.stringify(signupData)
   );
   const signupRow = db.prepare("SELECT email, plan, status FROM users WHERE email = ?").get(signupEmail);
@@ -1265,7 +1307,7 @@ async function cookieFor(email) {
   const againData = await againRes.json();
   check(
     "signup for an existing email answers existing",
-    againRes.status === 200 && againData.ok === true && againData.existing === true && againData.message === "Account already exists. Sign in with your code or magic link.",
+    againRes.status === 200 && againData.ok === true && againData.existing === true && againData.message === "Account already exists. Sign in with your 6 digit code or magic link.",
     JSON.stringify(againData)
   );
 }
