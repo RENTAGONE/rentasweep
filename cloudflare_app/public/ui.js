@@ -1651,6 +1651,7 @@
     if (o.label) trigger.setAttribute('aria-label', o.label);
     function labelFor(v) {
       for (var i = 0; i < options.length; i++) if (String(options[i].value) === String(v)) return options[i].label;
+      if (o.allowCustom && v != null && String(v).trim()) return String(v);
       return '';
     }
     function paint() {
@@ -1660,18 +1661,31 @@
     }
     function mobile() { return window.matchMedia && window.matchMedia('(max-width: 760px)').matches; }
     function open() {
-      var q = '';
+      var q = '', rawQ = '';
       var list = h('div', { class: 'pick-list', role: 'listbox', 'aria-label': o.title || o.label || 'Options' });
-      var filter = o.filter ? h('input', { class: 'pick-filter', type: 'text', placeholder: 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter options' }) : null;
+      var filter = (o.filter || o.allowCustom) ? h('input', { class: 'pick-filter', type: 'text', placeholder: o.allowCustom ? 'Search or type any value' : 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter options' }) : null;
       var dlg = h('dialog', { class: 'dlg picker-dlg', 'aria-label': o.title || o.label || 'Options' },
         h('div', { class: 'dlg-grab', 'aria-hidden': 'true' }),
         o.title && mobile() ? h('div', { class: 'dlg-head' }, h('h2', { text: o.title })) : null,
         filter, list);
       function items() { return qsa('.pick-item', list); }
+      function applyCustom(text) {
+        var value = String(text == null ? '' : text).trim();
+        if (!value) return;
+        current = value; paint(); dlg.close();
+        audio.play('tick');
+        if (o.onChange) o.onChange(value);
+      }
       function draw() {
         list.textContent = '';
+        if (o.allowCustom && rawQ) {
+          var customBtn = h('button', { class: 'pick-item pick-custom', type: 'button', role: 'option', 'aria-selected': String(current) === rawQ ? 'true' : 'false', 'data-custom': rawQ },
+            h('span', { text: 'Use custom: "' + rawQ + '"' }));
+          customBtn.addEventListener('click', function () { applyCustom(rawQ); });
+          list.appendChild(customBtn);
+        }
         var shown = options.filter(function (opt) { return !q || (opt.label + ' ' + (opt.hint || '')).toLowerCase().indexOf(q) > -1; });
-        if (!shown.length) list.appendChild(h('p', { class: 'pick-empty', text: 'No match' }));
+        if (!shown.length && !(o.allowCustom && rawQ)) list.appendChild(h('p', { class: 'pick-empty', text: 'No match' }));
         shown.forEach(function (opt) {
           var on = String(opt.value) === String(current);
           var b = h('button', { class: 'pick-item', type: 'button', role: 'option', 'aria-selected': on ? 'true' : 'false', 'data-value': String(opt.value) },
@@ -1685,7 +1699,12 @@
         });
       }
       draw();
-      if (filter) filter.addEventListener('input', function () { q = filter.value.trim().toLowerCase(); draw(); });
+      if (filter) {
+        filter.addEventListener('input', function () { rawQ = filter.value.trim(); q = rawQ.toLowerCase(); draw(); });
+        filter.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && o.allowCustom && rawQ) { e.preventDefault(); applyCustom(rawQ); }
+        });
+      }
       dlg.addEventListener('keydown', function (e) {
         var step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
         if (step) {
@@ -1763,8 +1782,8 @@
         var btn = h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy' });
         btn._rsCopy = function () { return rail.account; };
         box.appendChild(h('div', { class: 'pay-row' }, h('span', { text: rail.name }), h('code', { text: rail.account }), btn));
-      } else {
-        box.appendChild(h('p', { class: 'pay-text', text: rail.name + ' details are given by your account manager.' }));
+      } else if (!rail.note) {
+        box.appendChild(h('p', { class: 'pay-text', text: 'Contact support@rentasweep.com for live number' }));
       }
     }
     container.appendChild(box);
