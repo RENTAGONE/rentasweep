@@ -55,7 +55,7 @@ DEFAULTS = {
     "gemini_key": "",
     "groq_key": "",
     "white_label_name": "",
-    "latest_version": "7.1.2",
+    "latest_version": "1.0.0",
     "update_notice": "",
     "outreach_pitches": {},
     "cron_interval_hours": 24,
