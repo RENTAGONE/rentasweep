@@ -49,7 +49,7 @@ def _resolve_custom(app, packs):
             return None
         iso = ui.ask("Country code (2 letters)", "", validate=lambda v: None if len(v.strip()) == 2 and v.strip().isalpha() else "Two letters, for example GB").upper()
         place = geo.custom_entry(text.strip(), parsed[0], parsed[1], iso)
-        if not app.demo and ui.can_prompt and ui.confirm("Remember this place?", True):
+        if not app.demo and ui.can_prompt and ui.ask_confirm("Remember this place?", True):
             try:
                 geo.save_custom_place(path, {"name": place["name"], "coords": place["coords"], "market": place["market"],
                                              "city": "", "tier": "Tier-1", "iso": iso})
