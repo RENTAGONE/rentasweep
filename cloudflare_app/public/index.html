@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
 <link rel="stylesheet" href="/styles.css">
 <link rel="canonical" href="/">
 </head><body class="has-dock">
@@ -37,7 +38,7 @@
       <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
       <a class="rs-signin" href="/login">Sign in</a>
       <a class="rs-cta" href="/signup">Start Free</a>
-      <button class="rs-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button class="rs-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
 </header>
@@ -96,7 +97,7 @@
       </div>
       <p class="rs-error" id="url-error" role="alert" hidden></p>
       <div class="rs-run-row">
-        <button class="rs-cta rs-cta-lg rs-run-btn" id="run-audit" type="submit"><span class="rs-spin" aria-hidden="true"></span><span class="rs-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-run-label">Run Live Audit</span></button>
+        <button class="rs-cta rs-cta-lg rs-run-btn" id="run-audit" type="submit"><span class="rs-spin" aria-hidden="true"></span><span class="rs-check" aria-hidden="true"><svg height="18" width="18" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-run-label">Run Live Audit</span></button>
         <span class="rs-hint">Live scan via /api/sandbox. No login needed.</span>
       </div>
       <p class="sr-only" id="audit-status" role="status" aria-live="polite"></p>
@@ -164,13 +165,13 @@
         <div id="rail-unix" role="tabpanel">
           <div class="rs-rail">
             <code class="rs-rail-code" id="cmd-unix"><span class="rs-cmd-bin">curl</span> -fsSL https://rentasweep.re-edge.workers.dev/install.sh | sh</code>
-            <button class="rs-copy" type="button" id="copy-unix" data-copy-cmd="unix" aria-label="Copy macOS and Linux install command"><span class="rs-copy-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
+            <button class="rs-copy" type="button" id="copy-unix" data-copy-cmd="unix" aria-label="Copy macOS and Linux install command"><span class="rs-copy-ico" aria-hidden="true"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
           </div>
         </div>
         <div id="rail-win" role="tabpanel" hidden>
           <div class="rs-rail">
             <code class="rs-rail-code" id="cmd-win"><span class="rs-cmd-bin">irm</span> https://rentasweep.re-edge.workers.dev/install.ps1 | iex</code>
-            <button class="rs-copy" type="button" id="copy-win" data-copy-cmd="win" aria-label="Copy Windows install command"><span class="rs-copy-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
+            <button class="rs-copy" type="button" id="copy-win" data-copy-cmd="win" aria-label="Copy Windows install command"><span class="rs-copy-ico" aria-hidden="true"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
           </div>
         </div>
         <div class="rs-steps-pills">
@@ -241,10 +242,10 @@
   </div>
 </footer>
 <nav class="rs-dock" aria-label="Quick navigation">
-  <a href="/#audit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Audit</span></a>
-  <a href="/#cli"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>CLI</span></a>
-  <a href="/#pricing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16v12H4zM4 11h16M8 7V5h8v2"/></svg><span>Plans</span></a>
-  <a href="/workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span>Workspace</span></a>
+  <a href="/#audit"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Audit</span></a>
+  <a href="/#cli"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>CLI</span></a>
+  <a href="/#pricing"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16v12H4zM4 11h16M8 7V5h8v2"/></svg><span>Plans</span></a>
+  <a href="/workspace"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span>Workspace</span></a>
 </nav>
 <noscript><p class="rs-notice">JavaScript is required for this page.</p></noscript>
 <script src="/ui.js"></script>
@@ -260,48 +261,63 @@ RS.ready(function () {
   var form = qs('#audit-form'), urlInput = qs('#a-url'), nicheInput = qs('#a-niche');
   var market = { country: 'US', city: 'Austin, TX' };
   var MARKET_ROWS = [
-    'US|Austin, TX|AMERICAS', 'US|Miami, FL|AMERICAS', 'US|New York, NY|AMERICAS', 'US|Los Angeles, CA|AMERICAS',
-    'US|Dallas, TX|AMERICAS', 'US|Chicago, IL|AMERICAS', 'US|Houston, TX|AMERICAS', 'US|Phoenix, AZ|AMERICAS',
-    'US|Seattle, WA|AMERICAS', 'US|Denver, CO|AMERICAS', 'CA|Toronto|AMERICAS', 'CA|Vancouver|AMERICAS',
-    'BR|Sao Paulo|AMERICAS', 'MX|Mexico City|AMERICAS',
-    'GB|London|EMEA', 'GB|Manchester|EMEA', 'GB|Birmingham|EMEA', 'AE|Dubai|EMEA', 'AE|Abu Dhabi|EMEA',
-    'DE|Berlin|EMEA', 'DE|Munich|EMEA', 'CH|Zurich|EMEA', 'NL|Amsterdam|EMEA', 'IE|Dublin|EMEA',
-    'SA|Riyadh|EMEA', 'SA|Jeddah|EMEA', 'QA|Doha|EMEA', 'ZA|Johannesburg|EMEA',
-    'SG|Singapore|APAC', 'AU|Sydney|APAC', 'AU|Melbourne|APAC', 'NZ|Auckland|APAC',
-    'PH|Clark / Pampanga|APAC', 'PH|Makati / Manila|APAC', 'PH|Cebu City|APAC',
-    'BD|Dhaka - Gulshan / Banani|APAC', 'BD|Dhaka - Uttara / Dhanmondi|APAC', 'BD|Chattogram|APAC',
-    'IN|Bengaluru|APAC', 'IN|Mumbai|APAC', 'IN|Delhi NCR|APAC', 'MY|Kuala Lumpur|APAC',
-    'JP|Tokyo|APAC', 'KR|Seoul|APAC', 'TH|Bangkok|APAC', 'VN|Ho Chi Minh City|APAC'
+    'NA|US|Austin, TX|United States', 'NA|US|Miami, FL|United States', 'NA|US|New York, NY|United States',
+    'NA|US|Los Angeles, CA|United States', 'NA|US|Dallas, TX|United States', 'NA|US|Chicago, IL|United States',
+    'NA|US|Houston, TX|United States', 'NA|US|Phoenix, AZ|United States', 'NA|US|Seattle, WA|United States',
+    'NA|US|Denver, CO|United States', 'NA|US|Atlanta, GA|United States', 'NA|CA|Toronto|Canada', 'NA|CA|Vancouver|Canada',
+    'EMEA|GB|London|United Kingdom', 'EMEA|GB|Manchester|United Kingdom', 'EMEA|GB|Birmingham|United Kingdom',
+    'EMEA|AE|Dubai|United Arab Emirates', 'EMEA|AE|Abu Dhabi|United Arab Emirates', 'EMEA|SA|Riyadh|Saudi Arabia',
+    'EMEA|SA|Jeddah|Saudi Arabia', 'EMEA|QA|Doha|Qatar', 'EMEA|DE|Berlin|Germany', 'EMEA|DE|Munich|Germany',
+    'EMEA|CH|Zurich|Switzerland', 'EMEA|NL|Amsterdam|Netherlands', 'EMEA|IE|Dublin|Ireland',
+    'EMEA|ZA|Johannesburg|South Africa',
+    'APAC|AU|Sydney|Australia', 'APAC|AU|Melbourne|Australia', 'APAC|NZ|Auckland|New Zealand',
+    'APAC|SG|Singapore|Central', 'APAC|PH|Clark / Pampanga|Philippines', 'APAC|PH|Makati / Manila|Philippines',
+    'APAC|PH|Cebu City|Philippines', 'APAC|BD|Dhaka - Gulshan / Banani|Bangladesh',
+    'APAC|BD|Dhaka - Uttara / Dhanmondi|Bangladesh', 'APAC|BD|Chattogram|Bangladesh',
+    'APAC|IN|Bengaluru|India', 'APAC|IN|Mumbai|India', 'APAC|IN|Delhi NCR|India', 'APAC|MY|Kuala Lumpur|Malaysia',
+    'APAC|JP|Tokyo|Japan', 'APAC|KR|Seoul|South Korea',
+    'LATAM|BR|Sao Paulo|Brazil', 'LATAM|MX|Mexico City|Mexico'
   ];
   var MARKETS = MARKET_ROWS.map(function (row) {
     var p = row.split('|');
-    return { v: p[0] + '|' + p[1], l: p[1] + ' (' + p[0] + ')', h: p[2] || '' };
+    return { v: p[1] + '|' + p[2], l: p[2] + ' (' + p[3] + ')', h: p[0] || '' };
   });
-  var NICHES = [
-    'Implant & Cosmetic Dentistry', 'Hair Transplant & Trichology', 'Aesthetic Dermatology & Laser',
-    'Plastic & Reconstructive Surgery', 'IVF & Fertility Centers', 'Corporate Law & M&A Chambers',
-    'Personal Injury & Litigation Law', 'Luxury Interior Design-Build', 'Custom Home Builders & Architects',
-    'Commercial Roofing & Restoration', 'Solar & Commercial Energy EPC', 'Automotive PPF & Ceramic Studios',
-    'Exotic & Luxury Auto Dealerships', 'B2B SaaS & Enterprise Software', 'Industrial Equipment & Manufacturing',
-    'Commercial Real Estate Brokerage',
-    'Multi-Location HVAC & Cooling', 'Commercial & Emergency Plumbing', 'Electrical & Solar Contractors',
-    'Orthopedic & Sports Rehab', 'Private Diagnostic & Imaging Centers', 'Psychiatry & Mental Health Clinics',
-    'Veterinary Specialty Hospitals', 'Residential Real Estate Developers', 'Property Management & HOA Firms',
-    'RMG & Export Buying Houses', 'B2B Freight & Supply Chain Logistics', 'Accounting, Audit & CPA Firms',
-    'Wealth Management & Financial Advisory', 'Cybersecurity & Managed IT (MSP)', 'Commercial Cleaning & Facility Ops',
-    'Private Aviation & Yacht Charter', 'Dental Laboratories & Supply', 'Construction & Heavy Civil Contractors',
-    'Architecture & Structural Engineering',
-    'General Family Dental', 'Orthodontics & Clear Aligners', 'Med Spa & Laser Hair Removal',
-    'Chiropractic & Physical Therapy', 'Optometry & LASIK Centers', 'Auto Repair & Collision Centers',
-    'Mobile Auto Detailing', 'Boutique Fitness, Pilates & CrossFit', 'Martial Arts & Combat Gyms',
-    'Private Schools & IELTS Academies', 'Study Abroad & Visa Consultancies', 'Wedding & Luxury Event Venues',
-    'Fine Dining & Hospitality Groups', 'Boutique Hotels & Resorts', 'Landscaping & Pool Construction',
-    'Pest Control & Home Inspection', 'Moving & Storage Companies', 'E-Commerce & D2C Brands',
-    'Commercial Printing & Packaging', 'Event Production & AV Rental', 'Security Guard & CCTV Systems',
-    'Cold Storage & Warehousing', 'B2B Staffing & Recruitment', 'Insurance Agencies & Brokers',
-    'Home Remodeling & Kitchens', 'Garage Door & Gate Automation', 'Water Damage & Mold Remediation',
-    'Tree Service & Arborists', 'Towing & Roadside Assistance', 'Storage Facilities'
+  var NICHE_GROUPS = [
+    ['01 GOD', [
+      'Implant & Cosmetic Dentistry', 'Hair Transplant & Trichology', 'Aesthetic Dermatology & Laser',
+      'Plastic & Reconstructive Surgery', 'IVF & Fertility Centers', 'Corporate Law & M&A Chambers',
+      'Personal Injury & Litigation Law', 'Luxury Interior Design-Build', 'Custom Home Builders & Architects',
+      'Commercial Roofing & Restoration', 'Solar & Commercial Energy EPC', 'Automotive PPF & Ceramic Studios',
+      'Exotic & Luxury Auto Dealerships', 'B2B SaaS & Enterprise Software', 'Industrial Equipment & Manufacturing',
+      'Commercial Real Estate Brokerage'
+    ]],
+    ['02 B2B', [
+      'Multi-Location HVAC & Cooling', 'Commercial & Emergency Plumbing', 'Electrical & Solar Contractors',
+      'Orthopedic & Sports Rehab', 'Private Diagnostic & Imaging Centers', 'Psychiatry & Mental Health Clinics',
+      'Veterinary Specialty Hospitals', 'Residential Real Estate Developers', 'Property Management & HOA Firms',
+      'RMG & Export Buying Houses', 'B2B Freight & Supply Chain Logistics', 'Accounting, Audit & CPA Firms',
+      'Wealth Management & Financial Advisory', 'Cybersecurity & Managed IT (MSP)', 'Commercial Cleaning & Facility Ops',
+      'Private Aviation & Yacht Charter', 'Commercial Security & Fire Systems', 'Heavy Machinery & Crane Rental',
+      'Architecture & Structural Engineering', 'Medical Device Distributors'
+    ]],
+    ['03 LOCAL', [
+      'General Family Dental', 'Orthodontics & Clear Aligners', 'Med Spa & Laser Hair Removal',
+      'Chiropractic & Physical Therapy', 'Optometry & LASIK Centers', 'Auto Repair & Collision Centers',
+      'Mobile Auto Detailing', 'Boutique Fitness, Pilates & CrossFit', 'Martial Arts & Combat Gyms',
+      'Private Schools & IELTS Academies', 'Study Abroad & Visa Consultancies', 'Wedding & Luxury Event Venues',
+      'Fine Dining & Hospitality Groups', 'Boutique Hotels & Resorts', 'Landscaping & Pool Construction',
+      'Pest Control & Home Inspection', 'Moving & Storage Companies', 'E-Commerce & D2C Brands',
+      'Commercial Printing & Signage', 'B2B Staffing & Recruitment', 'Insurance Agencies & Brokers',
+      'Mortgage & Lending Brokers', 'Home Remodeling & Kitchen/Bath', 'Window & Door Replacement',
+      'Garage Door Repair & Install', 'Water Damage & Mold Remediation', 'Tree Service & Arborists',
+      'Catering & Corporate Events', 'Coworking & Serviced Offices'
+    ]]
   ];
+  var NICHE_OPTIONS = [];
+  NICHE_GROUPS.forEach(function (group) {
+    group[1].forEach(function (name) { NICHE_OPTIONS.push({ value: name, label: name, hint: group[0] }); });
+  });
+  var NICHES = NICHE_OPTIONS.map(function (o) { return o.value; });
   var marketPicker = RS.picker({
     label: 'Market or region', title: 'Market / region', filter: true, allowCustom: true, className: 'rs-pick',
     value: 'US|Austin, TX', placeholder: 'Choose or type any city',
@@ -317,7 +333,7 @@ RS.ready(function () {
   var nichePicker = RS.picker({
     label: 'Niche or vertical, highest ticket first', title: 'Niche / vertical', filter: true, allowCustom: true, className: 'rs-pick',
     value: '', placeholder: 'Pick or type any niche',
-    options: NICHES.map(function (n, i) { return { value: n, label: n, hint: i < 16 ? 'GOD-TIER' : i < 35 ? 'COMMERCIAL' : '' }; }),
+    options: NICHE_OPTIONS,
     onChange: function (v) { nicheInput.value = v; syncChips(); }
   });
   qs('#a-niche-pick').appendChild(nichePicker.el);
