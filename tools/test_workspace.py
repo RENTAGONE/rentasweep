@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end self-cleaning verification for RentaSweep v7.1.2.
+"""End-to-end self-cleaning verification for RentaSweep v1.0.0.
 
 Runs against the live deployment and local fixtures. Exits 0 on success.
 Usage:
@@ -121,7 +121,7 @@ def main():
 
     code, body, _ = req("/api/health")
     check("health endpoint", code == 200)
-    check("version is 7.1.2", json.loads(body).get("version") == "7.1.2")
+    check("version is 1.0.0", json.loads(body).get("version") == "1.0.0")
 
     # 3. Zero-key auth: provision, OTP single use, cookie, me
     code, body, _ = req("/api/admin/users/provision", "POST",
