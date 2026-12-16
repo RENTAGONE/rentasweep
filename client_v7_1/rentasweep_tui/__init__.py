@@ -3,5 +3,5 @@
 Pure Python. The only third party dependency is rich, which is itself pure Python.
 """
 
-__version__ = "7.1.2"
+__version__ = "1.0.0"
 DEFAULT_BRAND = "RentaSweep"
