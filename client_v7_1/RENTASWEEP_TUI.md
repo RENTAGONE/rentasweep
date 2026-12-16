@@ -51,7 +51,7 @@ The TUI signs every call the same way as `cloudflare_app/src/worker.js`:
 - `POST /api/leads/sync` for batched lead writes, with `/api/ingest` as the Worker alias and `/api/leads/batch` as the last fallback for older deployments. Bodies carry `email`, `leads`, `timestamp`, `nonce` and `signature`.
 - `GET /api/leads` with a signed query of `email`, `limit`, `offset`, `track`, `status`, `zone`, `q`, `timestamp`, `nonce` and `signature`.
 - `GET /api/dnc` and `POST /api/dnc` with the same device HMAC.
-- Device pairing: `POST /api/auth/device/start`, then poll `POST /api/auth/device/poll`. Open the printed `/workspace/device?code=RS-XXXX` link to approve.
+- Device pairing: `POST /api/auth/device/start`, then poll `POST /api/auth/device/poll`. Open the printed `/device?code=RS-XXXX` link to approve.
 - `--doctor` checks health, the HMAC secret, the account file, the signed session, the signed leads and DNC reads, and the export folder.
 
 ## Tests
