@@ -734,37 +734,39 @@ function paymentMethods(env) {
 }
 
 // Four manual rails in the shape the v2 portal reads: name, copyable account
-// and a short note. Owner values come from deployment variables; when a rail is
-// not configured yet, support@rentasweep.com is the copyable contact handle.
+// and a short note. Owner values come from deployment variables. When a rail
+// number or address is empty, the account stays empty and the note tells the
+// user to contact support, so an email never shows up in a payment field.
 function paymentRails(env) {
   const m = paymentMethods(env);
   const support = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
+  const contactNote = "Contact " + support + " for live number";
   return [
     {
       name: "bKash",
-      account: String(m.bkash.number || support),
-      note: m.bkash.number ? "Send Money, then submit the transaction ID in your upgrade request." : "Message " + support + " for the bKash Send Money number.",
+      account: String(m.bkash.number || ""),
+      note: m.bkash.number ? "Send Money, then submit the transaction ID in your upgrade request." : contactNote,
       currency: "BDT",
       enabled: true,
     },
     {
       name: "Nagad",
-      account: String(m.nagad.number || support),
-      note: m.nagad.number ? "Send Money, then submit the transaction ID in your upgrade request." : "Message " + support + " for the Nagad Send Money number.",
+      account: String(m.nagad.number || ""),
+      note: m.nagad.number ? "Send Money, then submit the transaction ID in your upgrade request." : contactNote,
       currency: "BDT",
       enabled: true,
     },
     {
       name: "USDT",
-      account: String(m.usdt.address || support),
-      note: m.usdt.address ? "Send on the " + m.usdt.network + " network only." : "Message " + support + " for the USDT wallet address and network.",
+      account: String(m.usdt.address || ""),
+      note: m.usdt.address ? "Send on the " + m.usdt.network + " network only." : contactNote,
       currency: "USD",
       enabled: true,
     },
     {
       name: "Payoneer",
-      account: String(m.payoneer.email || support),
-      note: "Send the Payoneer payment, then submit the transaction ID in your upgrade request.",
+      account: String(m.payoneer.email || ""),
+      note: m.payoneer.email ? "Send the Payoneer payment, then submit the transaction ID in your upgrade request." : contactNote,
       currency: "USD",
       enabled: true,
     },
@@ -1405,33 +1407,48 @@ async function handleSandbox(env, request) {
     return json({ ok: false, code: "RATE_LIMITED", error: "rate limited, try again in a minute" }, 429);
   }
   const url = new URL(request.url);
-  const target = url.searchParams.get("url") || "";
-  const niche = String(url.searchParams.get("niche") || "local services").slice(0, 40);
-  const city = String(url.searchParams.get("city") || "Dhaka").slice(0, 40);
+  let payload = {};
+  if (request.method === "POST") {
+    try { payload = await request.json(); } catch (err) { payload = {}; }
+  }
+  const pick = (name, fallback) => {
+    const raw = payload && payload[name] != null ? payload[name] : url.searchParams.get(name);
+    const value = raw == null ? (fallback || "") : String(raw);
+    return value.trim();
+  };
+  const target = pick("url", "");
+  const niche = pick("niche", "local services").slice(0, 80) || "local services";
+  const city = pick("city", "Dhaka").slice(0, 80) || "Dhaka";
+  const countryHint = pick("country", "");
+  const phone = pick("phone", "");
+  const name = pick("name", "Scanned website").slice(0, 80) || "Scanned website";
 
   if (target) {
     const { facts, html } = await auditExternal(target);
-    const countryHint = url.searchParams.get("country") || "";
     const preset = channelsForCountry(countryHint);
-    const phoneInfo = classifyPhone(url.searchParams.get("phone") || "", countryHint);
+    const phoneInfo = classifyPhone(phone, countryHint);
     const primary = pickPrimaryChannel(facts.channel_links || {}, preset, phoneInfo.type);
-    const name = String(url.searchParams.get("name") || "Scanned website").slice(0, 80);
     const lead = scoreLead({
       ...facts,
       name,
+      niche,
       zone: city,
+      country: countryHint,
       track: "Track B",
       primary_channel: primary,
-      phone: url.searchParams.get("phone") || "",
+      phone,
     });
     const audit = auditLead(
-      { ...facts, name, zone: city, track: "Track B", primary_channel: primary, phone: url.searchParams.get("phone") || "" },
+      { ...facts, name, niche, zone: city, country: countryHint, track: "Track B", primary_channel: primary, phone },
       { html, dead_links: facts.dead_links }
     );
     return json({
       ok: true,
       live: true,
       sample: false,
+      niche,
+      city,
+      country: countryHint,
       audit: {
         friction_score: lead.friction_score,
         friction_max: 100,
@@ -1490,10 +1507,20 @@ async function provisionUser(env, email, plan, maxDevices) {
   const devices = Math.max(1, Math.min(10, intOrZero(maxDevices) || 2));
   let user = await findUser(env, mail);
   if (!user) {
-    await env.DB.prepare(
-      "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', ?, ?, 1, 'active', ?, ?)"
-    ).bind(mail, normalPlanValue, devices, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
-    user = await findUser(env, mail);
+    let lastError = null;
+    for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
+      try {
+        await env.DB.prepare(
+          "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', ?, ?, 1, 'active', ?, ?)"
+        ).bind(mail, normalPlanValue, devices, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+      } catch (err) {
+        lastError = err;
+      }
+      user = await findUser(env, mail);
+    }
+    if (!user) {
+      return { error: "could not create user: " + String(lastError && lastError.message ? lastError.message : lastError || "unknown") };
+    }
   } else {
     await env.DB.prepare(
       "UPDATE users SET plan = ?, max_devices = ?, status = 'active' WHERE id = ?"
@@ -1507,11 +1534,11 @@ async function provisionUser(env, email, plan, maxDevices) {
   const codeHash = await sha256Hex(otp);
   const magicHash = await sha256Hex(magicToken);
   await env.DB.prepare(
-    "INSERT INTO auth_tokens (user_id, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(user.id, codeHash, magicHash, expiresAt, nowIso()).run();
-  const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
+    "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(user.id, mail, codeHash, magicHash, expiresAt, nowIso()).run();
+  const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
   const magicUrl = origin + "/workspace?magic=" + magicToken;
-  return { email: mail, plan: normalPlanValue, otp_code: otp, magic_url: magicUrl, expires_at: expiresAt };
+  return { email: mail, plan: normalPlanValue, code: otp, otp_code: otp, magic_url: magicUrl, expires_at: expiresAt };
 }
 
 async function burnToken(env, userId, codeOrMagic) {
@@ -1573,6 +1600,47 @@ async function handleAuthLogout(env, request) {
   const response = new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   response.headers.set("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
   return response;
+}
+
+async function handleAuthSignup(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const email = String(payload.email || "").trim().toLowerCase();
+  const name = String(payload.name || "").trim().slice(0, 80);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "Enter a valid email address." }, 400);
+  }
+  let user = await findUser(env, email);
+  if (user) {
+    return json({
+      ok: true,
+      existing: true,
+      email,
+      plan: normalPlan(user.plan),
+      message: "Account already exists. Sign in with your code or magic link.",
+    });
+  }
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  if (!secret) return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
+  for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, ?, 'FREE', 2, 1, 'active', ?, ?)"
+      ).bind(email, name, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+    } catch (err) {}
+    user = await findUser(env, email);
+  }
+  if (!user) return json({ ok: false, error: "INTERNAL_ERROR", detail: "could not create account" }, 500);
+  const tokenVersion = intOrZero(user.token_version) || 1;
+  const sessionValue = await hmacHex(secret, user.id + ":" + tokenVersion);
+  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000";
+  return json(
+    { ok: true, email: user.email, name: user.name || "", plan: "FREE", redirect: "/workspace" },
+    200,
+    { "set-cookie": cookie }
+  );
 }
 
 async function handleAuthMe(env, request) {
@@ -1697,9 +1765,11 @@ async function handleDeviceStart(env, request) {
 async function handleDeviceApprove(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
-  const userCode = String(payload.user_code || "").trim();
-  const row = await env.DB.prepare("SELECT * FROM device_codes WHERE user_code = ?").bind(userCode).first();
-  if (!row) return json({ ok: false, code: "SESSION_MISSING", message: "invalid device code" }, 404);
+  const requestUrl = new URL(request.url);
+  const rawCode = payload.user_code || payload.code || requestUrl.searchParams.get("code") || requestUrl.searchParams.get("user_code") || "";
+  const userCode = String(rawCode).trim().toUpperCase();
+  const row = userCode ? await env.DB.prepare("SELECT * FROM device_codes WHERE user_code = ?").bind(userCode).first() : null;
+  if (!row) return json({ ok: false, code: "INVALID_CODE", message: "invalid device code" }, 404);
   if (new Date(row.expires_at).getTime() < Date.now()) {
     return json({ ok: false, code: "SESSION_EXPIRED", message: "device code expired" }, 410);
   }
@@ -1707,21 +1777,41 @@ async function handleDeviceApprove(env, request) {
   const cookieHeader = request.headers.get("cookie") || "";
   const match = cookieHeader.match(/rs_session=([^;]+)/);
   const token = match ? match[1] : "";
-  const email = String(payload.email || new URL(request.url).searchParams.get("email") || "").trim().toLowerCase();
+  const email = String(payload.email || requestUrl.searchParams.get("email") || "").trim().toLowerCase();
   let user = email ? await findUser(env, email) : null;
   if (!user) user = await sessionUser(env, request);
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  let issuedCookie = "";
+  // One tap approval: a new email creates a FREE account when public signup is on.
+  if (!user && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true") {
+    for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
+      try {
+        await env.DB.prepare(
+          "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', 'FREE', 2, 1, 'active', ?, ?)"
+        ).bind(email, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+      } catch (err) {}
+      user = await findUser(env, email);
+    }
+    if (user && secret) {
+      const version = intOrZero(user.token_version) || 1;
+      issuedCookie = "rs_session=" + (await hmacHex(secret, user.id + ":" + version)) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000";
+    }
+  }
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 403);
+  if (String(user.status || "active") !== "active") {
+    return json({ ok: false, code: "SESSION_MISSING", message: "account suspended" }, 403);
+  }
   // verify token if cookie present
   if (token) {
-    const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
     const tokenVersion = intOrZero(user.token_version) || 1;
-    const expected = await hmacHex(secret, user.id + ":" + tokenVersion);
+    const expected = secret ? await hmacHex(secret, user.id + ":" + tokenVersion) : "";
     if (!constantEqual(expected, token)) {
       return json({ ok: false, code: "TOKEN_ROTATED", message: "session rotated" }, 401);
     }
   }
-  await env.DB.prepare("UPDATE device_codes SET approved_user_id = ?, approved_at = ? WHERE device_code = ?").bind(user.id, nowIso(), row.device_code).run();
-  return json({ ok: true, approved: true });
+  await env.DB.prepare("UPDATE device_codes SET approved_user_id = ?, approved_at = ?, status = 'approved' WHERE device_code = ?").bind(user.id, nowIso(), row.device_code).run();
+  const headers = issuedCookie ? { "set-cookie": issuedCookie } : {};
+  return json({ ok: true, approved: true, email: user.email, plan: normalPlan(user.plan) }, 200, headers);
 }
 
 async function handleDevicePoll(env, request) {
@@ -2272,11 +2362,14 @@ async function handleBranchMembers(env, request) {
 }
 
 async function handleBranchSummary(env, request) {
+  const adminDenied = await adminGuard(env, request);
+  const adminOk = adminDenied === "";
   const user = await sessionUser(env, request);
-  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
-  if (!isManager(user)) return json({ ok: false, code: "TIER_LOCKED", message: "summary requires OWNER or AGENCY" }, 403);
-  const scope = normalPlan(user.plan) === "OWNER" ? "" : " AND owner_user_id = ?";
-  const binds = normalPlan(user.plan) === "OWNER" ? [] : [user.id];
+  if (!user && !adminOk) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (user && !isManager(user)) return json({ ok: false, code: "TIER_LOCKED", message: "summary requires OWNER or AGENCY" }, 403);
+  const allBranches = adminOk || (user && normalPlan(user.plan) === "OWNER");
+  const scope = allBranches ? "" : " AND owner_user_id = ?";
+  const binds = allBranches ? [] : [user.id];
   const branches = (await env.DB.prepare("SELECT * FROM branches WHERE status = 'active'" + scope).bind(...binds).all()).results || [];
   const summary = [];
   for (const branch of branches) {
@@ -2508,12 +2601,32 @@ async function handleProofCard(env, ctx, request, proofId) {
   const cacheKey = new Request("https://rentasweep.internal/proof/" + encodeURIComponent(brand) + "/" + encodeURIComponent(planOverride || "auto") + "/" + encodeURIComponent(proofId), { method: "GET" });
   const cached = await cacheMatch(cacheKey);
   if (cached) return cached;
-  const lead = await env.DB.prepare("SELECT * FROM leads WHERE proof_id = ?").bind(proofId).first();
+  let lead = await env.DB.prepare("SELECT * FROM leads WHERE proof_id = ?").bind(proofId).first();
+  const demoProof = !lead && proofId === "seedpf78014";
+  if (demoProof) {
+    // Built in sample so a fresh D1 database still serves the demo proof card.
+    lead = {
+      user_id: 0,
+      proof_id: "seedpf78014",
+      business_name: "Apex Commercial HVAC",
+      niche: "Multi-Location HVAC & Cooling",
+      zone: "Austin, TX",
+      country: "United States",
+      friction_score: 84,
+      primary_channel: "call",
+      tech_stack: "WordPress, jQuery",
+      defect_flags_json: JSON.stringify([{ code: "NO_CTA" }, { code: "HEAVY_PAGE" }, { code: "NO_LOCAL_SCHEMA" }]),
+      money_leak_summary: "",
+      benchmark_line: "Sample audit brief. Fix the three defects above to lower the score.",
+    };
+  }
   if (!lead) {
     const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><img src='/logo.png' width='32' height='32' alt=''><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
     return new Response(missingHtml, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
   }
-  const owner = await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email FROM users WHERE id = ?").bind(lead.user_id).first();
+  const owner = demoProof
+    ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com" }
+    : await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email FROM users WHERE id = ?").bind(lead.user_id).first();
   const plan = planOverride || normalPlan(owner && owner.plan);
   const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
   const suspended = String((owner && owner.status) || "active") !== "active";
@@ -3052,10 +3165,13 @@ async function handleApi(env, ctx, request) {
       followup_step: step,
     });
   }
-  if (request.method === "GET" && path === "/api/sandbox") {
+  if ((request.method === "GET" || request.method === "POST") && path === "/api/sandbox") {
     return handleSandbox(env, request);
   }
   // Auth routes
+  if (request.method === "POST" && path === "/api/auth/signup") {
+    return handleAuthSignup(env, request);
+  }
   if (request.method === "POST" && path === "/api/auth/verify") {
     return handleAuthVerify(env, request);
   }
@@ -3113,8 +3229,9 @@ export const __test = {
   compilePitch,
 };
 
-// Isolate-level boot flag: migrations run once per cold start, never per request.
-let schemaBooted = false;
+// Isolate-level boot tracking: migrations run once per cold start and per DB
+// binding, never per request. A WeakSet lets a fresh test binding migrate too.
+const schemaBootedDbs = new WeakSet();
 
 const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
@@ -3211,22 +3328,53 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE leads ADD COLUMN owner_title TEXT",
   "ALTER TABLE leads ADD COLUMN owner_confidence TEXT",
   "ALTER TABLE leads ADD COLUMN owner_profiles_json TEXT DEFAULT '[]'",
+  "ALTER TABLE users ADD COLUMN max_devices INTEGER NOT NULL DEFAULT 2",
+  "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1",
+  "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+  "ALTER TABLE users ADD COLUMN daily_used INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN daily_reset_at TEXT",
+  "ALTER TABLE users ADD COLUMN monthly_used INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN monthly_reset_at TEXT",
+  "ALTER TABLE users ADD COLUMN allowed_countries TEXT DEFAULT ''",
+  "ALTER TABLE leads ADD COLUMN status TEXT DEFAULT 'LOCKED'",
+  "ALTER TABLE leads ADD COLUMN payload_json TEXT",
+  "ALTER TABLE leads ADD COLUMN pipeline_status TEXT DEFAULT 'New'",
+  "ALTER TABLE leads ADD COLUMN notes TEXT",
 ];
 
 async function ensureSchema(env) {
-  if (schemaBooted) return;
-  for (const sql of SCHEMA_STATEMENTS) {
-    try {
-      await env.DB.prepare(sql).run();
-    } catch (err) {
-      // A concurrent isolate may have created it already; keep going.
+  const db = env && env.DB;
+  if (!db || typeof db.prepare !== "function") return;
+  if (schemaBootedDbs.has(db)) return;
+  const statements = SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
+  try {
+    if (typeof db.batch === "function") await db.batch(statements);
+    else for (const statement of statements) await statement.run();
+  } catch (err) {
+    for (const sql of SCHEMA_STATEMENTS) {
+      try { await db.prepare(sql).run(); } catch (inner) {}
     }
   }
+  // Read the current column list once per table, then ALTER only what is missing.
+  const columns = {};
   for (const sql of SCHEMA_ALTERS) {
+    const match = sql.match(/^ALTER TABLE\s+(\w+)\s+ADD COLUMN\s+(\w+)/i);
+    if (!match) continue;
+    const table = match[1];
+    const column = match[2];
+    if (!columns[table]) {
+      columns[table] = new Set();
+      try {
+        const info = await db.prepare("PRAGMA table_info(" + table + ")").all();
+        for (const row of (info && info.results) || []) columns[table].add(String(row.name));
+      } catch (err) {}
+    }
+    if (columns[table].has(column)) continue;
     try {
-      await env.DB.prepare(sql).run();
+      await db.prepare(sql).run();
+      columns[table].add(column);
     } catch (err) {
-      // Duplicate column on a current schema: expected.
+      // Duplicate column from a concurrent isolate: expected and safe.
     }
   }
   // Composite indexes reference columns added by ALTER on migrated tables, so
@@ -3246,18 +3394,30 @@ async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_leads_hot ON leads(user_id, hot_view)",
     "CREATE INDEX IF NOT EXISTS idx_leads_proof_lookup ON leads(proof_id)",
   ];
-  for (const sql of SCHEMA_INDEXES) {
-    try {
-      await env.DB.prepare(sql).run();
-    } catch (err) {
-      // An older D1 that never got the column: skip the index, keep serving.
+  const indexStatements = SCHEMA_INDEXES.map((sql) => db.prepare(sql));
+  try {
+    if (typeof db.batch === "function") await db.batch(indexStatements);
+    else for (const statement of indexStatements) await statement.run();
+  } catch (err) {
+    for (const sql of SCHEMA_INDEXES) {
+      try { await db.prepare(sql).run(); } catch (inner) {}
     }
   }
-  schemaBooted = true;
+  schemaBootedDbs.add(db);
 }
 
 export default {
   async fetch(request, env, ctx) {
+    try {
+      return await handleFetch(request, env, ctx);
+    } catch (err) {
+      const detail = String(err && err.message ? err.message : err);
+      return json({ ok: false, error: "INTERNAL_ERROR", detail }, 500);
+    }
+  },
+};
+
+async function handleFetch(request, env, ctx) {
     await ensureSchema(env);
     const url = new URL(request.url);
     const path = url.pathname;
@@ -3270,11 +3430,10 @@ export default {
     if (path === "/app.html" || path === "/app") {
       return Response.redirect(new URL("/workspace", url).toString(), 301);
     }
-    // Device pairing deep link. The workspace page reads the code parameter.
-    if (path === "/workspace/device") {
-      const target = new URL("/workspace", url);
-      target.search = url.search;
-      return Response.redirect(target.toString(), 302);
+    // Device pairing deep link. Both /device and /workspace/device serve the
+    // device page and keep the ?code=RS-XXXX parameter intact.
+    if (request.method === "GET" && path === "/workspace/device") {
+      return new Response(pageHtml["/device"], { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     }
     if (path === "/admin.html" || path === "/admin") {
       return Response.redirect(new URL("/hq", url).toString(), 301);
@@ -3357,5 +3516,4 @@ export default {
     const brand = brandName(env);
     const fallback404 = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
     return new Response(fallback404, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
-  },
-};
+}
