@@ -3,12 +3,12 @@
  * touches /api/ requests. Bump VERSION when shell files change. */
 'use strict';
 
-var VERSION = 'v3';
+var VERSION = 'v4';
 var SHELL = 'rs-shell-' + VERSION;
 var RUNTIME = 'rs-runtime-' + VERSION;
 var OFFLINE_URL = '/offline.html';
 var PRECACHE = [
-  '/', OFFLINE_URL, '/styles.css', '/ui.js', '/manifest.json', '/icon.svg', '/icon-192.png', '/icon-512.png', '/og-card.svg',
+  '/', OFFLINE_URL, '/styles.css', '/ui.js', '/manifest.json', '/icon.svg', '/logo.svg', '/logo.png', '/logo-lockup.svg', '/icon-192.png', '/icon-512.png', '/og-card.svg',
   '/login', '/signup', '/verify', '/device', '/logout', '/workspace', '/docs', '/changelog', '/status', '/privacy', '/terms',
   '/404.html', '/500.html'
 ];
