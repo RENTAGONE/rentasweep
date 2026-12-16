@@ -539,12 +539,15 @@ class TestWorkerSource(unittest.TestCase):
     def test_macos_workflow_contract(self):
         workflow = read(".github/workflows/build-macos.yml")
         for marker in (
-            "macos-latest", "actions/checkout@v4", "actions/setup-python@v5", "python3 -m venv .venv",
-            "--onefile", "--name rentasweep-macos-arm64", "--paths client_v7_1",
-            "--collect-submodules rentasweep_tui", "--add-data \"client_v7_1/markets:markets\"",
-            "--add-data \"client_v7_1/providers:providers\"", "client_v7_1/rentasweep_cli.py",
-            "./dist/rentasweep-macos-arm64 --version", "./dist/rentasweep-macos-arm64 --demo --doctor",
-            "softprops/action-gh-release@v2", "rentasweep-macos-arm64.tar.gz",
+            "permissions:", "contents: write", "macos-latest", "timeout-minutes: 35",
+            "actions/checkout@v4", "actions/setup-python@v5", 'python-version: "3.12"',
+            "python3 -m pip install --upgrade pip pyinstaller",
+            "--onefile", "--name rentasweep", "--paths client_v7_1",
+            "--collect-submodules rentasweep_tui", "--collect-data rentasweep_tui",
+            "client_v7_1/rentasweep_cli.py", "./dist/rentasweep --version",
+            "tar -czf rentasweep-macos-arm64.tar.gz -C dist rentasweep",
+            "startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'",
+            "gh release upload", "--clobber",
         ):
             self.assertIn(marker, workflow, marker)
         self.assertNotIn("renta" + "scout", workflow.lower())
