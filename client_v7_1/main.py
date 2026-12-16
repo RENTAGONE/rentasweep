@@ -41,7 +41,7 @@ from markets.geocoder import geocode_custom_place
 from providers import AllProvidersFailed, build_waterfalls
 
 APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-VERSION = "7.1.2"
+VERSION = "1.0.0"
 CHECKPOINT_KEY = "sweep_checkpoint"
 COLS = min(46, shutil.get_terminal_size((46, 24)).columns)
 _WAKE_HELD = False
