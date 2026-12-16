@@ -38,7 +38,7 @@ class Launcher:
         root.geometry("620x520")
         root.minsize(520, 440)
         tk.Label(root, text="RentaSweep", bg=BG, fg=TEXT, font=("Segoe UI", 24, "bold")).pack(anchor="w", padx=24, pady=(22, 0))
-        tk.Label(root, text="by RENTAGONE  |  v7.1.2", bg=BG, fg=ACCENT, font=("Segoe UI", 10)).pack(anchor="w", padx=24, pady=(0, 14))
+        tk.Label(root, text="by RENTAGONE  |  v1.0.0", bg=BG, fg=ACCENT, font=("Segoe UI", 10)).pack(anchor="w", padx=24, pady=(0, 14))
         card = tk.Frame(root, bg=CARD, padx=14, pady=14)
         card.pack(fill="both", expand=True, padx=24, pady=(0, 18))
         buttons = tk.Frame(card, bg=CARD)
