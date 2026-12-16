@@ -23,7 +23,7 @@ LEGACY_DIR = Path(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.pa
 
 
 def _legacy(name):
-    """Import a v7.1.2 module from client_v7_1, adding it to sys.path once."""
+    """Import a v1.0.0 module from client_v7_1, adding it to sys.path once."""
     try:
         return importlib.import_module(name)
     except ImportError:
