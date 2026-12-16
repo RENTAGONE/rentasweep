@@ -259,30 +259,65 @@ RS.ready(function () {
   var tabs = qs('#sample-tabs');
   var form = qs('#audit-form'), urlInput = qs('#a-url'), nicheInput = qs('#a-niche');
   var market = { country: 'US', city: 'Austin, TX' };
-  var MARKETS = [
-    { v: 'US|Austin, TX', l: 'United States / Austin, TX', h: 'AMERICAS' },
-    { v: 'US|New York, NY', l: 'United States / New York, NY', h: 'AMERICAS' },
-    { v: 'CA|Toronto, CA', l: 'Canada / Toronto', h: 'AMERICAS' },
-    { v: 'GB|Manchester, UK', l: 'United Kingdom / Manchester', h: 'EMEA' },
-    { v: 'AE|Dubai, AE', l: 'United Arab Emirates / Dubai', h: 'EMEA' },
-    { v: 'BD|Dhaka, BD', l: 'Bangladesh / Dhaka', h: 'APAC' },
-    { v: 'IN|Mumbai, IN', l: 'India / Mumbai', h: 'APAC' },
-    { v: 'SG|Singapore, SG', l: 'Singapore / Singapore', h: 'APAC' },
-    { v: 'PH|Manila, PH', l: 'Philippines / Manila', h: 'APAC' },
-    { v: 'AU|Sydney, AU', l: 'Australia / Sydney', h: 'APAC' }
+  var MARKET_ROWS = [
+    'US|Austin, TX|AMERICAS', 'US|Miami, FL|AMERICAS', 'US|New York, NY|AMERICAS', 'US|Los Angeles, CA|AMERICAS',
+    'US|Dallas, TX|AMERICAS', 'US|Chicago, IL|AMERICAS', 'US|Houston, TX|AMERICAS', 'US|Phoenix, AZ|AMERICAS',
+    'US|Seattle, WA|AMERICAS', 'US|Denver, CO|AMERICAS', 'CA|Toronto|AMERICAS', 'CA|Vancouver|AMERICAS',
+    'BR|Sao Paulo|AMERICAS', 'MX|Mexico City|AMERICAS',
+    'GB|London|EMEA', 'GB|Manchester|EMEA', 'GB|Birmingham|EMEA', 'AE|Dubai|EMEA', 'AE|Abu Dhabi|EMEA',
+    'DE|Berlin|EMEA', 'DE|Munich|EMEA', 'CH|Zurich|EMEA', 'NL|Amsterdam|EMEA', 'IE|Dublin|EMEA',
+    'SA|Riyadh|EMEA', 'SA|Jeddah|EMEA', 'QA|Doha|EMEA', 'ZA|Johannesburg|EMEA',
+    'SG|Singapore|APAC', 'AU|Sydney|APAC', 'AU|Melbourne|APAC', 'NZ|Auckland|APAC',
+    'PH|Clark / Pampanga|APAC', 'PH|Makati / Manila|APAC', 'PH|Cebu City|APAC',
+    'BD|Dhaka - Gulshan / Banani|APAC', 'BD|Dhaka - Uttara / Dhanmondi|APAC', 'BD|Chattogram|APAC',
+    'IN|Bengaluru|APAC', 'IN|Mumbai|APAC', 'IN|Delhi NCR|APAC', 'MY|Kuala Lumpur|APAC',
+    'JP|Tokyo|APAC', 'KR|Seoul|APAC', 'TH|Bangkok|APAC', 'VN|Ho Chi Minh City|APAC'
   ];
-  var NICHES = ['Law Firms', 'Commercial HVAC', 'Roofing & HVAC', 'Medical Offices', 'Med Spas', 'B2B Logistics', 'Real Estate', 'Auto Detailing', 'Home Services'];
+  var MARKETS = MARKET_ROWS.map(function (row) {
+    var p = row.split('|');
+    return { v: p[0] + '|' + p[1], l: p[1] + ' (' + p[0] + ')', h: p[2] || '' };
+  });
+  var NICHES = [
+    'Implant & Cosmetic Dentistry', 'Hair Transplant & Trichology', 'Aesthetic Dermatology & Laser',
+    'Plastic & Reconstructive Surgery', 'IVF & Fertility Centers', 'Corporate Law & M&A Chambers',
+    'Personal Injury & Litigation Law', 'Luxury Interior Design-Build', 'Custom Home Builders & Architects',
+    'Commercial Roofing & Restoration', 'Solar & Commercial Energy EPC', 'Automotive PPF & Ceramic Studios',
+    'Exotic & Luxury Auto Dealerships', 'B2B SaaS & Enterprise Software', 'Industrial Equipment & Manufacturing',
+    'Commercial Real Estate Brokerage',
+    'Multi-Location HVAC & Cooling', 'Commercial & Emergency Plumbing', 'Electrical & Solar Contractors',
+    'Orthopedic & Sports Rehab', 'Private Diagnostic & Imaging Centers', 'Psychiatry & Mental Health Clinics',
+    'Veterinary Specialty Hospitals', 'Residential Real Estate Developers', 'Property Management & HOA Firms',
+    'RMG & Export Buying Houses', 'B2B Freight & Supply Chain Logistics', 'Accounting, Audit & CPA Firms',
+    'Wealth Management & Financial Advisory', 'Cybersecurity & Managed IT (MSP)', 'Commercial Cleaning & Facility Ops',
+    'Private Aviation & Yacht Charter', 'Dental Laboratories & Supply', 'Construction & Heavy Civil Contractors',
+    'Architecture & Structural Engineering',
+    'General Family Dental', 'Orthodontics & Clear Aligners', 'Med Spa & Laser Hair Removal',
+    'Chiropractic & Physical Therapy', 'Optometry & LASIK Centers', 'Auto Repair & Collision Centers',
+    'Mobile Auto Detailing', 'Boutique Fitness, Pilates & CrossFit', 'Martial Arts & Combat Gyms',
+    'Private Schools & IELTS Academies', 'Study Abroad & Visa Consultancies', 'Wedding & Luxury Event Venues',
+    'Fine Dining & Hospitality Groups', 'Boutique Hotels & Resorts', 'Landscaping & Pool Construction',
+    'Pest Control & Home Inspection', 'Moving & Storage Companies', 'E-Commerce & D2C Brands',
+    'Commercial Printing & Packaging', 'Event Production & AV Rental', 'Security Guard & CCTV Systems',
+    'Cold Storage & Warehousing', 'B2B Staffing & Recruitment', 'Insurance Agencies & Brokers',
+    'Home Remodeling & Kitchens', 'Garage Door & Gate Automation', 'Water Damage & Mold Remediation',
+    'Tree Service & Arborists', 'Towing & Roadside Assistance', 'Storage Facilities'
+  ];
   var marketPicker = RS.picker({
-    label: 'Market or region', title: 'Market / region', filter: true, className: 'rs-pick',
-    value: 'US|Austin, TX', placeholder: 'Choose a market',
+    label: 'Market or region', title: 'Market / region', filter: true, allowCustom: true, className: 'rs-pick',
+    value: 'US|Austin, TX', placeholder: 'Choose or type any city',
     options: MARKETS.map(function (m) { return { value: m.v, label: m.l, hint: m.h }; }),
-    onChange: function (v) { var parts = String(v).split('|'); market.country = parts[0] || 'US'; market.city = parts[1] || ''; var cityEl = qs('#a-city'); if (cityEl) cityEl.value = market.city; }
+    onChange: function (v) {
+      var parts = String(v).split('|');
+      if (parts.length > 1) { market.country = parts[0] || ''; market.city = parts.slice(1).join('|'); }
+      else { market.country = ''; market.city = String(v); }
+      var cityEl = qs('#a-city'); if (cityEl) cityEl.value = market.city;
+    }
   });
   qs('#a-market').appendChild(marketPicker.el);
   var nichePicker = RS.picker({
-    label: 'Niche or vertical, highest ticket first', title: 'Niche / vertical', filter: true, className: 'rs-pick',
-    value: '', placeholder: 'Highest ticket first',
-    options: NICHES.map(function (n, i) { return { value: n, label: n, hint: i < 3 ? 'HIGH TICKET' : '' }; }),
+    label: 'Niche or vertical, highest ticket first', title: 'Niche / vertical', filter: true, allowCustom: true, className: 'rs-pick',
+    value: '', placeholder: 'Pick or type any niche',
+    options: NICHES.map(function (n, i) { return { value: n, label: n, hint: i < 16 ? 'GOD-TIER' : i < 35 ? 'COMMERCIAL' : '' }; }),
     onChange: function (v) { nicheInput.value = v; syncChips(); }
   });
   qs('#a-niche-pick').appendChild(nichePicker.el);
@@ -462,7 +497,7 @@ RS.ready(function () {
     qs('.rs-run-label', runBtn).textContent = 'Scanning...';
     status.textContent = 'Audit started for ' + n.host + '.';
     var succeeded = false;
-    RS.apiFetch('/api/sandbox', { query: { url: n.url, niche: nicheInput.value.trim(), country: market.country, city: market.city } }).then(function (r) {
+    RS.apiFetch('/api/sandbox', { method: 'POST', body: { url: n.url, niche: nicheInput.value.trim(), country: market.country, city: market.city } }).then(function (r) {
       var data = r.data || {};
       if (data.audit && typeof data.audit === 'object') {
         renderLive(data.audit, n.host, nicheInput.value.trim());
