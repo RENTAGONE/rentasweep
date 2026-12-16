@@ -641,7 +641,7 @@ RS.ready(function () {
   function loadBranches() {
     var body = qs('#br-body'), eb = qs('#br-error'), rb = qs('#refresh-branches');
     clearBox(eb); RS.kinetic.busy(rb, true); skeletonRows(body, 5, 2);
-    return RS.api.get('/api/branches/summary').then(function (r) {
+    return (secret ? adminFetch('/api/branches/summary') : RS.api.get('/api/branches/summary')).then(function (r) {
       var list = Array.isArray(r.data.branches) ? r.data.branches : []; body.textContent = '';
       if (!list.length) body.appendChild(emptyRow(5, 'No branches yet', 'Branches minted in the workspace appear here with their split payout.'));
       list.forEach(function (b) { body.appendChild(h('tr', null, h('td', { text: String(b.name || b.branch_name || b.branch_id || b.id || 'Branch') }), h('td', { class: 'num', text: String(num(b.leads, 0)) }), h('td', { class: 'num', text: String(num(b.pitched, 0)) }), h('td', { class: 'num', text: money(b.closed_value) }), h('td', { class: 'num', text: money(b.split_payout) }))); });
