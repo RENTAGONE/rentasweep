@@ -76,8 +76,8 @@ const env = {
   GATEWAY: "lemonsqueezy",
   PRICE_PRO: "$29/mo",
   PRICE_AGENCY: "$79/mo",
-  PAYMENTS_ENABLED: "false",
-  PUBLIC_SIGNUP_ENABLED: "false",
+  PAYMENTS_ENABLED: "true",
+  PUBLIC_SIGNUP_ENABLED: "true",
   EMAIL_AUTH_ENABLED: "false",
 };
 
