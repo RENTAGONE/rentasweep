@@ -1,19 +1,20 @@
 <!doctype html>
-<html lang="en" data-base="dark" data-accent="bubblegum">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<script>(function(){try{var d=document.documentElement,s=localStorage,t=s.getItem('rs_theme')||s.getItem('rs_theme_base');if(t!=='dark')t='light';d.setAttribute('data-theme',t);d.setAttribute('data-base',t);d.style.colorScheme=t;d.style.backgroundColor=t==='dark'?'#09090B':'#EEF1F6';}catch(e){var r=document.documentElement;r.setAttribute('data-theme','light');r.setAttribute('data-base','light');r.style.backgroundColor='#EEF1F6';}})();</script>
 <title>Verifying | RentaSweep</title>
 <meta name="description" content="Verifying your RentaSweep magic link or one time code.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#09090B">
-<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#EEF1F6">
+<meta name="color-scheme" content="light dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/styles.css">
 
 </head>
@@ -34,16 +35,13 @@
 
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="/" aria-label="Home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
-      <span data-brand>RentaSweep</span>
-    </a>
+    <a class="brand" href="/" aria-label="Home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="brand-word" data-brand>RentaSweep</span></a>
     <nav class="nav-links" aria-label="Primary">
       <a href="/docs">Docs</a>
       <a href="/login">Log In</a>
     </nav>
     <div class="nav-actions">
-      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
+      <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
       <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
       <a class="btn btn-primary" href="/signup">Start Free</a>
       <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -68,8 +66,19 @@
 </dialog>
 
 <main id="main">
-<div class="wrap auth-wrap">
-  <section class="panel auth-card wide" aria-labelledby="verify-h">
+<div class="auth-frame">
+  <aside class="auth-aside">
+    <img class="brand-lockup" src="/logo-lockup.svg" alt="RentaSweep by RENTAGONE" width="165" height="40">
+    <div>
+      <p class="rs-coord" style="margin-bottom:10px">Account security</p>
+      <h2>Verify your sign-in</h2>
+      <p>Enter the 6 digit code from your message to open the workspace.</p>
+    </div>
+    <ul><li>Each code works once</li><li>Magic links sign you in on their own</li><li>Codes expire after 15 minutes</li></ul>
+  </aside>
+  <div class="auth-main">
+    <a class="auth-brand-mobile brand" href="/" aria-label="RentaSweep home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="brand-word" data-brand>RentaSweep</span></a>
+    <section class="panel auth-card wide" aria-labelledby="verify-h">
     <div>
       <p class="eyebrow">Verification</p>
       <h1 id="verify-h">Checking your link</h1>
@@ -104,6 +113,7 @@
       <a class="link" href="/signup">Request access</a>
     </div>
   </section>
+  </div>
 </div>
 </main>
 
