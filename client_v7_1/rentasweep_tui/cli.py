@@ -237,7 +237,7 @@ def ensure_secret(app):
     if len(entered) < 16:
         return False
     app.secret = entered
-    if app.ui.confirm("Save it to the config file with mode 0600?", False):
+    if app.ui.ask_confirm("Save it to the config file with mode 0600?", False):
         settings.save_secret_to_config(app.config_path, entered)
     return True
 
