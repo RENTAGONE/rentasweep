@@ -267,7 +267,7 @@ class SessionTests(unittest.TestCase):
         api = demo.DemoApi(fast=True)
         payload, version = session.fetch_session(api, "a@b.co", "d" * 32, SECRET)
         self.assertEqual(len(payload["unlocked_packs"]), 20)
-        self.assertEqual(version, "7.1.2")
+        self.assertEqual(version, "1.0.0")
 
         class Tampered(demo.DemoApi):
             def _session(self, body, query):
@@ -444,7 +444,7 @@ class CliTests(unittest.TestCase):
     def test_version(self):
         code, out = self.run_cli(["--version"])
         self.assertEqual(code, 0)
-        self.assertIn("7.1.2", out)
+        self.assertIn("1.0.0", out)
 
     def test_demo_status_json(self):
         code, out = self.run_cli(["--demo", "--yes", "status", "--json"])
