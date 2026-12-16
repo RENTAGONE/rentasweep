@@ -742,7 +742,7 @@ def request_session(account, config=None, requested_country=""):
     }
 
 
-def update_banner(config=None, current_version="7.1.2"):
+def update_banner(config=None, current_version="1.0.0"):
     """Return a short remote update notice when the backend advertises a newer build."""
     config = config or {}
     latest = str(
