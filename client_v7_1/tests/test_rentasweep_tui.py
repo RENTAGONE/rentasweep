@@ -291,7 +291,7 @@ class SessionTests(unittest.TestCase):
             session.poll_pairing(api, "x", interval=0, max_polls=3, sleep=lambda s: None)
 
     def test_approval_url(self):
-        self.assertEqual(session.approval_url("https://a.example/", "RS-1234"), "https://a.example/workspace/device?code=RS-1234")
+        self.assertEqual(session.approval_url("https://a.example/", "RS-1234"), "https://a.example/device?code=RS-1234")
 
 
 class EngineTests(unittest.TestCase):
@@ -648,7 +648,7 @@ class WiredFrontendTests(unittest.TestCase):
         ingest_source = (ROOT / "rentasweep_tui" / "ingest.py").read_text(encoding="utf-8")
         session_source = (ROOT / "rentasweep_tui" / "session.py").read_text(encoding="utf-8")
         self.assertIn('BATCH_PATHS = ("/api/leads/sync", "/api/ingest", "/api/leads/batch")', ingest_source)
-        self.assertIn("/workspace/device?code=", session_source)
+        self.assertIn("/device?code=", session_source)
         self.assertIn("/api/auth/device/start", session_source)
         self.assertIn("/api/auth/device/poll", session_source)
         for route in ("/api/leads/sync", "/api/leads", "/api/dnc", "/api/auth/device/start", "/api/auth/device/poll", "/api/auth/device/approve"):
