@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RentaSweep">
+  <rect width="512" height="512" rx="112" fill="#07070A"/>
+  <g>
+    <path d="M142 100 H300 L368 168 V226 L310 284 L374 348 H302 L238 284 H192 V284 H142 Z M192 150 V234 H280 L316 198 V186 L294 150 Z" fill="#FF3B93" fill-rule="evenodd"/>
+    <path d="M142 206 L192 156 V314 H142 Z" fill="#FF3B93"/>
+    <path d="M142 352 L238 240 L262 214 A26 26 0 1 1 294 238 L212 352 Z" fill="#38BDF8"/>
+  </g>
+</svg>
