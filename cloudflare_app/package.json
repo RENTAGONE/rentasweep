@@ -1,6 +1,6 @@
 {
   "name": "rentasweep-cloud",
-  "version": "7.1.2",
+  "version": "1.0.0",
   "private": true,
   "description": "RentaSweep by RENTAGONE v7.1 Cloudflare Workers, D1 and portal",
   "type": "module",
