@@ -179,7 +179,7 @@ def push_crm(config, leads, timeout=15, log=None):
     url = str((config or {}).get("crm_webhook") or "").strip()
     if not url or not leads:
         return {"ok": False, "error": "crm webhook not set"}
-    payload = {"source": "RentaSweep", "version": "7.1.2", "rows": [lead_to_object(lead) for lead in leads]}
+    payload = {"source": "RentaSweep", "version": "1.0.0", "rows": [lead_to_object(lead) for lead in leads]}
     try:
         response = requests.post(url, json=payload, timeout=timeout)
         if 200 <= response.status_code < 300:
