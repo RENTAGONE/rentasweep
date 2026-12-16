@@ -146,7 +146,7 @@ class UI:
                 return value
             self.warn(problem)
 
-    def confirm(self, label, default=True):
+    def ask_confirm(self, label, default=True):
         choice = self.menu(label, [Option("Yes", True, "1"), Option("No", False, "2")], default=0 if default else 1)
         return bool(choice.value) if choice else False
 
