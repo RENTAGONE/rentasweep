@@ -26,7 +26,7 @@ Tests: 71 e2e (quota boundary, redaction, dedup normalization). Files: cloudflar
 
 ## Cycle 7 - Python Scraper & CLI Device-Code Auth Stress Test
 Status: VERIFIED_PASS
-Tests: python3 -m unittest discover (48), --doctor (26 checks, 0 failures), --version (7.1.2). Files: client_v7_1/auth_gatekeeper.py, main.py
+Tests: python3 -m unittest discover (48), --doctor (26 checks, 0 failures), --version (1.0.0). Files: client_v7_1/auth_gatekeeper.py, main.py
 
 ## Cycle 8 - Full RentaSweep Verification & Self-Cleaning QA
 Status: VERIFIED_PASS
