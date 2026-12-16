@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 136" role="img" aria-label="RentaSweep by RENTAGONE">
+  <rect width="560" height="136" rx="20" fill="#07070A"/>
+  <rect x="12" y="12" width="112" height="112" rx="22" fill="#0E0E13"/>
+  <g transform="translate(12 12) scale(0.21875)">
+    <path d="M142 100 H300 L368 168 V226 L310 284 L374 348 H302 L238 284 H192 V284 H142 Z M192 150 V234 H280 L316 198 V186 L294 150 Z" fill="#FF3B93" fill-rule="evenodd"/>
+    <path d="M142 206 L192 156 V314 H142 Z" fill="#FF3B93"/>
+    <path d="M142 352 L238 240 L262 214 A26 26 0 1 1 294 238 L212 352 Z" fill="#38BDF8"/>
+  </g>
+  <text x="146" y="72" font-family="'Space Grotesk', 'Inter', Arial, Helvetica, sans-serif" font-weight="700" font-size="47" letter-spacing="-1.4"><tspan fill="#FFFFFF">Renta</tspan><tspan fill="#FF3B9A">Sweep</tspan></text>
+  <text x="148" y="98" font-family="'JetBrains Mono', 'Inter', Arial, Helvetica, sans-serif" font-weight="600" font-size="14" letter-spacing="4" fill="#38BDF8">BY RENTAGONE</text>
+</svg>
