@@ -15,6 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -76,6 +77,9 @@
       <p class="field-error" id="field-error" role="alert" hidden></p>
       <div id="err" hidden></div>
       <p class="notice" id="result" data-tone="accent" role="status" hidden></p>
+      <div class="row-actions" id="paired-actions" hidden>
+        <a class="btn btn-primary btn-block" href="/workspace">Open Workspace</a>
+      </div>
       <div class="row-actions">
         <button class="btn btn-primary btn-send btn-block" type="submit" id="approve" data-manual>Approve Device</button>
         <button class="btn btn-ghost" type="button" id="deny">Deny</button>
@@ -210,6 +214,8 @@ RS.ready(function () {
       res.setAttribute('data-tone', 'accent');
       res.textContent = code + ' approved. Return to your terminal, it picks this up on its own.';
       res.hidden = false;
+      var pairedActions = qs('#paired-actions');
+      if (pairedActions) pairedActions.hidden = false;
       RS.toast.show('Device approved.', { type: 'ok', title: code });
       if (signedIn) RS.auth.me().then(function (m) { showSession(m.data); }).catch(function () { /* list refresh is optional */ });
       else {
