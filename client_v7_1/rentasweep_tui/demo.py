@@ -154,7 +154,7 @@ class DemoApi:
             time.sleep(0.05)
         route = {"/api/auth/device/start": self._start, "/api/auth/device/poll": self._poll,
                  "/api/session": self._session, "/api/leads/sync": self._sync, "/api/ingest": self._sync,
-                 "/api/health": lambda b, q: {"ok": True, "service": "rentasweep", "version": "7.1.2"},
+                 "/api/health": lambda b, q: {"ok": True, "service": "rentasweep", "version": "1.0.0"},
                  "/api/dnc": lambda b, q: self._dnc(method, b, q),
                  "/api/leads": self._leads}.get(path)
         if not route:
@@ -191,7 +191,7 @@ class DemoApi:
                                "referral_code": "RS-DEMO"},
                    "quota": {"plan": "PRO", "limit": 1500, "remaining": 1458, "daily_used": 12, "monthly_used": 42},
                    "unlocked_packs": demo_packs(), "billing_config": {}}
-        return {"ok": True, "payload": payload, "signature": canon.sign_payload(payload, self.secret), "latest_version": "7.1.2"}
+        return {"ok": True, "payload": payload, "signature": canon.sign_payload(payload, self.secret), "latest_version": "1.0.0"}
 
     def _sync(self, body, query):
         if self.fail_sync_times > 0:
