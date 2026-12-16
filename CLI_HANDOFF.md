@@ -30,7 +30,7 @@ the CLI and expect the Worker to answer.
    `/api/dnc`, `/api/sandbox`, `/api/auth/*`, `/api/payments/submit`, `/api/admin/*`.
    A Node CLI should call `/api/leads/sync` and may fall back to `/api/ingest` on a 404.
 4. `client_v7_1/markets/country_packs.json` is a buyer-side stub:
-   `{"version":"7.1.2","mode":"remote_only","packs":[]}`. The 20 real packs live in
+   `{"version":"1.0.0","mode":"remote_only","packs":[]}`. The 20 real packs live in
    `owner_data/country_packs.json` and are pushed to D1 through
    `POST /api/admin/packs`. A buyer build receives packs from the signed session response,
    never from the stub file.
@@ -63,7 +63,7 @@ lib/country-packs.json     optional local mirror of owner_data/country_packs.jso
 ```json
 {
   "name": "rentasweep-cli",
-  "version": "7.1.2",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "bin": { "rentasweep": "./cli.js", "rg": "./cli.js" },
@@ -81,7 +81,7 @@ Rules:
 - HMAC-SHA256 must produce lowercase hex. `node:crypto` `createHmac("sha256", secret)`
   returns lowercase hex by default. The Worker compares with `constantEqual`, so length
   and case matter.
-- `cloudflare_app/package.json` stays separate: `"type": "module"`, version 7.1.2,
+- `cloudflare_app/package.json` stays separate: `"type": "module"`, version 1.0.0,
   devDependency `wrangler ^4.0.0`. Do not add runtime dependencies to it for the CLI.
 
 ### 1.3 Installed dependencies
@@ -321,7 +321,7 @@ Reject empty values and the placeholders `change-me`, `placeholder`, `secret`,
 }
 ```
 
-Response: `{"ok":true,"payload":{...},"signature":"...","latest_version":"7.1.2"}`.
+Response: `{"ok":true,"payload":{...},"signature":"...","latest_version":"1.0.0"}`.
 `payload.unlocked_packs` is the pack array, `payload.account` has email, name, plan,
 license_key, referral_code, `payload.quota` has plan, limit, remaining, daily_used,
 monthly_used, `payload.billing_config` has plan prices and payment instructions.
@@ -380,14 +380,14 @@ Top level:
 
 ```json
 {
-  "version": "7.1.2",
+  "version": "1.0.0",
   "generated": "2026-11-30T00:00:00Z",
   "note": "Owner packs. Buyer builds receive packs from the signed session.",
   "packs": [ ]
 }
 ```
 
-The buyer stub is `{"version":"7.1.2","mode":"remote_only","packs":[]}`. The `mode` key is
+The buyer stub is `{"version":"1.0.0","mode":"remote_only","packs":[]}`. The `mode` key is
 only present in the stub. Accept both.
 
 ### 3.2 Pack object
@@ -700,7 +700,7 @@ Rules:
 `--doctor` must check and report, each on its own line:
 1. Node version 20 or newer.
 2. API base URL present and reachable via `GET /api/health`
-   (`{"ok":true,"service":"rentasweep","version":"7.1.2"}`).
+   (`{"ok":true,"service":"rentasweep","version":"1.0.0"}`).
 3. HMAC secret present, not a placeholder, and at least 16 characters.
 4. Account file exists, parses, has `plan`, and mode is `0600`.
 5. A signed `POST /api/session` round trip with a fresh nonce.
