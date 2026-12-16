@@ -106,16 +106,16 @@
     t.innerHTML = markup.trim();
     return t.content.firstChild;
   }
-  var SVG_ATTR = 'viewBox="0 0 24 24" aria-hidden="true" focusable="false"';
+  var SVG_ATTR = 'width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"';
   var ICONS = {
     plane: '<svg ' + SVG_ATTR + '><path d="M3.5 11.2 20.5 3.5l-7.2 17-2.4-7.4z"/><path d="M10.9 13.1 20.5 3.5"/></svg>',
     check: '<svg class="check" ' + SVG_ATTR + '><path pathLength="1" d="M5 12.5l4.6 4.6L19 7.5"/></svg>',
     copy: '<svg class="ico-copy" ' + SVG_ATTR + '><rect x="9" y="9" width="11" height="11" rx="1"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>',
     download: '<svg ' + SVG_ATTR + '><path d="M5 20h14"/><g class="arrow"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/></g></svg>',
     refresh: '<svg ' + SVG_ATTR + '><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
-    padlock: '<svg class="padlock" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7.5" rx="1.2"/><path class="shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
-    search: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
-    crosshair: '<svg viewBox="0 0 11 11" aria-hidden="true" focusable="false"><path class="m" d="M5.5 0V11M0 5.5H11"/><path class="o" d="M5.5 0V11M0 5.5H11"/></svg>'
+    padlock: '<svg class="padlock" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7.5" rx="1.2"/><path class="shackle" d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+    search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
+    crosshair: '<svg width="12" height="12" viewBox="0 0 11 11" aria-hidden="true" focusable="false"><path class="m" d="M5.5 0V11M0 5.5H11"/><path class="o" d="M5.5 0V11M0 5.5H11"/></svg>'
   };
   function icon(name) { return svgNode(ICONS[name]); }
 
@@ -1663,7 +1663,7 @@
     function open() {
       var q = '', rawQ = '';
       var list = h('div', { class: 'pick-list', role: 'listbox', 'aria-label': o.title || o.label || 'Options' });
-      var filter = (o.filter || o.allowCustom) ? h('input', { class: 'pick-filter', type: 'text', placeholder: o.allowCustom ? 'Search or type any value' : 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter options' }) : null;
+      var filter = (o.filter || o.allowCustom) ? h('input', { class: 'pick-filter', type: 'text', placeholder: o.allowCustom ? (o.filterPlaceholder || 'Search or type any custom value...') : 'Search', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter options' }) : null;
       var dlg = h('dialog', { class: 'dlg picker-dlg', 'aria-label': o.title || o.label || 'Options' },
         h('div', { class: 'dlg-grab', 'aria-hidden': 'true' }),
         o.title && mobile() ? h('div', { class: 'dlg-head' }, h('h2', { text: o.title })) : null,
@@ -1676,16 +1676,23 @@
         audio.play('tick');
         if (o.onChange) o.onChange(value);
       }
+      function hasExactOption() {
+        return options.some(function (opt) {
+          return String(opt.label || '').toLowerCase() === q || String(opt.value || '').toLowerCase() === q;
+        });
+      }
       function draw() {
         list.textContent = '';
-        if (o.allowCustom && rawQ) {
-          var customBtn = h('button', { class: 'pick-item pick-custom', type: 'button', role: 'option', 'aria-selected': String(current) === rawQ ? 'true' : 'false', 'data-custom': rawQ },
-            h('span', { text: 'Use custom: "' + rawQ + '"' }));
+        var showCustom = o.allowCustom && rawQ.length >= 2 && !hasExactOption();
+        if (showCustom) {
+          var customBtn = h('button', { class: 'pick-item is-custom', type: 'button', role: 'option', 'aria-selected': String(current) === rawQ ? 'true' : 'false', 'data-custom': rawQ },
+            h('span', { class: 'pick-custom-label', text: 'Use custom: "' + rawQ + '"' }),
+            h('span', { class: 'pick-custom-badge', text: 'CUSTOM' }));
           customBtn.addEventListener('click', function () { applyCustom(rawQ); });
           list.appendChild(customBtn);
         }
         var shown = options.filter(function (opt) { return !q || (opt.label + ' ' + (opt.hint || '')).toLowerCase().indexOf(q) > -1; });
-        if (!shown.length && !(o.allowCustom && rawQ)) list.appendChild(h('p', { class: 'pick-empty', text: 'No match' }));
+        if (!shown.length && !showCustom) list.appendChild(h('p', { class: 'pick-empty', text: 'No match' }));
         shown.forEach(function (opt) {
           var on = String(opt.value) === String(current);
           var b = h('button', { class: 'pick-item', type: 'button', role: 'option', 'aria-selected': on ? 'true' : 'false', 'data-value': String(opt.value) },
@@ -1702,7 +1709,12 @@
       if (filter) {
         filter.addEventListener('input', function () { rawQ = filter.value.trim(); q = rawQ.toLowerCase(); draw(); });
         filter.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' && o.allowCustom && rawQ) { e.preventDefault(); applyCustom(rawQ); }
+          if (e.key !== 'Enter' || !o.allowCustom || rawQ.length < 2) return;
+          var focused = document.activeElement;
+          var focusedOption = focused && focused.classList && focused.classList.contains('pick-item') ? focused : null;
+          if (focusedOption && !focusedOption.classList.contains('is-custom')) return;
+          if (hasExactOption()) return;
+          e.preventDefault(); applyCustom(rawQ);
         });
       }
       dlg.addEventListener('keydown', function (e) {
@@ -1761,7 +1773,8 @@
       var account = r.account || r.number || r.address || r.wallet || r.handle || r.value || r.email || '';
       var note = r.note || r.instructions || r.description || '';
       if (r.enabled === false) return;
-      out.push({ name: String(name), account: String(account), note: String(note) });
+      var configured = r.configured !== false && String(account).trim().length > 0;
+      out.push({ name: String(name), account: String(account), number: String(r.number || account || ''), configured: configured, note: String(note) });
     }
     if (Array.isArray(raw)) raw.forEach(function (r) { push(r); });
     else if (raw && typeof raw === 'object') Object.keys(raw).forEach(function (k) { push(raw[k], k); });
@@ -1777,13 +1790,16 @@
     var box = h('div', { class: 'pay-block' });
     if (text) box.appendChild(h('p', { class: 'pay-text', text: text }));
     if (rail) {
-      if (rail.note) box.appendChild(h('p', { class: 'pay-text', text: rail.note }));
-      if (rail.account) {
+      if (rail.account && rail.configured) {
+        if (rail.note) box.appendChild(h('p', { class: 'pay-text', text: rail.note }));
         var btn = h('button', { class: 'btn btn-copy btn-sm', type: 'button', text: 'Copy' });
         btn._rsCopy = function () { return rail.account; };
         box.appendChild(h('div', { class: 'pay-row' }, h('span', { text: rail.name }), h('code', { text: rail.account }), btn));
-      } else if (!rail.note) {
-        box.appendChild(h('p', { class: 'pay-text', text: 'Contact support@rentasweep.com for live number' }));
+      } else {
+        var liveNote = rail.note || 'Live number via support@rentasweep.com';
+        box.appendChild(h('p', { class: 'pay-text', text: liveNote }));
+        var disabledBtn = h('button', { class: 'btn btn-copy btn-sm', type: 'button', disabled: true, text: 'Unavailable' });
+        box.appendChild(h('div', { class: 'pay-row' }, h('span', { text: rail.name }), h('code', { text: 'Live number via support@rentasweep.com' }), disabledBtn));
       }
     }
     container.appendChild(box);
