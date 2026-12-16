@@ -8,14 +8,17 @@
 // that the sandbox sample path is exercised without a url so it never fetches.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../cloudflare_app/src/worker.js";
 import { auditLead, classifyPhone, extractOwnerCandidates, hasPackPreset, rankChannels } from "../cloudflare_app/src/audit_engine.js";
+import { workspaceHtml, hqHtml, pageHtml } from "../cloudflare_app/src/html_assets.js";
 import { makeD1, openDatabase, seedPacks } from "./lib/d1_sqlite.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const publicDir = join(here, "..", "cloudflare_app", "public");
+const hasPublicFrontend = existsSync(publicDir);
 const schema = readFileSync(join(here, "..", "cloudflare_app", "schema.sql"), "utf8");
 
 const HOST = "https://rentasweep.test";
@@ -123,7 +126,7 @@ const env = {
   DB: makeD1(db),
   SESSION_HMAC_SECRET: SECRET,
   ADMIN_SECRET: ADMIN,
-  LATEST_VERSION: "7.1.2",
+  LATEST_VERSION: "1.0.0",
   LS_WEBHOOK_SECRET: LS_SECRET,
   DISCORD_WEBHOOK: "",
   PUBLIC_ORIGIN: HOST,
@@ -174,7 +177,7 @@ let firstSession = null;
   const data = await response.json();
   check("session ok flag", data.ok === true);
   check("plan is FREE for a new email", data.payload.account.plan === "FREE");
-  check("latest version advertised", data.payload.latest_version === "7.1.2");
+  check("latest version advertised", data.payload.latest_version === "1.0.0");
   check("quota limit is 15", data.payload.quota.limit === 15);
   check("one pack unlocked", data.payload.unlocked_packs.length === 1);
   const zones = data.payload.unlocked_packs[0].zones;
@@ -545,7 +548,7 @@ async function score(leads) {
   check("install.sh points at rentasweep-releases", shellBody.includes("RENTAGONE/rentasweep-releases") && !shellBody.toLowerCase().includes("renta" + "scout"));
   check("install.sh handles macOS with an isolated venv", shellBody.includes("Darwin") && shellBody.includes("python3") && shellBody.includes(".rentasweep/venv") && shellBody.includes(".local/bin/rentasweep"));
   check("install.sh avoids Linux package managers and uses pbcopy/open cleanly", !shellBody.includes("apt-get") && !shellBody.includes(" pkg ") && shellBody.includes("pbcopy") && shellBody.includes("open "));
-  check("install.sh mentions the version", shellBody.includes("7.1.2"));
+  check("install.sh mentions the version", shellBody.includes("1.0.0"));
 
   const ps1 = await request(env, "/install.ps1");
   const ps1Body = await ps1.text();
@@ -554,7 +557,7 @@ async function score(leads) {
 
   const health = await request(env, "/api/health");
   const healthBody = await health.json();
-  check("health endpoint", health.status === 200 && healthBody.version === "7.1.2");
+  check("health endpoint", health.status === 200 && healthBody.version === "1.0.0");
 
   const preflight = await worker.fetch(
     new Request(HOST + "/api/session", { method: "OPTIONS", headers: { origin: HOST } }),
@@ -941,13 +944,15 @@ async function cookieFor(email) {
   check("lead carries RECEPTION tag", tagsJson.includes("RECEPTION"), tagsJson.slice(0, 160));
   check("lead carries DIRECT_MOBILE tag", tagsJson.includes("DIRECT_MOBILE"), tagsJson.slice(0, 160));
 
-  const ui = readFileSync(join(here, "..", "cloudflare_app", "public", "ui.js"), "utf8");
-  check("ui.js shares sniper labels", ui.includes("'AD BURN'") && ui.includes("'RICH NO SITE'") && ui.includes("'DIRECT MOBILE'") && ui.includes("'RECEPTION'"));
-  const ws = readFileSync(join(here, "..", "cloudflare_app", "public", "workspace.html"), "utf8");
-  check("workspace pre-fills the pair code", ws.includes("state.pendingCode") && ws.includes("openCliPairing") && ws.includes("RS-[A-Z0-9]{3,8}"));
-  check("workspace focuses Approve after the code arrives", ws.includes("qs('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
-  check("workspace calls the real device approval endpoint", ws.includes("/api/auth/device/approve"));
-  check("workspace renders config payment rails", ws.includes("up-pay") && ws.includes("RS.config()") && ws.includes("RS.paymentRails"));
+  if (hasPublicFrontend) {
+    const ui = readFileSync(join(publicDir, "ui.js"), "utf8");
+    check("ui.js shares sniper labels", ui.includes("'AD BURN'") && ui.includes("'RICH NO SITE'") && ui.includes("'DIRECT MOBILE'") && ui.includes("'RECEPTION'"));
+    const ws = readFileSync(join(publicDir, "workspace.html"), "utf8");
+    check("workspace pre-fills the pair code", ws.includes("state.pendingCode") && ws.includes("openCliPairing") && ws.includes("RS-[A-Z0-9]{3,8}"));
+    check("workspace focuses Approve after the code arrives", ws.includes("qs('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
+    check("workspace calls the real device approval endpoint", ws.includes("/api/auth/device/approve"));
+    check("workspace renders config payment rails", ws.includes("up-pay") && ws.includes("RS.config()") && ws.includes("RS.paymentRails"));
+  }
 }
 
 // ------------------------------------------------ integration pass v2 wiring
@@ -1096,24 +1101,24 @@ async function cookieFor(email) {
   });
   check("device approve works right after inline sign in", approveB.status === 200 && (await approveB.json()).approved === true);
 
-  // Clean HTML routes resolve to the matching files and unknown paths get 404.
+  // Clean HTML routes resolve to the server-rendered template snapshots and
+  // unknown paths get the branded 404.
   const cleanRoutes = {
-    "/login": "login.html", "/signup": "signup.html", "/verify": "verify.html",
-    "/logout": "logout.html", "/device": "device.html", "/workspace": "workspace.html",
-    "/hq": "hq.html", "/docs": "docs.html", "/changelog": "changelog.html",
-    "/status": "status.html", "/privacy": "privacy.html", "/terms": "terms.html",
+    "/login": pageHtml["/login"], "/signup": pageHtml["/signup"], "/verify": pageHtml["/verify"],
+    "/logout": pageHtml["/logout"], "/device": pageHtml["/device"], "/workspace": workspaceHtml,
+    "/hq": hqHtml, "/docs": pageHtml["/docs"], "/changelog": pageHtml["/changelog"],
+    "/status": pageHtml["/status"], "/privacy": pageHtml["/privacy"], "/terms": pageHtml["/terms"],
   };
   let cleanOk = true;
-  for (const [cleanPath, fileName] of Object.entries(cleanRoutes)) {
+  for (const [cleanPath, want] of Object.entries(cleanRoutes)) {
     const res = await request(env, cleanPath);
     const body = await res.text();
-    const want = readFileSync(join(here, "..", "cloudflare_app", "public", fileName), "utf8");
     if (res.status !== 200 || !String(res.headers.get("content-type")).includes("text/html") || body !== want) {
       cleanOk = false;
       console.log("route mismatch", cleanPath, res.status);
     }
   }
-  check("all twelve clean HTML paths serve their matching file", cleanOk);
+  check("all twelve clean HTML paths serve their matching template", cleanOk);
   const missing = await request(env, "/this-route-does-not-exist");
   const missingBody = await missing.text();
   check("unknown route serves the branded 404 page", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep"), missingBody.slice(0, 120));
@@ -1125,7 +1130,7 @@ async function cookieFor(email) {
   // Sandbox rate limit response maps to limited, not down.
   const wrangler = readFileSync(join(here, "..", "cloudflare_app", "wrangler.toml"), "utf8");
   check("wrangler serves 404.html on unknown routes", wrangler.includes('not_found_handling = "404-page"'));
-  const statusPage = readFileSync(join(here, "..", "cloudflare_app", "public", "status.html"), "utf8");
+  const statusPage = pageHtml["/status"];
   check("status page maps 429 to limited", statusPage.includes("RATE_LIMITED") && statusPage.includes("e.status === 429") && statusPage.includes("'limited'"));
   let limited = false;
   for (let i = 0; i < 15 && !limited; i += 1) {
@@ -1138,31 +1143,35 @@ async function cookieFor(email) {
   check("sandbox rate limit answers 429 with RATE_LIMITED code", limited);
 
   // Legal copy carries a real support email and explicit refund terms.
-  const privacy = readFileSync(join(here, "..", "cloudflare_app", "public", "privacy.html"), "utf8");
-  const terms = readFileSync(join(here, "..", "cloudflare_app", "public", "terms.html"), "utf8");
+  const privacy = pageHtml["/privacy"];
+  const terms = pageHtml["/terms"];
   check("privacy lists the support email", privacy.includes("support@rentasweep.com"));
   check("terms lists the support email", terms.includes("support@rentasweep.com"));
   check("terms carry an explicit refund policy", terms.includes("Refund policy") && terms.includes("14 days") && terms.includes("7 days") && terms.includes("10 business days"));
 
-  // Source hygiene across the shipped v2 frontend.
-  const publicDir = join(here, "..", "cloudflare_app", "public");
-  const publicFiles = readdirSync(publicDir).filter((f) => /\.(html|css|js|json|svg)$/.test(f));
-  let clean = true;
-  for (const name of publicFiles) {
-    const text = readFileSync(join(publicDir, name), "utf8");
-    if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
-    if (/linear-gradient|radial-gradient|conic-gradient/i.test(text)) { clean = false; console.log("gradient", name); }
-    if (/#10b981/i.test(text)) { clean = false; console.log("old green", name); }
-    if (/<select[\s>]/i.test(text)) { clean = false; console.log("native select", name); }
-    if (/(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(/i.test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
-    if (text.toLowerCase().includes("renta" + "scout") || /dentist|dental|clinic/i.test(text)) { clean = false; console.log("banned word", name); }
+  // Source hygiene checks need the v2 frontend files. They run in the full
+  // repo and are skipped when only the backend archive is unpacked.
+  if (hasPublicFrontend) {
+    const publicFiles = readdirSync(publicDir).filter((f) => /\.(html|css|js|json|svg)$/.test(f));
+    let clean = true;
+    for (const name of publicFiles) {
+      const text = readFileSync(join(publicDir, name), "utf8");
+      if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
+      if (/linear-gradient|radial-gradient|conic-gradient/i.test(text)) { clean = false; console.log("gradient", name); }
+      if (/#10b981/i.test(text)) { clean = false; console.log("old green", name); }
+      if (/<select[\s>]/i.test(text)) { clean = false; console.log("native select", name); }
+      if (/(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(/i.test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
+      if (text.toLowerCase().includes("renta" + "scout") || /dentist|dental|clinic/i.test(text)) { clean = false; console.log("banned word", name); }
+    }
+    check("v2 frontend is free of banned markup, dashes and old brand", clean);
+    const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
+    check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
+    const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
+    check("device page calls the same approval endpoint", devicePage.includes("/api/auth/device/approve"));
+    check("ui.js sends the session email on every API call", uiSource.includes("url.pathname.indexOf('/api/') === 0"));
+  } else {
+    console.log("note: cloudflare_app/public not present, frontend source checks skipped");
   }
-  check("v2 frontend is free of banned markup, dashes and old brand", clean);
-  const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
-  check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
-  const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
-  check("device page calls the same approval endpoint", devicePage.includes("/api/auth/device/approve"));
-  check("ui.js sends the session email on every API call", uiSource.includes("url.pathname.indexOf('/api/') === 0"));
 }
 
 // --------------------------------------------------------------------- done
