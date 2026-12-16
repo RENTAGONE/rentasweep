@@ -698,7 +698,7 @@ async function handleSession(env, ctx, request) {
       bound: MAX_DEVICES,
       reset_hint: "Ask support to reset a device slot.",
     },
-    latest_version: String(env.LATEST_VERSION || "7.1.2"),
+    latest_version: String(env.LATEST_VERSION || "1.0.0"),
     update_notice: String(env.UPDATE_NOTICE || ""),
     issued_at: nowIso(),
     signing_key: key.slice(0, 16),
@@ -2463,7 +2463,7 @@ async function handleAgencyProfile(env, request) {
 
 // ---------------------------------------------------------------- proof card
 
-const PROOF_CSS = "body{margin:0;background:#0A0A0B;color:#FAFAFA;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}.card{max-width:640px;margin:48px auto;padding:32px;background:#131316;border:1px solid #26262B;border-radius:16px}.k{color:#8E8E98;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.v{font-size:18px;font-weight:600;margin-top:4px}.score{font-size:48px;font-weight:700;color:#FF4F00}.w{color:#8E8E98;font-size:12px;margin-top:24px}.tag{display:inline-block;margin:4px 6px 0 0;padding:3px 9px;border-radius:999px;border:1px solid #26262B;color:#10B981;font-size:12px}";
+const PROOF_CSS = "*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#EEF1F6;color:#09090B;font:400 15px/1.6 'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}.wrap{max-width:680px;margin:0 auto;padding:24px 18px 32px}.sheet{background:#FFFFFF;border:1px solid #D8DFE9;border-radius:10px;padding:24px;box-shadow:0 1px 2px rgba(9,9,11,.05),0 8px 24px rgba(15,23,42,.06)}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #D8DFE9}.brandmark{display:inline-flex;align-items:center;gap:9px;color:#09090B;text-decoration:none;font:700 16px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.brandmark img{display:block;width:28px;height:28px;border-radius:6px;object-fit:contain;flex:none}.brieftag{font:600 10px/1.35 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280;text-align:right}.biz{margin:18px 0 0;font:700 26px/1.15 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.03em;color:#09090B;overflow-wrap:anywhere}.bizmeta{margin:6px 0 0;font:500 12px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;color:#6B7280;overflow-wrap:anywhere}.scoreblock{margin-top:20px;padding:16px;background:#F7F9FC;border:1px solid #D8DFE9;border-radius:8px}.scoretop{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.score{font:700 44px/0.95 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:#09090B}.score small{font:500 15px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:0;color:#6B7280}.scorelabel{font:600 10px/1.25 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280;text-align:right;padding-bottom:5px}.bar{height:6px;margin-top:14px;background:#E3E7EF;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:#E62E88;border-radius:99px}.k{margin:22px 0 0;font:600 10.5px/1.2 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.tag{display:inline-flex;align-items:center;min-height:26px;padding:0 8px;border-radius:4px;border:1px solid #D8DFE9;background:#F7F9FC;color:#4B5563;font:600 11px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.tag-ice{background:rgba(2,132,199,.08);border-color:rgba(2,132,199,.26);color:#0284C7}.tag-pink{background:rgba(230,46,136,.08);border-color:rgba(230,46,136,.28);color:#E62E88}.leaklist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:0}.leaklist li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #E3E7EF;font-size:14px;line-height:1.55;color:#09090B}.leaklist li:last-child{border-bottom:0}.leaknum{font:700 11px/1.9 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.06em;color:#0284C7}.leak{margin:12px 0 0;font-size:14.5px;line-height:1.6;color:#4B5563}.bench{margin:12px 0 0;padding:10px 12px;background:#F7F9FC;border:1px solid #D8DFE9;border-radius:6px;color:#4B5563;font-size:12.5px;line-height:1.5}.notice{margin:12px 0 0;padding:10px 12px;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:6px;color:#B45309;font-size:13px}.ctarow{display:flex;margin-top:20px}.cta{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 20px;border-radius:6px;background:#E62E88;color:#FFFFFF;text-decoration:none;font:600 15px/1 'Inter',system-ui,sans-serif;border:1px solid #E62E88;box-shadow:inset 0 1px 0 0 rgba(255,255,255,.28)}.cta-dark{background:#09090B;color:#FFFFFF;border-color:#09090B;box-shadow:none}.prepared{margin:14px 0 0;color:#4B5563;font-size:13px}.footer{margin-top:18px;padding-top:14px;border-top:1px solid #D8DFE9;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.viral{display:inline-flex;align-items:center;gap:7px;color:#4B5563;text-decoration:none;font:600 11.5px/1.2 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.viral img{display:block;width:18px;height:18px;border-radius:4px}.footnote{color:#6B7280;font:500 10.5px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.missing{max-width:440px;margin:64px auto;padding:24px;background:#FFFFFF;border:1px solid #D8DFE9;border-radius:10px;text-align:center;color:#09090B}.missing img{width:32px;height:32px;border-radius:7px}.missing p{margin:10px 0 0;color:#4B5563;font-size:14px}@media(max-width:420px){.wrap{padding:18px 12px 28px}.sheet{padding:18px}.biz{font-size:22px}.score{font-size:44px}}\nhtml[data-theme=\"dark\"] body{background:#09090B;color:#F6F7FA}\nhtml[data-theme=\"dark\"] .sheet,html[data-theme=\"dark\"] .missing{background:#15161D;border-color:#2A2D3B;color:#F6F7FA;box-shadow:inset 0 1px 0 0 rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35)}\nhtml[data-theme=\"dark\"] .brandbar{border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .brandmark,html[data-theme=\"dark\"] .biz,html[data-theme=\"dark\"] .score,html[data-theme=\"dark\"] .leaklist li{color:#F6F7FA}\nhtml[data-theme=\"dark\"] .bizmeta,html[data-theme=\"dark\"] .score small,html[data-theme=\"dark\"] .scorelabel,html[data-theme=\"dark\"] .k,html[data-theme=\"dark\"] .brieftag,html[data-theme=\"dark\"] .footnote{color:#9CA3AF}\nhtml[data-theme=\"dark\"] .scoreblock,html[data-theme=\"dark\"] .tag,html[data-theme=\"dark\"] .bench{background:#1D1F29;border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .tag,html[data-theme=\"dark\"] .bench,html[data-theme=\"dark\"] .leak,html[data-theme=\"dark\"] .prepared,html[data-theme=\"dark\"] .missing p,html[data-theme=\"dark\"] .viral{color:#C9CEDA}\nhtml[data-theme=\"dark\"] .tag-ice{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.34);color:#38BDF8}\nhtml[data-theme=\"dark\"] .bar{background:#222430}\nhtml[data-theme=\"dark\"] .bar i,html[data-theme=\"dark\"] .cta{background:#FF3B9A;border-color:#FF3B9A}\nhtml[data-theme=\"dark\"] .cta-dark{background:#F6F7FA;border-color:#F6F7FA;color:#09090B}\nhtml[data-theme=\"dark\"] .leaklist li,html[data-theme=\"dark\"] .footer{border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .leaknum{color:#38BDF8}";
 
 function escapeHtml(value) {
   return String(value == null ? "" : value)
@@ -2476,6 +2476,7 @@ function escapeHtml(value) {
 
 async function handleProofCard(env, ctx, request, proofId) {
   const brand = brandName(env);
+  const origin = String(request.headers.get("origin") || "").replace(/\/$/, "");
   const userAgent = String(request.headers.get("user-agent") || "");
   // Owner only preview. Every other plan cannot change the card gating.
   let planOverride = "";
@@ -2509,27 +2510,64 @@ async function handleProofCard(env, ctx, request, proofId) {
   if (cached) return cached;
   const lead = await env.DB.prepare("SELECT * FROM leads WHERE proof_id = ?").bind(proofId).first();
   if (!lead) {
-    const notFound = new Response("<html><body style='background:#0A0A0B;color:#FAFAFA;font-family:system-ui;text-align:center;padding-top:120px'>Proof card not found on " + escapeHtml(brand) + "</body></html>", { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
-    return notFound;
+    const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><img src='/logo.png' width='32' height='32' alt=''><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
+    return new Response(missingHtml, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
   }
-  const owner = await env.DB.prepare("SELECT plan, agency_name, booking_url, status FROM users WHERE id = ?").bind(lead.user_id).first();
+  const owner = await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email FROM users WHERE id = ?").bind(lead.user_id).first();
   const plan = planOverride || normalPlan(owner && owner.plan);
   const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
   const suspended = String((owner && owner.status) || "active") !== "active";
   let flags = [];
   try { flags = JSON.parse(lead.defect_flags_json || "[]"); } catch (e) { flags = []; }
   const codes = flags.map((f) => String((f && f.code) || f || "")).filter(Boolean);
-  const tags = flags.slice(0, 6).map((f) => "<span class='tag'>" + escapeHtml(f.label || f.code || f) + "</span>").join("");
-  const impacts = codes.map((c) => MONEY_LEAK_TEXT[c]).filter(Boolean).slice(0, 3);
+  const impacts = codes.map((c) => MONEY_LEAK_TEXT[c]).filter(Boolean).slice(0, 4);
   const moneyLeak = String(lead.money_leak_summary || "").trim() || impacts.join(" ") || "No verifiable conversion problem found in the audited page.";
   const benchmark = paid ? String(lead.benchmark_line || "").trim() : "";
   const booking = /^https?:\/\//i.test(String((owner && owner.booking_url) || "")) ? String(owner.booking_url) : "";
-  const badge = paid
-    ? (owner && owner.agency_name ? "<div class='w'>Prepared by " + escapeHtml(owner.agency_name) + "</div>" : "") +
-      (booking ? "<a class='cta' href='" + escapeHtml(booking) + "'>Book a call</a>" : "")
-    : "<a class='cta' href='/'>Audited with " + escapeHtml(brand) + "</a>";
-  const notice = suspended ? "<p class='w'>This report is unavailable while the account is suspended.</p>" : "";
-  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><style>" + PROOF_CSS + ".leak{font-size:15px;line-height:1.5;margin-top:6px;color:#D4D4D8}.bench{color:#8E8E98;font-size:12px;margin-top:14px}.cta{display:inline-block;margin-top:24px;padding:9px 14px;border-radius:8px;border:1px solid #FF4F00;color:#FF4F00;text-decoration:none;font-size:13px}</style></head><body><div class='card'><div class='k'>Website money leak audit</div><div class='v'>" + escapeHtml(lead.business_name || "Business") + "</div><div class='k' style='margin-top:24px'>Friction score</div><div class='score'>" + intOrZero(lead.friction_score) + "<span style='font-size:18px;color:#8E8E98'>/100</span></div>" + (tags ? "<div style='margin-top:16px'>" + tags + "</div>" : "") + "<div class='k' style='margin-top:20px'>What this costs</div><div class='leak'>" + escapeHtml(moneyLeak) + "</div>" + (benchmark ? "<div class='bench'>" + escapeHtml(benchmark) + "</div>" : "") + notice + badge + "</div></body></html>";
+  const bookingMail = "mailto:" + String((owner && owner.email) || "support@rentasweep.com") + "?subject=" + encodeURIComponent("Website audit follow-up");
+  const score = Math.max(0, Math.min(100, intOrZero(lead.friction_score)));
+  const primaryChannel = String(lead.primary_channel || "").trim();
+  const techStack = String(lead.tech_stack || "").trim();
+  const chipItems = [];
+  if (primaryChannel && primaryChannel !== "none") {
+    chipItems.push("<span class='tag tag-ice'>Primary channel: " + escapeHtml(primaryChannel) + "</span>");
+  }
+  techStack.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 4).forEach((t) => {
+    chipItems.push("<span class='tag tag-ice'>" + escapeHtml(t) + "</span>");
+  });
+  flags.slice(0, 6).forEach((f) => {
+    const label = String((f && (f.label || f.code)) || f || "").trim();
+    if (label) chipItems.push("<span class='tag'>" + escapeHtml(label) + "</span>");
+  });
+  const leakItems = impacts.length
+    ? "<ul class='leaklist'>" + impacts.map((x, i) => "<li><span class='leaknum'>" + String(i + 1).padStart(2, "0") + "</span><span>" + escapeHtml(x) + "</span></li>").join("") + "</ul>"
+    : "";
+  const leakPara = !impacts.length || (String(lead.money_leak_summary || "").trim() && moneyLeak !== impacts.join(" "))
+    ? "<p class='leak'>" + escapeHtml(moneyLeak) + "</p>"
+    : "";
+  const prepared = paid && owner && owner.agency_name
+    ? "<p class='prepared'>Prepared by " + escapeHtml(owner.agency_name) + "</p>"
+    : "";
+  const cta = paid
+    ? "<div class='ctarow'><a class='cta' href='" + escapeHtml(booking || bookingMail) + "'>Book a call</a></div>"
+    : "<div class='ctarow'><a class='cta cta-dark' href='/'>Audit your own website</a></div>";
+  const viral = paid
+    ? ""
+    : "<div class='footer'><a class='viral' href='/'><img src='/logo.png' width='18' height='18' alt=''>Audited with " + escapeHtml(brand) + "</a><span class='footnote'>Public proof card</span></div>";
+  const notice = suspended ? "<p class='notice'>This report is unavailable while the account is suspended.</p>" : "";
+  const metaLine = [lead.niche, lead.zone, lead.country].map((v) => String(v || "").trim()).filter(Boolean).join(" | ");
+  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><script>(function(){try{var t=localStorage.getItem('rs_theme')||localStorage.getItem('rs_theme_base');if(t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><link rel='preconnect' href='https://fonts.googleapis.com'><link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap'><style>" + PROOF_CSS + "</style></head><body>" +
+    "<div class='wrap'><main class='sheet'>" +
+    "<div class='brandbar'><a class='brandmark' href='/'><img src='/logo.png' width='28' height='28' alt=''><span>" + escapeHtml(brand) + "</span></a><div class='brieftag'>Executive forensic<br>audit brief</div></div>" +
+    "<h1 class='biz'>" + escapeHtml(lead.business_name || "Business") + "</h1>" +
+    (metaLine ? "<p class='bizmeta'>" + escapeHtml(metaLine) + "</p>" : "") +
+    "<section class='scoreblock'><div class='scoretop'><div class='score'>" + score + "<small> / 100</small></div><div class='scorelabel'>Friction score<br>lower is better</div></div><div class='bar'><i style='width:" + score + "%'></i></div></section>" +
+    (chipItems.length ? "<div class='chips'>" + chipItems.join("") + "</div>" : "") +
+    "<h2 class='k'>What this costs</h2>" + leakItems + leakPara +
+    (benchmark ? "<p class='bench'>" + escapeHtml(benchmark) + "</p>" : "") +
+    notice + prepared + cta +
+    viral +
+    "</main></div></body></html>";
   const response = new Response(html, { status: suspended ? 403 : 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "x-app-brand": brand, "x-preview-tier": plan } });
   if (ctx && ctx.waitUntil && !suspended) {
     ctx.waitUntil(cachePut(cacheKey, response.clone()));
@@ -2543,7 +2581,15 @@ async function handleUpgradeRequest(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const email = String(payload.email || "").trim().toLowerCase();
-  const user = email ? await findUser(env, email) : await sessionUser(env, request);
+  let user = email ? await findUser(env, email) : await sessionUser(env, request);
+  if (!user && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', 'FREE', 1, 1, 'active', ?, ?)"
+      ).bind(email, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+    } catch (err) {}
+    user = await findUser(env, email);
+  }
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 404);
   const plan = normalPlan(payload.plan || payload.requested_plan || "PRO");
   if (String(env.PAYMENTS_ENABLED || "false") === "true") {
@@ -2808,7 +2854,7 @@ async function handleApi(env, ctx, request) {
   const path = url.pathname;
 
   if (request.method === "GET" && path === "/api/health") {
-    return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "7.1.2") });
+    return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "1.0.0") });
   }
   if (request.method === "GET" && path === "/api/config") {
     const proPrice = String(env.PRICE_PRO || "$29/mo");
@@ -2822,7 +2868,7 @@ async function handleApi(env, ctx, request) {
     return json({
       ok: true,
       brand: brandName(env),
-      latest_version: String(env.LATEST_VERSION || "7.1.2"),
+      latest_version: String(env.LATEST_VERSION || "1.0.0"),
       support_email: String(env.SUPPORT_EMAIL || "support@rentasweep.com"),
       payment_instructions: String(
         env.PAYMENT_INSTRUCTIONS ||
