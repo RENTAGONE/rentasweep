@@ -180,7 +180,7 @@ class PlainUI:
             return default
         return value if value else default
 
-    def confirm(self, prompt, default="n"):
+    def ask_confirm(self, prompt, default="n"):
         answer = self.ask(prompt + " (y/n)", default).lower()
         return answer.startswith("y")
 
@@ -881,7 +881,7 @@ class Engine:
         self.config["target_quota"] = quota
         self.config["max_credits_per_sweep"] = cap
         self.config.save()
-        if not self.ui.confirm("Start sweep now", "y"):
+        if not self.ui.ask_confirm("Start sweep now", "y"):
             return
         self.run_sweep(
             tasks, "Sweep", pages=pages, quota=quota, credit_cap=cap, depth=depth
@@ -919,7 +919,7 @@ class Engine:
                 [[i, p["name"], p.get("tier"), round(float(p.get("market_opportunity") or 0) + float(p.get("website_opportunity") or 0), 2)] for i, p in enumerate(pockets, 1)],
                 "Auto-pilot best zones",
             )
-            if not self.ui.confirm("Run auto-pilot on these " + str(len(pockets)) + " districts", "y"):
+            if not self.ui.ask_confirm("Run auto-pilot on these " + str(len(pockets)) + " districts", "y"):
                 return None
         if cron:
             self.config["resume_sweeps"] = False
@@ -1061,7 +1061,7 @@ class Engine:
             status = "REPLIED"
         if status == "0" or status not in storage.VALID_STATUSES:
             return
-        if self.ui.confirm("Apply " + status + " to " + str(len(leads)) + " filtered leads", "n"):
+        if self.ui.ask_confirm("Apply " + status + " to " + str(len(leads)) + " filtered leads", "n"):
             changed = self.store.bulk_status([lead["key"] for lead in leads], status, note="Bulk tag: " + selected[2])
             self.ui.say("Updated " + str(len(changed)) + " leads.", "green")
             self.log.log("Bulk status " + status + " on " + str(len(changed)) + " leads")
@@ -1102,7 +1102,7 @@ class Engine:
         unlocked = scored.get("unlocked") or []
         locked = scored.get("locked") or []
         pushed = 0
-        if unlocked and self.ui.confirm("Push " + str(len(unlocked)) + " unlocked rows to D1", "y"):
+        if unlocked and self.ui.ask_confirm("Push " + str(len(unlocked)) + " unlocked rows to D1", "y"):
             result = auth_gatekeeper.cloud_sync(self.account, self.config, unlocked)
             if result.get("ok"):
                 pushed = int(result.get("synced") or 0)
@@ -1214,7 +1214,7 @@ class Engine:
             pages = min(3, pages)
             self.config["mode"] = "hybrid"
             self.rebuild_waterfall()
-        if self.ui.confirm("Run " + str(len(tasks)) + " custom queries", "y"):
+        if self.ui.ask_confirm("Run " + str(len(tasks)) + " custom queries", "y"):
             self.run_sweep(tasks, "Custom run", pages=pages, depth=depth)
 
     # ---- sweep execution -------------------------------------------
@@ -1319,7 +1319,7 @@ class Engine:
         if checkpoint and checkpoint.get("signature") == signature:
             saved = int(checkpoint.get("index") or 0)
             if 0 < saved < len(tasks):
-                if self.config.get("resume_sweeps", True) and self.ui.confirm(
+                if self.config.get("resume_sweeps", True) and self.ui.ask_confirm(
                     "Resume interrupted sweep at query " + str(saved + 1) + " of " + str(len(tasks)),
                     "y",
                 ):
@@ -2111,7 +2111,7 @@ class Engine:
                 self.ui.say("Phone copied." if ok else "Clipboard tool missing.", "green" if ok else "yellow")
                 self.ui.pause()
             elif choice == "5":
-                if self.ui.confirm("Blacklist " + str(lead.get("name")) + "", "n"):
+                if self.ui.ask_confirm("Blacklist " + str(lead.get("name")) + "", "n"):
                     storage.add_to_blacklist(lead.get("name"), lead.get("phone"))
                     self.log.log("Blacklisted " + str(lead.get("name")))
                     self.ui.say("Added to blacklist.txt.", "green")
@@ -2187,7 +2187,7 @@ class Engine:
                 [index, str(lead.get("name"))[:30], lead.get("track"), lead.get("score"), lead.get("phone")]
             )
         self.ui.table(["#", "Clinic", "Track", "Score", "Phone"], rows, "Next Node 2 wave")
-        if not self.ui.confirm("Queue these " + str(len(leads)) + " leads and build the briefing", "y"):
+        if not self.ui.ask_confirm("Queue these " + str(len(leads)) + " leads and build the briefing", "y"):
             return
         result = exporter.queue_wave(self.store, count=5, log=self.log)
         self.ui.say("Wave written to " + result["path"], "green")
@@ -2275,7 +2275,7 @@ class Engine:
             elif choice == "12":
                 self.menu_doctor()
             elif choice == "13":
-                if self.ui.confirm("Clear the seen cache so old places can be checked again", "n"):
+                if self.ui.ask_confirm("Clear the seen cache so old places can be checked again", "n"):
                     self.store.clear_seen()
                     self.log.log("Seen cache cleared")
                     self.ui.say("Seen cache cleared. Leads are untouched.", "green")
@@ -2304,7 +2304,7 @@ class Engine:
             elif choice == "17":
                 if not self.gate("recheck_skipped"):
                     continue
-                if self.ui.confirm("Re-scan clinics marked SKIPPED by older floors", "n"):
+                if self.ui.ask_confirm("Re-scan clinics marked SKIPPED by older floors", "n"):
                     removed = self.store.clear_skipped()
                     self.log.log("Cleared " + str(removed) + " skipped seen rows")
                     self.ui.say(
@@ -2438,7 +2438,7 @@ class Engine:
         if not dead:
             self.ui.say("No dead keys to revive.", "yellow")
             return
-        if not self.ui.confirm("Move " + str(len(dead)) + " dead keys back to the live pool", "y"):
+        if not self.ui.ask_confirm("Move " + str(len(dead)) + " dead keys back to the live pool", "y"):
             return
         revived = 0
         for key in list(dead):
@@ -2669,7 +2669,7 @@ class Engine:
             self.ui.say("Everything is synced.", "green")
             self.ui.pause()
             return
-        if not self.ui.confirm("Push " + str(len(pending)) + " rows to Google Sheets", "y"):
+        if not self.ui.ask_confirm("Push " + str(len(pending)) + " rows to Google Sheets", "y"):
             return
         result = integrations.sync_pending(self.config, self.store, log=self.log)
         style = "green" if not result["failed"] else "yellow"
