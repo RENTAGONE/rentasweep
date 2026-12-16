@@ -1,301 +1,343 @@
 <!doctype html>
-<html lang="en" data-base="dark" data-accent="bubblegum">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
+<script>(function(){try{var d=document.documentElement,s=localStorage,t=s.getItem('rs_theme')||s.getItem('rs_theme_base');if(t!=='dark')t='light';d.setAttribute('data-theme',t);d.setAttribute('data-base',t);d.style.colorScheme=t;d.style.backgroundColor=t==='dark'?'#09090B':'#EEF1F6';}catch(e){var r=document.documentElement;r.setAttribute('data-theme','light');r.setAttribute('data-base','light');r.style.backgroundColor='#EEF1F6';}})();</script>
 <title>Workspace | RentaSweep</title>
 <meta name="description" content="RentaSweep workspace: leads, outreach focus mode, pitch compiler, branches, DNC guard and CLI pairing.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#09090B">
-<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#EEF1F6">
+<meta name="color-scheme" content="light dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <style>
-/* Page layer for the workspace. Only tokens and classes from styles.css. Flat fills, uniform grids. */
-.strip { padding-top: 28px; }
-.strip-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-.strip-head h1 { font-size: clamp(1.5rem, 1rem + 2vw, 2.25rem); margin: 0; overflow-wrap: anywhere; }
+/* Workspace cockpit layer. Tokens and base controls live in styles.css. */
+.ws-top { position: sticky; top: 0; z-index: 80; height: 60px; background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle); }
+.ws-top-in { max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ws-top-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ws-top-actions .rs-theme-toggle { min-width: 40px; min-height: 40px; }
+.ws-plan { display: inline-flex; align-items: center; min-height: 30px; padding: 0 9px; background: var(--accent-ice-soft); border: 1px solid var(--accent-ice-border); border-radius: 6px; color: var(--accent-ice); font: 700 10.5px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ws-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; padding-top: 24px; }
+.ws-head h1 { margin: 0; font-size: clamp(1.5rem, 1rem + 2vw, 2.1rem); overflow-wrap: anywhere; word-break: break-word; }
 .strip-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); }
-.stat { background: var(--surface); padding: 14px 16px; min-width: 0; }
-.stat-label { font: 500 11px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.stat-val { display: block; margin-top: 8px; font: 600 32px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
-.stat[data-tone="warn"] .stat-val { color: var(--warn-fg); }
-.quota-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
-.quota, .territory { display: grid; gap: 16px; align-content: start; }
-.meter { display: grid; gap: 8px; }
-.meter-head { display: flex; justify-content: space-between; gap: 8px; font: 500 13px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
-.meter-track { height: 6px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
-.meter-fill { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform var(--d3) var(--ease); }
-.meter[data-tone="warn"] .meter-fill { background: var(--warn); }
-.meter[data-tone="bad"] .meter-fill { background: var(--danger); }
-.reset-line { margin: 0; font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.06em; color: var(--muted); }
-.leads-sec { padding-top: 32px; }
-.sec-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
-.sec-row h2 { margin: 0; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding-top: 16px; }
+.kpi-card { display: grid; gap: 6px; align-content: start; min-width: 0; padding: 16px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; box-shadow: var(--shadow-card); }
+.kpi-label { font: 600 10.5px/1.2 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--text-muted); }
+.kpi-val { font: 700 32px/1 var(--font-mono); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.kpi-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 500 11px/1.35 var(--font-mono); color: var(--text-muted); }
+.kpi-sub b { color: var(--text-secondary); font-weight: 600; }
+.kpi-card[data-tone="warn"] .kpi-val { color: var(--signal-warn); }
+.kpi-card[data-tone="bad"] .kpi-val { color: var(--signal-danger); }
+.kpi-card[data-tone="bad"] .meter-fill { background: var(--signal-danger); }
+.meter { display: grid; gap: 7px; }
+.meter-head { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+.meter-track { height: 6px; background: var(--bg-recessed); border: 0; border-radius: 99px; overflow: hidden; }
+.meter-fill { display: block; height: 100%; width: 100%; background: var(--accent-ice); border-radius: 99px; transform-origin: left center; transform: scaleX(0); transition: transform 280ms var(--ease-snappy); }
+.kpi-card[data-tone="warn"] .meter-fill { background: var(--signal-warn); }
+.reset-line { margin: 0; font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.04em; color: var(--text-muted); }
+.ws-nav { padding-top: 20px; }
+.ws-tabs { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; padding: 4px; overflow-x: auto; background: var(--bg-recessed); border: 1px solid var(--border-subtle); border-radius: 10px; }
+.ws-tabs .tab { flex: 0 0 auto; min-height: 40px; padding: 0 14px; border-radius: 7px; font: 600 13px/1 var(--font-body); }
+.ws-tabs .tab-pill { background: var(--bg-card); border-radius: 7px; box-shadow: 0 1px 2px rgba(9, 9, 11, 0.08); }
+html[data-theme="dark"] .ws-tabs .tab-pill { background: var(--bg-elevated); }
+.leads-sec { padding-top: 18px; padding-bottom: 48px; }
+.sec-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sec-row h2, .sec-row h3 { margin: 0; }
 .sec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.lead-cols, .lead { display: grid; gap: 14px; align-items: center; grid-template-columns: 36px minmax(180px, 1.3fr) minmax(220px, 1.7fr) minmax(130px, 1fr) 124px 150px 104px; }
-.lead-cols { padding: 0 14px 10px; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.lead { position: relative; min-height: 84px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); margin-bottom: -1px; }
-.lead.is-cursor { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
-.lead.is-selected { background: var(--elevated); }
+.toolbar2 { display: grid; grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; align-items: end; }
+.toolbar2 .field { min-width: 0; }
+.ledger { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; box-shadow: var(--shadow-card); overflow: hidden; }
+.lead-cols, .lead { display: grid; gap: 12px; align-items: center; grid-template-columns: 36px minmax(170px, 1.25fr) minmax(150px, 1.4fr) minmax(110px, 0.9fr) 104px 152px 156px; }
+.lead-cols { padding: 11px 14px; background: var(--bg-recessed); border-bottom: 1px solid var(--border-subtle); font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.lead { position: relative; min-height: 84px; padding: 14px; background: transparent; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
+.lead:last-child { border-bottom: 0; }
+.lead.is-cursor { outline: 2px solid var(--accent-pink); outline-offset: -2px; z-index: 1; }
+.lead.is-selected { background: var(--bg-elevated); }
 .lead > div { min-width: 0; }
-.lead-skel { height: 84px; margin-bottom: -1px; }
-.m-label { display: none; margin-bottom: 4px; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lead-skel { height: 84px; margin: 0; border: 0; border-bottom: 1px solid var(--border-subtle); }
+.m-label { display: none; margin-bottom: 4px; font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 .cell-check { display: grid; place-items: center; min-height: 44px; min-width: 44px; margin: -10px; cursor: pointer; }
-.biz-name { display: inline; padding: 0; background: none; border: 0; color: var(--ink); font: 600 15px/1.3 var(--font-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.biz-name { display: inline; padding: 0; background: none; border: 0; color: var(--text-primary); font: 600 15px/1.3 var(--font-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .biz-name:hover { text-decoration: underline; }
-.biz-sub { margin: 2px 0 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.biz-sub { margin: 2px 0 6px; color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
 .badges, .chan-chips, .def-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.badges .tag, .chan-chips .tag, .def-chips .tag { min-height: 24px; padding: 0 8px; font-size: 11px; }
-.tag-bad { border-color: var(--danger); color: var(--danger-fg); }
-.tag-quiet { border-color: var(--border); color: var(--muted); }
-.chan-cta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.badges .tag, .chan-chips .tag, .def-chips .tag { min-height: 24px; padding: 0 8px; font-size: 10.5px; border-radius: 5px; }
+.tag-bad { background: var(--accent-pink-soft); border-color: var(--accent-pink-border); color: var(--accent-pink); }
+.tag-primary { background: var(--accent-pink-soft); border-color: var(--accent-pink-border); color: var(--accent-pink); }
+.tag-quiet { border-color: var(--border-subtle); color: var(--text-muted); }
 .score-line { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
-.score-line .num { font: 600 22px/1 var(--font-mono); }
-.score-line .of { color: var(--muted); font: 500 12px/1 var(--font-mono); }
-.score-line[data-tone="high"] .num { color: var(--danger-fg); }
-.score-line[data-tone="mid"] .num { color: var(--warn-fg); }
+.score-line .num { font: 700 22px/1 var(--font-mono); }
+.score-line .of { color: var(--text-muted); font: 500 12px/1 var(--font-mono); }
+.score-line[data-tone="high"] .num { color: var(--signal-danger); }
+.score-line[data-tone="mid"] .num { color: var(--signal-warn); }
 .views-line { font: 500 13px/1.4 var(--font-mono); }
-.views-line small { display: block; color: var(--muted); font-size: 11px; }
-.lead.is-locked { background: var(--bg); border-style: dashed; }
+.views-line small { display: block; color: var(--text-muted); font-size: 11px; }
+.lead.is-locked { background: var(--bg-recessed); border-style: solid; }
+.lead.is-locked .c-act { grid-column: 6 / 8; justify-content: flex-end; }
 .lock-body { grid-column: 2 / 4; }
-.lock-body p { margin: 4px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.lock-head { display: flex; align-items: center; gap: 8px; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; }
-.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
-.saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-fg); font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; opacity: 0; }
+.lock-body p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; overflow-wrap: anywhere; }
+.lock-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 600 12px/1.2 var(--font-mono); letter-spacing: 0.08em; }
+.lock-head .tag { background: var(--bg-card); border-color: var(--border-strong); }
+.c-chan .chan-chips .tag { border-color: var(--border-subtle); background: var(--bg-recessed); color: var(--text-secondary); }
+.c-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.c-act .btn { min-height: 36px; padding: 0 10px; font-size: 12px; }
+.c-status .pick-trigger { min-height: 40px; padding: 0 10px; font-size: 13px; }
+.ledger .empty-card { border: 1px dashed var(--border-strong); border-radius: 10px; box-shadow: none; width: min(100%, 360px); margin: 16px auto; justify-items: center; text-align: center; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.saved { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ice); font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; opacity: 0; }
 .saved.is-on { animation: saved-pulse 1.8s var(--ease) forwards; }
 @keyframes saved-pulse { 0% { opacity: 0; transform: scale(0.96); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0.7; } }
-.dock { position: fixed; left: 50%; bottom: 20px; z-index: 56; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; max-width: calc(100vw - 24px); padding: 10px 12px; background: var(--elevated); border: 1px solid var(--border-strong); opacity: 0; transform: translate(-50%, 16px); pointer-events: none; transition: opacity var(--d2) var(--ease), transform var(--d2) var(--ease); }
+.dock { position: fixed; left: 50%; bottom: 20px; z-index: 56; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; max-width: calc(100vw - 24px); padding: 10px 12px; background: var(--bg-modal); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-float); opacity: 0; transform: translate(-50%, 16px); pointer-events: none; transition: opacity 160ms var(--ease-snappy), transform 160ms var(--ease-snappy); }
 .dock.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .dock-count { font: 500 13px/1 var(--font-mono); white-space: nowrap; }
-.tools-sec { padding-top: 48px; padding-bottom: 72px; }
-.tool-panel { margin-top: 18px; display: grid; gap: 20px; }
-.tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
-.tool-grid > .panel, .tool-panel > .panel { display: grid; gap: 14px; align-content: start; }
-.tool-grid h3, .tool-panel h3 { margin: 0; }
+.tools-sec { padding-top: 22px; padding-bottom: 56px; }
+.tool-panel { display: grid; gap: 18px; align-content: start; }
+.tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tool-grid > .panel, .tool-panel > .panel { display: grid; gap: 14px; align-content: start; padding: 20px; }
+.tool-grid h2, .tool-grid h3, .tool-panel h2, .tool-panel h3 { margin: 0; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--surface); }
+.tbl-wrap { overflow-x: auto; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
-.tbl th { padding: 10px 12px; text-align: left; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
-.tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.tbl th { padding: 10px 12px; text-align: left; font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); background: var(--bg-recessed); border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.tbl td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
 .tbl tr:last-child td { border-bottom: 0; }
 .tbl .num { text-align: right; white-space: nowrap; }
-.cred { display: grid; gap: 10px; padding: 14px; background: var(--bg); border: 1px solid var(--border); }
-.cred-row { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border); }
+.cred { display: grid; gap: 10px; padding: 14px; background: var(--bg-recessed); border: 0; border-radius: 8px; }
+.cred-row { display: flex; align-items: stretch; min-width: 0; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; }
 .cred-row code { flex: 1; min-width: 0; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
-.cred-row .btn { border: 0; border-left: 1px solid var(--border); flex: none; }
-.cred .otp { font: 600 28px/1 var(--font-mono); letter-spacing: 0.3em; }
+.cred-row .btn { border: 0; border-left: 1px solid var(--border-subtle); border-radius: 0; flex: none; }
+.cred .otp { font: 700 26px/1 var(--font-mono); letter-spacing: 0.24em; }
 .device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.device-list li { padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); display: grid; gap: 2px; overflow-wrap: anywhere; }
-.device-list small { color: var(--muted); font: 500 12px/1.4 var(--font-mono); }
-.locked-field .lock-note { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font: 500 12px/1.4 var(--font-mono); }
+.device-list li { padding: 10px 12px; background: var(--bg-recessed); border: 0; border-radius: 8px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.device-list small { color: var(--text-muted); font: 500 12px/1.4 var(--font-mono); }
+.locked-field .lock-note { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-muted); font: 500 12px/1.4 var(--font-mono); }
 .chan-pick { display: flex; flex-wrap: wrap; gap: 8px; }
-.chan-pick label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); background: var(--bg); font: 500 12px/1 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+.chan-pick label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; background: var(--bg-recessed); border: 0; border-radius: 8px; font: 500 12px/1 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+.term-mini { background: var(--term-bg); border: 1px solid var(--term-border); border-radius: 8px; overflow: hidden; }
+.term-mini-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--term-header); border-bottom: 1px solid var(--term-border); font: 600 10px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--term-muted); }
+.term-mini .rs-rail { border: 0; border-radius: 0; }
+.term-mini .rs-copy { border-left: 1px solid var(--term-border); }
+.term-mini .rs-copy svg { display: none; }
+.pair-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding: 16px; background: var(--accent-ice-soft); border: 1px solid var(--accent-ice-border); border-radius: 10px; }
+.pair-banner[hidden] { display: none; }
+.pair-copy { margin: 0; display: grid; gap: 4px; min-width: 0; }
+.pair-code { margin: 0; font: 700 28px/1 var(--font-mono); letter-spacing: 0.12em; color: var(--accent-ice); font-variant-numeric: tabular-nums; }
+.pair-copy p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.pair-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.billing-note { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.ref-code { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ref-code code { flex: 1; min-width: 140px; padding: 12px; background: var(--bg-recessed); border-radius: 8px; font: 700 18px/1 var(--font-mono); letter-spacing: 0.08em; overflow-x: auto; }
+.ref-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
 dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
 .focus-card { display: grid; gap: 16px; }
 .focus-card h2 { margin: 0; overflow-wrap: anywhere; }
 .focus-cta { min-height: 60px; font-size: 17px; width: 100%; }
 .focus-alt, .focus-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .focus-actions .grow { flex: 1; }
-.keys { margin: 0; font: 500 11px/1.6 var(--font-mono); letter-spacing: 0.05em; color: var(--muted); }
-.gate { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--warn); background: var(--bg); }
-.gate h3 { margin: 0; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--warn-fg); text-transform: uppercase; }
+.keys { margin: 0; font: 500 11px/1.6 var(--font-mono); letter-spacing: 0.05em; color: var(--text-muted); }
+.gate { display: grid; gap: 10px; padding: 14px; background: var(--signal-warn-soft); border: 0; border-left: 3px solid var(--signal-warn); border-radius: 6px; }
+.gate h3 { margin: 0; font: 600 12px/1.2 var(--font-mono); letter-spacing: 0.08em; color: var(--signal-warn); text-transform: uppercase; }
 .gate p { margin: 0; font-size: 14px; }
 .gate-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.pitch-pre { margin: 0; padding: 12px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
-.sheet-body { display: grid; gap: 26px; }
+.pitch-pre { margin: 0; padding: 12px; background: var(--bg-recessed); border: 0; border-radius: 8px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+.sheet-body { display: grid; gap: 24px; }
 .sheet-sec { display: grid; gap: 12px; }
-.sheet-sec > h3 { margin: 0; font: 500 12px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.sheet-sec > h3 { margin: 0; font: 600 11px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
 .sheet-score { display: flex; align-items: baseline; gap: 8px; }
-.sheet-score .num { font: 600 44px/1 var(--font-mono); }
+.sheet-score .num { font: 700 44px/1 var(--font-mono); }
 .bd-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .bd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font: 500 13px/1.3 var(--font-mono); }
-.bd-row .bd-track { grid-column: 1 / -1; height: 4px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
-.bd-fill { display: block; height: 100%; width: 100%; background: var(--danger); transform-origin: left center; transform: scaleX(0); transition: transform var(--d3) var(--ease); }
-.link-code { display: flex; align-items: stretch; border: 1px solid var(--border); background: var(--bg); min-width: 0; }
+.bd-row .bd-track { grid-column: 1 / -1; height: 4px; background: var(--bg-recessed); border: 0; border-radius: 99px; overflow: hidden; }
+.bd-fill { display: block; height: 100%; width: 100%; background: var(--signal-danger); transform-origin: left center; transform: scaleX(0); transition: transform 280ms var(--ease-snappy); }
+.link-code { display: flex; align-items: stretch; background: var(--bg-recessed); border: 0; border-radius: 8px; min-width: 0; overflow: hidden; }
 .link-code code { flex: 1; min-width: 0; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
-.link-code .btn { border: 0; border-left: 1px solid var(--border); flex: none; }
+.link-code .btn { border: 0; border-left: 1px solid var(--border-subtle); border-radius: 0; flex: none; }
 .pitch-block { display: grid; gap: 8px; }
-.pitch-block h4 { margin: 0; font: 600 12px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.pitch-block h4 { margin: 0; font: 600 11px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
 .shortcuts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .shortcuts li { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-.vault-dlg .stack-lg { padding-top: 4px; }
 .thumb-bar.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 980px) {
-  .lead-cols { display: none; }
-  .lead { grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: "check biz biz" "chan chan chan" "score score score" "views status act"; gap: 12px; padding: 14px; margin-bottom: 12px; align-items: start; }
-  .c-check { grid-area: check; } .c-biz { grid-area: biz; } .c-chan { grid-area: chan; } .c-score { grid-area: score; } .c-views { grid-area: views; } .c-status { grid-area: status; } .c-act { grid-area: act; align-self: end; }
-  .m-label { display: block; }
-  .lock-body { grid-column: 2 / 4; }
-  .lead-skel { height: 220px; margin-bottom: 12px; }
+.up-modal .pills, #p-plan, #p-method { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.up-modal .pill { min-height: 52px; justify-content: center; text-align: center; border-radius: 8px; }
+@media (max-width: 1120px) {
+  .toolbar2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .toolbar2 .field.grow { grid-column: 1 / -1; }
 }
-@media (max-width: 900px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat:last-child { grid-column: 1 / -1; } .quota-row, .tool-grid { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .dock { bottom: calc(var(--thumb-h) + 10px + env(safe-area-inset-bottom)); } .tools-sec { padding-bottom: 32px; } }
-@media (max-width: 560px) { .form-row, .gate-form { grid-template-columns: 1fr; } .stat-val { font-size: 26px; } }
+@media (max-width: 1000px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lead-cols { display: none; }
+  .ledger { background: transparent; border: 0; box-shadow: none; overflow: visible; }
+  .lead { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "check biz biz" "chan chan chan" "score score score" "views status status" "act act act"; gap: 12px; padding: 14px; margin-bottom: 10px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 10px; box-shadow: var(--shadow-card); align-items: start; }
+  .c-check { grid-area: check; } .c-biz { grid-area: biz; } .c-chan { grid-area: chan; } .c-score { grid-area: score; } .c-views { grid-area: views; } .c-status { grid-area: status; } .c-act { grid-area: act; align-self: stretch; }
+  .m-label { display: block; }
+  .lock-body { grid-column: auto; }
+  .lead.is-locked .lock-body { grid-column: 1 / -1; }
+  .lead.is-locked .c-act { grid-column: 1 / -1; }
+  .lead.is-locked .c-check { grid-area: auto; }
+  .c-act .btn { flex: 1 1 0; min-height: 44px; font-size: 13px; }
+  .c-status .pick-trigger { min-height: 44px; }
+  .lead-skel { height: 220px; margin-bottom: 10px; border: 0; }
+  .tool-grid { grid-template-columns: 1fr; }
+  .dock { bottom: calc(58px + 10px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) {
+  .ws-top-in { padding: 0 16px; }
+  .ws-head { padding-top: 18px; }
+  .ws-head h1 { font-size: 17px; line-height: 1.35; }
+  .ws-plan { max-width: 92px; }
+  .tools-sec { padding-bottom: 28px; }
+  .tools-sec .panel, .tool-grid > .panel { padding: 16px; }
+}
+@media (max-width: 560px) {
+  .toolbar2, .form-row, .gate-form { grid-template-columns: 1fr; }
+  .kpis { gap: 10px; }
+  .kpi-card { padding: 14px; }
+  .kpi-val { font-size: clamp(20px, 6vw, 26px); white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+  .pair-banner { padding: 14px; }
+  .pair-actions { width: 100%; }
+  .pair-actions .btn { flex: 1; }
+  .ws-top-in { padding: 0 12px; gap: 8px; }
+  .ws-top-actions { gap: 6px; }
+  .ws-top-actions #upgrade-top { display: none; }
+  .ws-top-actions .ws-plan { max-width: 64px; padding: 0 7px; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-top-actions .btn { min-height: 36px; height: 36px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
+  .ws-top-actions .rs-theme-toggle { min-width: 44px; min-height: 44px; }
+  .ws-top .brand-word { font-size: 16px; }
+  dialog.up-modal { position: fixed; inset: auto 0 0 0; left: 0; right: 0; width: 100%; max-width: 100vw; margin: 0; border-radius: 12px 12px 0 0; max-height: 92dvh; }
+  dialog.up-modal .dlg-grab { display: block; width: 36px; height: 4px; margin: 10px auto 0; background: var(--border-strong); border-radius: 99px; }
+  dialog.up-modal .dlg-body { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
+}
 #app.is-locked { opacity: 0.35; pointer-events: none; }
 </style>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 
-<div class="edge-bar" data-edge data-state="checking">
-  <div class="wrap edge-in">
-    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
-    <span class="edge-grow"></span>
-    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
-  </div>
-</div>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/" aria-label="Home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
-      <span data-brand>RentaSweep</span>
-    </a>
-    <nav class="nav-links" id="app-nav" aria-label="Sections" hidden ><a href="#leads">Leads</a><a href="#tools">Tools</a></nav>
-    <div class="nav-actions">
-      <span class="tag" id="plan-tag" hidden></span>
-      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
-      <button class="btn btn-ghost btn-sm kbd-hint" type="button" data-palette-open aria-label="Open command palette">Commands <span class="kbd"><span data-mod-key>Ctrl</span> K</span></button>
-      <button class="btn btn-sm btn-destructive" type="button" id="signout" data-confirm="Confirm?" hidden>Sign Out</button>
+<header class="ws-top">
+  <div class="ws-top-in">
+    <a class="brand" href="/" aria-label="RentaSweep home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="brand-word" data-brand>RentaSweep</span></a>
+    <div class="ws-top-actions">
+      <span class="ws-plan" id="plan-tag" hidden></span>
+      <button class="btn btn-sm btn-primary" type="button" id="upgrade-top">Upgrade</button>
+      <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
+      <button class="btn btn-sm" type="button" id="signout" hidden>Sign Out</button>
     </div>
   </div>
 </header>
 
 <main id="main">
 <div id="app" hidden>
-  <section class="wrap strip" aria-labelledby="who">
-    <div class="strip-head">
-      <div><p class="eyebrow" style="margin-bottom:8px">Telemetry</p><h1 id="who">Workspace</h1></div>
-      <div class="strip-tools">
-        <span class="pending-badge" id="pending" hidden></span>
-        <span class="status-line" id="updated">Updated not yet</span>
-        <button class="btn btn-sm btn-refresh" type="button" id="refresh-all">Refresh</button>
+  <div class="wrap">
+    <section class="pair-banner" id="pair-banner" hidden aria-label="Approve CLI device">
+      <div class="pair-copy">
+        <p class="eyebrow" style="margin:0">Device pairing request</p>
+        <p class="pair-code" id="pair-code">RS-0000</p>
+        <p>Approve this code only if your terminal shows the same code.</p>
       </div>
-    </div>
-    <div class="stats" role="list">
-      <div class="stat" role="listitem"><span class="stat-label">Pitched</span><span class="stat-val num" id="st-pitched">0</span></div>
-      <div class="stat" role="listitem"><span class="stat-label">Replied</span><span class="stat-val num" id="st-replied">0</span></div>
-      <div class="stat" role="listitem"><span class="stat-label">Demos</span><span class="stat-val num" id="st-demos">0</span></div>
-      <div class="stat" role="listitem" id="st-follow-wrap"><span class="stat-label">Follow-Ups Due</span><span class="stat-val num" id="st-follow">0</span></div>
-      <div class="stat" role="listitem"><span class="stat-label">Proof Views Today</span><span class="stat-val num" id="st-views">0</span></div>
-    </div>
-    <div class="quota-row">
-      <div class="panel quota">
-        <div class="meter" id="m-quota"><div class="meter-head"><span class="label" id="q-label">Lead quota</span><span id="q-text">0 / 0</span></div><div class="meter-track"><i class="meter-fill" id="q-fill"></i></div></div>
-        <div class="meter" id="m-god"><div class="meter-head"><span class="label">GOD-TIER unlocks</span><span id="g-text">0 / 0</span></div><div class="meter-track"><i class="meter-fill" id="g-fill"></i></div></div>
-        <p class="reset-line" id="q-reset" hidden></p>
+      <div class="pair-actions">
+        <button class="btn btn-primary" type="button" id="pair-approve">Approve CLI Device</button>
+        <button class="btn btn-ghost" type="button" id="pair-dismiss">Not now</button>
       </div>
-      <div class="panel territory">
-        <div class="field"><span class="label" id="terr-l">Territory coverage</span><div id="p-territory"></div></div>
-        <p class="muted small" id="territory-note" style="margin:0">Pick a zone to filter the lead list.</p>
-      </div>
-    </div>
-  </section>
-
-  <div class="filter-bar" id="filter-bar">
-    <div class="wrap">
-      <div class="tabs" data-tabs id="sniper-tabs" aria-label="Sniper filters">
-        <button class="tab" type="button" role="tab" aria-selected="true" data-value="all">All <span class="num" data-count="all"></span></button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-value="BURNING_AD_SPEND">AD BURN <span class="num" data-count="BURNING_AD_SPEND"></span></button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-value="RICH_NO_WEBSITE">RICH NO SITE <span class="num" data-count="RICH_NO_WEBSITE"></span></button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-value="DIRECT_MOBILE">DIRECT MOBILE <span class="num" data-count="DIRECT_MOBILE"></span></button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-value="RECEPTION">RECEPTION <span class="num" data-count="RECEPTION"></span></button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-value="followup">Follow-Up Due <span class="num" data-count="followup"></span></button>
-      </div>
-    </div>
+    </section>
   </div>
 
-  <section id="leads" class="wrap leads-sec" aria-labelledby="leads-h">
-    <div class="sec-row">
-      <h2 id="leads-h">Leads</h2>
-      <div class="sec-actions">
-        <button class="btn btn-primary btn-sm btn-send" type="button" id="open-focus" data-manual>Focus Mode</button>
-        <button class="btn btn-sm btn-export" type="button" id="export-csv">CSV</button>
-        <button class="btn btn-sm btn-export" type="button" id="export-json">JSON</button>
-        <button class="btn btn-sm btn-ghost" type="button" data-dialog-open="help-dialog" aria-label="Keyboard shortcuts">Shortcuts <span class="kbd">?</span></button>
-      </div>
-    </div>
-    <div class="toolbar2">
-      <div class="field grow"><label for="f-q">Search</label><input class="input" id="f-q" type="search" placeholder="Business, niche or zone" autocomplete="off"></div>
-      <div class="field"><span class="label" id="fs-l">Status</span><div id="p-status"></div></div>
-      <div class="field"><span class="label" id="fc-l">Channel</span><div id="p-channel"></div></div>
-      <div class="field"><span class="label" id="fo-l">Sort</span><div id="p-sort"></div></div>
-    </div>
-    <div id="lead-error" hidden></div>
-    <div class="lead-cols" aria-hidden="true"><span></span><span>Business</span><span>Channel</span><span>Friction</span><span>Proof views</span><span>Status</span><span></span></div>
-    <div id="lead-list" role="table" aria-label="Leads" aria-live="polite"></div>
-    <div class="pager">
-      <span class="mono small muted" id="pager-text"></span>
-      <div class="sec-actions"><button class="btn btn-sm" type="button" id="pg-prev">Previous</button><button class="btn btn-sm" type="button" id="pg-next">Next page</button></div>
+  <section class="wrap ws-head" aria-labelledby="who">
+    <div><p class="eyebrow" style="margin-bottom:8px">Workspace telemetry</p><h1 id="who">Workspace</h1></div>
+    <div class="strip-tools">
+      <span class="pending-badge" id="pending" hidden></span>
+      <span class="status-line" id="updated">Updated not yet</span>
+      <button class="btn btn-sm btn-refresh" type="button" id="refresh-all">Refresh</button>
     </div>
   </section>
 
-  <section id="tools" class="wrap tools-sec" aria-labelledby="tools-h">
-    <h2 id="tools-h">Workspace tools</h2>
-    <div class="tabs" data-tabs id="tool-tabs" aria-label="Workspace tools">
-      <button class="tab" type="button" role="tab" aria-selected="true" aria-controls="tool-branches" data-value="branches" id="tab-branches" hidden>Branches</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-dnc" data-value="dnc">DNC Guard</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-agency" data-value="agency">Agency Profile</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-cli" data-value="cli">CLI Pairing</button>
+  <section class="wrap kpis" aria-label="Workspace at a glance">
+    <div class="kpi-card" role="listitem">
+      <span class="kpi-label">Leads Synced</span>
+      <span class="kpi-val num" id="st-leads">0</span>
+      <span class="kpi-sub"><span>Pitched <b id="st-pitched">0</b></span><span>Replied <b id="st-replied">0</b></span><span>Demos <b id="st-demos">0</b></span></span>
     </div>
+    <div class="kpi-card meter" id="m-quota" role="listitem">
+      <span class="kpi-label">Quota Remaining</span>
+      <span class="kpi-val num" id="st-quota">0</span>
+      <span class="kpi-sub"><span id="q-text">0 / 0</span><span id="q-label" class="sr-only">Lead quota</span></span>
+      <div class="meter-track"><i class="meter-fill" id="q-fill"></i></div>
+      <span class="reset-line" id="q-reset" hidden></span>
+    </div>
+    <div class="kpi-card meter" id="m-god" role="listitem">
+      <span class="kpi-label">GOD-TIER Unlocks</span>
+      <span class="kpi-val num" id="st-god">0</span>
+      <span class="kpi-sub"><span id="g-text">0 / 0</span></span>
+      <div class="meter-track"><i class="meter-fill" id="g-fill"></i></div>
+    </div>
+    <div class="kpi-card" id="st-follow-wrap" role="listitem">
+      <span class="kpi-label">Follow-Ups Due</span>
+      <span class="kpi-val num" id="st-follow">0</span>
+      <span class="kpi-sub"><span>Proof views today <b id="st-views">0</b></span></span>
+    </div>
+  </section>
 
-    <div id="tool-branches" class="tool-panel" role="tabpanel">
-      <div class="sec-row"><h3>Branch split ledger</h3><button class="btn btn-sm btn-refresh" type="button" id="refresh-branches">Refresh</button></div>
-      <div id="branch-error" hidden></div>
-      <div class="tbl-wrap"><table class="tbl" aria-label="Branch summary"><thead><tr><th>Branch</th><th class="num">Leads</th><th class="num">Pitched</th><th class="num">Closed value</th><th class="num">Split</th><th class="num">Split payout</th></tr></thead><tbody id="branch-body"></tbody></table></div>
-      <div class="tool-grid">
-        <form class="panel" id="mint-form" novalidate>
-          <h3>Mint a branch</h3>
-          <div class="field"><label for="b-name">Name</label><input class="input" id="b-name" maxlength="80" placeholder="Manila East"></div>
-          <div class="form-row">
-            <div class="field"><label for="b-region">Region code</label><input class="input" id="b-region" maxlength="2" placeholder="PH" autocapitalize="characters"></div>
-            <div class="field"><label for="b-split">Commission split %</label><input class="input" id="b-split" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="30"></div>
-          </div>
-          <div class="field"><span class="label" id="b-chan-l">Default channels</span><div class="chan-pick" id="b-chan" role="group" aria-labelledby="b-chan-l"></div><span class="muted small">Leave all unchecked to use the country router.</span></div>
-          <div class="form-row">
-            <div class="field"><label for="b-cap">Monthly lead cap</label><input class="input" id="b-cap" type="number" min="0" inputmode="numeric" placeholder="500"></div>
-            <div class="field"><label for="b-brand">Branding name</label><input class="input" id="b-brand" maxlength="80"></div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label for="b-contact">Branding contact</label><input class="input" id="b-contact" maxlength="120"></div>
-            <div class="field"><label for="b-book">Booking URL</label><input class="input" id="b-book" type="url" inputmode="url" placeholder="https://"></div>
-          </div>
-          <p class="field-error" id="mint-field-error" role="alert" hidden></p>
-          <div id="mint-error" hidden></div>
-          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="mint-submit" data-manual>Mint Branch</button></div>
-        </form>
-        <form class="panel" id="member-form" novalidate>
-          <h3>Invite a member</h3>
-          <div class="field"><span class="label" id="m-branch-l">Branch</span><div id="p-branch"></div></div>
-          <div class="field"><label for="m-email">Email</label><input class="input" id="m-email" type="email" autocomplete="off" placeholder="rep@agency.com"></div>
-          <div class="field"><span class="label" id="m-role-l">Role</span><div id="p-role"></div></div>
-          <p class="field-error" id="member-field-error" role="alert" hidden></p>
-          <div id="member-error" hidden></div>
-          <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="member-submit" data-manual>Send Invite</button></div>
-          <div class="cred" id="member-cred" hidden>
-            <span class="label">One time code</span>
-            <div class="cred-row"><code class="otp" id="cred-otp"></code><button class="btn btn-copy btn-sm" type="button" id="cred-otp-copy">Copy OTP</button></div>
-            <span class="label">Magic URL</span>
-            <div class="cred-row"><code id="cred-magic"></code><button class="btn btn-copy btn-sm" type="button" id="cred-magic-copy">Copy URL</button></div>
-            <p class="reset-line" id="cred-exp"></p>
-          </div>
-        </form>
+  <section class="wrap ws-nav" id="tools" aria-label="Workspace views">
+    <div class="tabs ws-tabs" data-tabs id="tool-tabs" aria-label="Workspace views">
+      <button class="tab" type="button" role="tab" aria-selected="true" aria-controls="leads" data-value="leads" id="tab-leads">Leads</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-dnc" data-value="dnc" id="tab-dnc">DNC</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-cli" data-value="cli" id="tab-cli">CLI &amp; Devices</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="tool-agency" data-value="agency" id="tab-agency">Agency &amp; Branches</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-billing" data-value="billing" id="tab-billing">Billing</button>
+    </div>
+  </section>
+
+  <section id="leads" class="view-panel" role="tabpanel" aria-labelledby="tab-leads">
+    <div class="filter-bar" id="filter-bar">
+      <div class="wrap">
+        <div class="filter-strip tabs" data-tabs id="sniper-tabs" aria-label="Sniper filters">
+          <button class="tab" type="button" role="tab" aria-selected="true" data-value="all">All <span class="num" data-count="all"></span></button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-value="BURNING_AD_SPEND">AD BURN <span class="num" data-count="BURNING_AD_SPEND"></span></button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-value="RICH_NO_WEBSITE">RICH NO SITE <span class="num" data-count="RICH_NO_WEBSITE"></span></button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-value="DIRECT_MOBILE">DIRECT MOBILE <span class="num" data-count="DIRECT_MOBILE"></span></button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-value="RECEPTION">RECEPTION <span class="num" data-count="RECEPTION"></span></button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-value="followup">Follow-Up Due <span class="num" data-count="followup"></span></button>
+        </div>
       </div>
     </div>
+    <div class="wrap leads-sec">
+      <div class="sec-row">
+        <h2>Leads</h2>
+        <div class="sec-actions">
+          <button class="btn btn-primary btn-sm btn-send" type="button" id="open-focus" data-manual>Focus Mode</button>
+          <button class="btn btn-sm btn-export" type="button" id="export-csv">CSV</button>
+          <button class="btn btn-sm btn-export" type="button" id="export-json">JSON</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-dialog-open="help-dialog" aria-label="Keyboard shortcuts">Shortcuts <span class="kbd">?</span></button>
+        </div>
+      </div>
+      <div class="toolbar2">
+        <div class="field grow"><label for="f-q">Search</label><input class="input" id="f-q" type="search" placeholder="Business, niche or zone" autocomplete="off"></div>
+        <div class="field"><span class="label" id="ft-l">Territory</span><div id="p-territory"></div><span class="sr-only" id="territory-note"></span></div>
+        <div class="field"><span class="label" id="fs-l">Status</span><div id="p-status"></div></div>
+        <div class="field"><span class="label" id="fc-l">Channel</span><div id="p-channel"></div></div>
+        <div class="field"><span class="label" id="fo-l">Sort</span><div id="p-sort"></div></div>
+      </div>
+      <div id="lead-error" hidden></div>
+      <div class="ledger">
+        <div class="lead-cols" aria-hidden="true"><span></span><span>Business</span><span>Channels</span><span>Friction</span><span>Proof views</span><span>Status</span><span>Actions</span></div>
+        <div id="lead-list" role="table" aria-label="Leads" aria-live="polite"></div>
+      </div>
+      <div class="pager">
+        <span class="mono small muted" id="pager-text"></span>
+        <div class="sec-actions"><button class="btn btn-sm" type="button" id="pg-prev">Previous</button><button class="btn btn-sm" type="button" id="pg-next">Next page</button></div>
+      </div>
+    </div>
+  </section>
 
-    <div id="tool-dnc" class="tool-panel" role="tabpanel" hidden>
+  <section id="tool-dnc" class="view-panel tool-panel" role="tabpanel" aria-labelledby="tab-dnc" hidden>
+    <div class="wrap tools-sec">
+      <div class="sec-row"><h2>DNC Guard</h2><p class="muted small" style="margin:0">Suppressed contacts are skipped at every sync.</p></div>
       <div class="tool-grid">
         <form class="panel" id="dnc-form" novalidate>
           <h3>Suppress a contact</h3>
@@ -315,46 +357,127 @@ dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
         </div>
       </div>
     </div>
+  </section>
 
-    <div id="tool-agency" class="tool-panel" role="tabpanel" hidden>
-      <form class="panel" id="agency-form" novalidate style="max-width:720px">
-        <h3>Agency profile</h3>
-        <p class="muted small" style="margin:0">Shown on proof cards and pitch footers.</p>
-        <div class="form-row">
-          <div class="field"><label for="a-agency">Agency name</label><input class="input" id="a-agency" maxlength="80"></div>
-          <div class="field"><label for="a-contact">Agency contact</label><input class="input" id="a-contact" maxlength="120"></div>
-        </div>
-        <div class="field"><label for="a-book">Booking URL</label><input class="input" id="a-book" type="url" inputmode="url" placeholder="https://"></div>
-        <div class="field locked-field" id="webhook-field">
-          <label for="a-hook">Webhook URL</label>
-          <input class="input" id="a-hook" type="url" inputmode="url" placeholder="https://hooks.example.com/rentasweep">
-          <div class="lock-note lock-row" id="webhook-lock" hidden tabindex="0"><span id="webhook-lock-ico"></span><span>Webhooks and API keys are part of AGENCY.</span></div>
-        </div>
-        <p class="field-error" id="agency-field-error" role="alert" hidden></p>
-        <div id="agency-error" hidden></div>
-        <div class="save-row">
-          <button class="btn btn-primary btn-send" type="submit" id="agency-submit" data-manual>Save Profile</button>
-          <span class="saved" id="agency-saved" aria-live="polite">SAVED</span>
-          <button class="btn btn-sm btn-destructive" type="button" id="rotate-key" data-confirm="Press again to rotate">Rotate API Key</button>
-        </div>
-      </form>
-    </div>
-
-    <div id="tool-cli" class="tool-panel" role="tabpanel" hidden>
+  <section id="tool-cli" class="view-panel tool-panel" role="tabpanel" aria-labelledby="tab-cli" hidden>
+    <div class="wrap tools-sec">
+      <div class="sec-row"><h2>CLI &amp; Devices</h2><p class="muted small" style="margin:0">Install the CLI, pair it with an RS code, and approve devices here.</p></div>
       <div class="tool-grid">
         <form class="panel" id="cli-form" novalidate>
           <h3>Approve a device</h3>
-          <p class="muted small" style="margin:0">Run the installer (macOS builds <code>~/.rentasweep/venv</code> and writes <code>~/.local/bin/rentasweep</code>; Linux and Windows use the same command), then enter the code the CLI prints. You can also open <a class="link" href="/device">the device page</a>.</p>
+          <p class="muted small" style="margin:0">Run the installer, start <code>rentasweep</code>, then enter the code the CLI prints. On macOS and Linux the venv lives at <code>~/.rentasweep/venv</code> and the binary at <code>~/.local/bin/rentasweep</code>. You can also open <a class="link" href="/device">the device page</a>.</p>
+          <div class="term-mini">
+            <div class="term-mini-bar"><span class="rs-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>QUICK INSTALL</span></div>
+            <div class="rs-rail"><code id="cli-cmd" class="rs-rail-code"></code><button class="rs-copy" type="button" id="cli-cmd-copy" aria-label="Copy install command"><span class="rs-copy-label">Copy</span></button></div>
+          </div>
           <div class="field"><label for="cli-code">Device code</label><input class="input code-input" id="cli-code" maxlength="12" placeholder="RS-1234" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
           <p class="field-error" id="cli-field-error" role="alert" hidden></p>
           <div id="cli-error" hidden></div>
           <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="cli-submit" data-manual>Approve Device</button></div>
-          <div><span class="label">Install command</span><div class="cred-row" style="margin-top:8px"><code id="cli-cmd"></code><button class="btn btn-copy btn-sm" type="button" id="cli-cmd-copy">Copy</button></div></div>
         </form>
         <div class="panel">
           <h3>Active devices</h3>
           <ul class="device-list" id="device-list"></ul>
           <div class="save-row"><a class="btn btn-sm" href="/logout">Sign out of this browser</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tool-agency" class="view-panel tool-panel" role="tabpanel" aria-labelledby="tab-agency" hidden>
+    <div class="wrap tools-sec">
+      <div class="sec-row"><h2>Agency &amp; Branches</h2><p class="muted small" style="margin:0">Profile, referral credit, branches and member invites.</p></div>
+      <div class="tool-panel" id="tool-branches">
+        <div class="sec-row"><h3>Branch split ledger</h3><button class="btn btn-sm btn-refresh" type="button" id="refresh-branches">Refresh</button></div>
+        <div id="branch-error" hidden></div>
+        <div class="tbl-wrap"><table class="tbl" aria-label="Branch summary"><thead><tr><th>Branch</th><th class="num">Leads</th><th class="num">Pitched</th><th class="num">Closed value</th><th class="num">Split</th><th class="num">Split payout</th></tr></thead><tbody id="branch-body"></tbody></table></div>
+        <div class="tool-grid">
+          <form class="panel" id="mint-form" novalidate>
+            <h3>Mint a branch</h3>
+            <div class="field"><label for="b-name">Name</label><input class="input" id="b-name" maxlength="80" placeholder="Manila East"></div>
+            <div class="form-row">
+              <div class="field"><label for="b-region">Region code</label><input class="input" id="b-region" maxlength="2" placeholder="PH" autocapitalize="characters"></div>
+              <div class="field"><label for="b-split">Commission split %</label><input class="input" id="b-split" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="30"></div>
+            </div>
+            <div class="field"><span class="label" id="b-chan-l">Default channels</span><div class="chan-pick" id="b-chan" role="group" aria-labelledby="b-chan-l"></div><span class="muted small">Leave all unchecked to use the country router.</span></div>
+            <div class="form-row">
+              <div class="field"><label for="b-cap">Monthly lead cap</label><input class="input" id="b-cap" type="number" min="0" inputmode="numeric" placeholder="500"></div>
+              <div class="field"><label for="b-brand">Branding name</label><input class="input" id="b-brand" maxlength="80"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="b-contact">Branding contact</label><input class="input" id="b-contact" maxlength="120"></div>
+              <div class="field"><label for="b-book">Booking URL</label><input class="input" id="b-book" type="url" inputmode="url" placeholder="https://"></div>
+            </div>
+            <p class="field-error" id="mint-field-error" role="alert" hidden></p>
+            <div id="mint-error" hidden></div>
+            <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="mint-submit" data-manual>Mint Branch</button></div>
+          </form>
+          <form class="panel" id="member-form" novalidate>
+            <h3>Invite a member</h3>
+            <div class="field"><span class="label" id="m-branch-l">Branch</span><div id="p-branch"></div></div>
+            <div class="field"><label for="m-email">Email</label><input class="input" id="m-email" type="email" autocomplete="off" placeholder="rep@agency.com"></div>
+            <div class="field"><span class="label" id="m-role-l">Role</span><div id="p-role"></div></div>
+            <p class="field-error" id="member-field-error" role="alert" hidden></p>
+            <div id="member-error" hidden></div>
+            <div class="save-row"><button class="btn btn-primary btn-send" type="submit" id="member-submit" data-manual>Send Invite</button></div>
+            <div class="cred" id="member-cred" hidden>
+              <span class="label">One time code</span>
+              <div class="cred-row"><code class="otp" id="cred-otp"></code><button class="btn btn-copy btn-sm" type="button" id="cred-otp-copy">Copy OTP</button></div>
+              <span class="label">Magic URL</span>
+              <div class="cred-row"><code id="cred-magic"></code><button class="btn btn-copy btn-sm" type="button" id="cred-magic-copy">Copy URL</button></div>
+              <p class="reset-line" id="cred-exp"></p>
+            </div>
+          </form>
+        </div>
+        <div class="tool-grid">
+          <form class="panel" id="agency-form" novalidate>
+            <h3>Agency profile</h3>
+            <p class="muted small" style="margin:0">Shown on proof cards and pitch footers.</p>
+            <div class="form-row">
+              <div class="field"><label for="a-agency">Agency name</label><input class="input" id="a-agency" maxlength="80"></div>
+              <div class="field"><label for="a-contact">Agency contact</label><input class="input" id="a-contact" maxlength="120"></div>
+            </div>
+            <div class="field"><label for="a-book">Booking URL</label><input class="input" id="a-book" type="url" inputmode="url" placeholder="https://"></div>
+            <div class="field locked-field" id="webhook-field">
+              <label for="a-hook">Webhook URL</label>
+              <input class="input" id="a-hook" type="url" inputmode="url" placeholder="https://hooks.example.com/rentasweep">
+              <div class="lock-note lock-row" id="webhook-lock" hidden tabindex="0"><span id="webhook-lock-ico"></span><span>Webhooks and API keys are part of AGENCY.</span></div>
+            </div>
+            <p class="field-error" id="agency-field-error" role="alert" hidden></p>
+            <div id="agency-error" hidden></div>
+            <div class="save-row">
+              <button class="btn btn-primary btn-send" type="submit" id="agency-submit" data-manual>Save Profile</button>
+              <span class="saved" id="agency-saved" aria-live="polite">SAVED</span>
+              <button class="btn btn-sm btn-destructive" type="button" id="rotate-key" data-confirm="Press again to rotate">Rotate API Key</button>
+            </div>
+          </form>
+          <div class="panel">
+            <h3>Referral credit</h3>
+            <p class="muted small" style="margin:0">Share your code. Credit lands after the new account pairs a device and completes a first live sync. Up to 5 credited referrals.</p>
+            <div class="ref-code"><code id="ref-code">...</code><button class="btn btn-copy btn-sm" type="button" id="ref-copy">Copy Code</button></div>
+            <p class="billing-note"><strong id="ref-count">0</strong> of 5 credited referrals.</p>
+            <ul class="ref-list" id="ref-credits"></ul>
+            <div id="ref-error" hidden></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-billing" class="view-panel tool-panel" role="tabpanel" aria-labelledby="tab-billing" hidden>
+    <div class="wrap tools-sec">
+      <div class="sec-row"><h2>Billing</h2><p class="muted small" style="margin:0">Plan, quota and manual payment status.</p></div>
+      <div class="tool-grid">
+        <div class="panel">
+          <h3>Current plan</h3>
+          <p class="billing-note" id="bill-plan">Loading plan details.</p>
+          <p class="billing-note" id="bill-quota"></p>
+          <div><button class="btn btn-primary" type="button" id="open-upgrade">Upgrade Plan</button></div>
+        </div>
+        <div class="panel">
+          <h3>Payment status</h3>
+          <p class="billing-note" id="bill-pending">No manual payment is waiting for verification.</p>
+          <p class="billing-note">Payments are checked by a person. Approved upgrades switch on automatically.</p>
         </div>
       </div>
     </div>
@@ -370,7 +493,7 @@ dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
 </div>
 
 <nav class="thumb-bar five" id="thumb" aria-label="Quick actions" hidden>
-  <a href="#leads">Leads</a><a href="#focus" data-act="focus">Focus</a><a href="#tools">Tools</a><a href="#cli" data-act="cli">CLI</a><a href="#export" data-act="export">Export</a>
+  <a href="#leads">Leads</a><a href="#focus" data-act="focus">Focus</a><a href="#cli" data-act="cli">CLI</a><a href="#dnc" data-act="dnc">DNC</a><a href="#export" data-act="export">Export</a>
 </nav>
 
 <dialog class="dlg vault-dlg" id="vault" aria-labelledby="vault-h">
@@ -410,7 +533,7 @@ dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
   </div>
 </dialog>
 
-<dialog class="dlg" id="upgrade-dialog" aria-labelledby="upgrade-title">
+<dialog class="dlg up-modal" id="upgrade-dialog" aria-labelledby="upgrade-title">
   <form class="dlg-body" id="upgrade-form" novalidate>
     <div class="dlg-grab" aria-hidden="true"></div>
     <div class="dlg-head"><h2 id="upgrade-title">Upgrade your plan</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
@@ -421,7 +544,7 @@ dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
     <div class="field"><label for="u-txn">Transaction ID</label><input class="input" id="u-txn" maxlength="80" autocomplete="off" spellcheck="false" placeholder="From your payment receipt"></div>
     <p class="field-error" id="u-field-error" role="alert" hidden></p>
     <div id="upgrade-error" hidden></div>
-    <div><button class="btn btn-primary btn-send" type="submit" id="upgrade-submit" data-manual>Submit for Verification</button></div>
+    <div><button class="btn btn-primary btn-send btn-block" type="submit" id="upgrade-submit" data-manual>Submit for Verification</button></div>
   </form>
 </dialog>
 
@@ -450,7 +573,6 @@ dialog.focus-dlg { max-width: min(720px, calc(100vw - 24px)); }
 </dialog>
 </main>
 
-
 <noscript><p class="notice">JavaScript is required for this page.</p></noscript>
 <script src="/ui.js"></script>
 <script>
@@ -466,6 +588,7 @@ RS.ready(function () {
   var CURRENCIES = ['USD', 'BDT', 'PHP', 'INR', 'AED', 'GBP', 'EUR', 'SGD', 'BRL', 'AUD', 'CAD', 'JPY', 'THB', 'TWD', 'VND'];
   var DNC_REASONS = ['Asked not to be contacted', 'Wrong number', 'Competitor', 'Other'];
   var PAGE = 25, MAX_BULK = 100, FILTER_KEY = 'rs_ws_filters', PENDING_KEY = 'rs_pending_upgrade';
+  var PROD_ORIGIN = 'https://rentasweep.re-edge.workers.dev';
   function opts(list) { return list.map(function (x) { return { value: x, label: x }; }); }
 
   var state = {
@@ -479,7 +602,7 @@ RS.ready(function () {
   function persistFilters() { try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(state.f)); } catch (e) { /* ignore */ } RS.store.setJSON(FILTER_KEY, state.f); }
 
   var el = {
-    app: qs('#app'), appNav: qs('#app-nav'), planTag: qs('#plan-tag'), signout: qs('#signout'), thumb: qs('#thumb'), who: qs('#who'),
+    app: qs('#app'), planTag: qs('#plan-tag'), signout: qs('#signout'), thumb: qs('#thumb'), who: qs('#who'),
     list: qs('#lead-list'), leadErr: qs('#lead-error'), pagerText: qs('#pager-text'), prev: qs('#pg-prev'), next: qs('#pg-next'),
     dock: qs('#dock'), selCount: qs('#sel-count'), bulkApply: qs('#bulk-apply'), bulkSuppress: qs('#bulk-suppress'),
     sheet: qs('#sheet'), sheetBody: qs('#sheet-body'), sheetTitle: qs('#sheet-title'), focus: qs('#focus'), focusBody: qs('#focus-body'), focusCount: qs('#focus-count'),
@@ -646,7 +769,7 @@ RS.ready(function () {
   qs('#vault-form').addEventListener('submit', function (e) { e.preventDefault(); vaultSubmit(); });
   el.vault.addEventListener('close', function () { if (state.locked) { el.app.hidden = false; } });
 
-  function showApp() { el.app.hidden = false; el.appNav.hidden = false; el.signout.hidden = false; el.planTag.hidden = false; el.thumb.hidden = false; }
+  function showApp() { el.app.hidden = false; el.signout.hidden = false; el.planTag.hidden = false; el.thumb.hidden = false; }
   function hashParam(name) { var p = new URLSearchParams(location.hash.replace(/^#/, '')); return p.get(name) || ''; }
   function scrub(keys) {
     var q = new URLSearchParams(location.search); keys.forEach(function (k) { q.delete(k); });
@@ -693,14 +816,30 @@ RS.ready(function () {
     el.who.textContent = name;
     el.planTag.textContent = (me.plan || '') + (me.branch_info && me.branch_info.name ? ' / ' + me.branch_info.name : '');
     renderStats(); renderQuota(); renderTerritory(); renderToolsForPlan(); renderDevices(); fillAgency(); renderPending(); updatedAgo.draw();
-    qs('#cli-cmd').textContent = /win/i.test(navigator.platform || '') ? 'irm ' + location.origin + '/install.ps1 | iex' : 'curl -fsSL ' + location.origin + '/install.sh | sh';
+    qs('#cli-cmd').textContent = /win/i.test(navigator.platform || '') ? 'irm ' + PROD_ORIGIN + '/install.ps1 | iex' : 'curl -fsSL ' + PROD_ORIGIN + '/install.sh | sh';
   }
   function countTo(node, to) { to = Math.max(0, Math.round(num(to, 0))); RS.tween(500, function (p) { node.textContent = String(Math.round(to * p)); }); }
   function renderStats() {
-    var ds = (state.me && state.me.daily_stats) || {};
+    var me = state.me || {}, ds = me.daily_stats || {}, p = planOf();
+    var total = Math.max(0, Math.round(num(state.total, 0)));
+    qs('#st-leads').textContent = String(total);
     countTo(qs('#st-pitched'), ds.pitched_today); countTo(qs('#st-replied'), ds.replied_today); countTo(qs('#st-demos'), ds.demos_today);
     countTo(qs('#st-follow'), ds.followups_due); countTo(qs('#st-views'), ds.proof_views_today);
+    var qLim = num(me.quota_limit, 0), qUsed = num(me.quota_used, 0);
+    qs('#st-quota').textContent = qLim > 0 ? String(Math.max(0, qLim - qUsed)) : 'UNLIMITED';
+    var gLim = num(me.god_tier_limit, 0), gUsed = num(me.god_tier_used, 0);
+    qs('#st-god').textContent = gLim > 0 ? String(Math.max(0, gLim - gUsed)) : (p === 'FREE' ? '0' : 'UNLIMITED');
     qs('#st-follow-wrap').setAttribute('data-tone', num(ds.followups_due, 0) > 0 ? 'warn' : '');
+  }
+  function fillBilling() {
+    var me = state.me || {}, p = planOf() || 'FREE', bp = qs('#bill-plan');
+    if (!bp) return;
+    bp.textContent = 'Plan ' + p + ' for ' + String(me.email || 'your account') + '.';
+    qs('#bill-quota').textContent = 'Leads used ' + num(me.quota_used, 0) + ' of ' + (num(me.quota_limit, 0) > 0 ? num(me.quota_limit, 0) : 'unlimited') + '.';
+    var pend = RS.store.getJSON(PENDING_KEY, null);
+    qs('#bill-pending').textContent = pend ? 'Pending verification: ' + pend.plan + ' via ' + pend.method + '.' : 'No manual payment is waiting for verification.';
+    var ub = qs('#open-upgrade');
+    if (ub) { ub.disabled = !upPlans().length; ub.textContent = upPlans().length ? 'Upgrade Plan' : 'Top Plan Active'; }
   }
   function setMeter(id, used, limit, textNode, none) {
     var m = qs(id), fill = qs(id + ' .meter-fill'), unlimited = !(limit > 0), ratio = unlimited ? 0 : Math.min(1, used / limit);
@@ -715,6 +854,7 @@ RS.ready(function () {
     var gl = num(me.god_tier_limit, 0);
     setMeter('#m-god', num(me.god_tier_used, 0), gl, qs('#g-text'), gl === 0 && p === 'FREE');
     startReset(me.quota_reset_at);
+    fillBilling();
   }
   function resetTarget(v) {
     if (!v) return null;
@@ -759,6 +899,7 @@ RS.ready(function () {
     }
     el.pending.hidden = !pend;
     qs('#up-pending').hidden = !pend;
+    fillBilling();
     if (!pend) return;
     function draw() {
       var m = Math.max(0, Math.floor((Date.now() - num(pend.at, Date.now())) / 60000));
@@ -787,6 +928,7 @@ RS.ready(function () {
       state.leads = (r.data.leads || []).map(normLead);
       state.total = num(r.data.total, state.leads.length);
       state.updatedAt = Date.now(); updatedAgo.draw();
+      if (state.me) renderStats();
       state.selected = new Set(state.leads.filter(function (L) { return keep.has(String(L.id)); }).map(function (L) { return String(L.id); }));
       if (!o.silent) state.cursor = -1;
       rebuildChannelPicker(); applyView(); clearBox(el.leadErr);
@@ -885,8 +1027,7 @@ RS.ready(function () {
     L.tags.forEach(function (t) { badges.appendChild(badge(RS.sniper.label(t), t === 'BURNING_AD_SPEND' ? 'tag-bad' : 'tag-primary')); });
     if (L.is_god_tier) badges.appendChild(badge('GOD-TIER', 'tag-primary'));
     row.appendChild(h('div', { class: 'c-biz', role: 'cell' }, name, h('p', { class: 'biz-sub', text: [L.niche, L.zone, L.country].filter(Boolean).join(' / ') }), badges));
-    var chan = h('div', { class: 'c-chan', role: 'cell' }, h('span', { class: 'm-label', text: 'Channel' }));
-    if (L.primary) chan.appendChild(h('div', { class: 'chan-cta' }, ctaButton(L, L.primary, { primary: true, sm: true })));
+    var chan = h('div', { class: 'c-chan', role: 'cell' }, h('span', { class: 'm-label', text: 'Channels' }));
     var chips = h('div', { class: 'chan-chips' });
     L.channels.forEach(function (c) { chips.appendChild(h('span', { class: 'tag' + (c.name === L.primary ? ' tag-primary' : ''), text: CHANNEL_LABEL[c.name] || c.name })); });
     chan.appendChild(chips); row.appendChild(chan);
@@ -901,9 +1042,21 @@ RS.ready(function () {
     var sp = RS.picker({ label: 'Status for ' + L.name, title: 'Status', className: 'compact', value: L.statusName, options: statusOptions(L),
       onChange: function (v) { saveStatus(L, { status: v }, null); } });
     row.appendChild(h('div', { class: 'c-status', role: 'cell' }, h('span', { class: 'm-label', text: 'Status' }), sp.el));
-    var act = h('button', { class: 'btn btn-sm btn-send', type: 'button', 'data-manual': '', text: 'Fact sheet' });
-    act.addEventListener('click', function () { state.cursor = idx; openSheet(L); RS.kinetic.sent(act, 700); });
-    row.appendChild(h('div', { class: 'c-act', role: 'cell' }, act));
+    var actBox = h('div', { class: 'c-act', role: 'cell' });
+    var pitchBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Pitch', 'aria-label': 'Pitch ' + L.name });
+    pitchBtn.addEventListener('click', function () {
+      if (!L.primary) { RS.toast.show('No channel stored for this lead.', { type: 'warn' }); return; }
+      state.engaged.add(String(L.id));
+      var url = channelUrl(L, L.primary);
+      if (url) { window.open(url, /^https?:/i.test(url) ? '_blank' : '_self', 'noopener'); }
+      else outreachFallback(L, L.primary);
+    });
+    actBox.appendChild(pitchBtn);
+    if (L.proof_id) actBox.appendChild(h('a', { class: 'btn btn-sm', href: '/p/' + encodeURIComponent(L.proof_id), target: '_blank', rel: 'noopener noreferrer', text: 'Proof', 'aria-label': 'Open proof card for ' + L.name }));
+    var sheetBtn = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Sheet', 'aria-label': 'Open fact sheet for ' + L.name });
+    sheetBtn.addEventListener('click', function () { state.cursor = idx; openSheet(L); });
+    actBox.appendChild(sheetBtn);
+    row.appendChild(actBox);
     return row;
   }
   function buildLockedRow(L) {
@@ -912,9 +1065,9 @@ RS.ready(function () {
     row.appendChild(h('div', { class: 'lock-body c-biz', role: 'cell' },
       h('div', { class: 'lock-head' }, 'LOCKED', L.follower_bucket ? badge(String(L.follower_bucket), 'tag-quiet') : null, L.track ? badge('TRACK ' + L.track, 'tag-quiet') : null),
       h('p', { text: L.teaser ? String(L.teaser) : 'This lead is over your quota or plan cap.' })));
-    var up = h('button', { class: 'btn btn-sm btn-primary btn-lock c-act', type: 'button' }, RS.kinetic.padlock(), h('span', { text: 'Unlock' }));
+    var up = h('button', { class: 'btn btn-sm btn-primary btn-lock', type: 'button' }, RS.kinetic.padlock(), h('span', { text: 'Unlock with Pro' }));
     up.addEventListener('click', function () { openUpgrade(); });
-    row.appendChild(up);
+    row.appendChild(h('div', { class: 'c-act', role: 'cell' }, up));
     return row;
   }
   function replaceRow(L) {
@@ -1225,18 +1378,22 @@ RS.ready(function () {
     }).catch(function (err) { RS.kinetic.reset(btn); if (sessionError(err)) { RS.dialog.close('upgrade-dialog'); openVault(err); } else RS.showError(eb, err); });
   });
   el.pending.addEventListener('click', openUpgrade);
+  qs('#upgrade-top').addEventListener('click', openUpgrade);
+  qs('#open-upgrade').addEventListener('click', openUpgrade);
 
   /* ---------------- tools ---------------- */
   function renderToolsForPlan() {
-    var mgr = isManager(); qs('#tab-branches').hidden = !mgr;
-    var want = state.toolWant || (mgr ? 'branches' : 'dnc');
+    var mgr = isManager(); var branches = qs('#tool-branches'); if (branches) branches.hidden = !mgr;
+    var want = state.toolWant || 'leads';
     RS.tabs.select(el.toolTabs, want); loadTool(want);
     var allow = canWebhook(); qs('#a-hook').disabled = !allow; qs('#rotate-key').disabled = !allow; qs('#webhook-lock').hidden = allow;
     var ico = qs('#webhook-lock-ico'); ico.textContent = ''; if (!allow) ico.appendChild(RS.kinetic.padlock());
+    fillBilling();
   }
-  function gotoTool(v) { state.toolWant = v; if (state.me) { RS.tabs.select(el.toolTabs, v); loadTool(v); } qs('#tools').scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' }); }
+  function toolTab(v) { return (v === 'branches' || v === 'agency') ? 'agency' : (v === 'cli' || v === 'dnc' || v === 'billing') ? v : 'leads'; }
+  function gotoTool(v) { var tab = toolTab(v); state.toolWant = tab; if (state.me) { RS.tabs.select(el.toolTabs, tab); loadTool(tab); } qs('#tools').scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' }); }
   el.toolTabs.addEventListener('rs:tab', function (e) { state.toolWant = e.detail.value; if (state.me) loadTool(e.detail.value); });
-  function loadTool(v) { if (state.toolLoaded[v]) return; state.toolLoaded[v] = true; if (v === 'branches') loadBranches(); if (v === 'dnc') loadDnc(); }
+  function loadTool(v) { if (v === 'dnc') loadDnc(); else if (v === 'agency') { loadBranches(); loadReferrals(); } else if (v === 'branches') loadBranches(); }
   function money(v) { return '$' + num(v, 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function emptyRow(cols, text) { return h('tr', null, h('td', { colspan: String(cols), class: 'muted', text: text })); }
 
@@ -1262,6 +1419,20 @@ RS.ready(function () {
     }).catch(function (err) { if (sessionError(err)) openVault(err); else RS.showError(eb, err, { onRetry: loadBranches }); }).then(function () { RS.kinetic.busy(rb, false); });
   }
   qs('#refresh-branches').addEventListener('click', loadBranches);
+  function loadReferrals() {
+    var eb = qs('#ref-error'); clearBox(eb);
+    return RS.api.get('/api/referrals').then(function (r) {
+      var d = r.data || {}, code = String(d.code || ''), count = num(d.count, 0), credits = Array.isArray(d.credits) ? d.credits : [];
+      qs('#ref-code').textContent = code || 'Not issued yet';
+      qs('#ref-count').textContent = String(count);
+      wireCopy(qs('#ref-copy'), function () { return code; });
+      var ul = qs('#ref-credits'); ul.textContent = '';
+      if (!credits.length) ul.appendChild(h('li', { class: 'muted', text: 'No credited referrals yet.' }));
+      credits.forEach(function (c) {
+        ul.appendChild(h('li', { text: (c.credit_kind === 'unlocks' ? 'Unlock credit' : 'Lead credit') + ' +' + num(c.credit_amount, 0) + (c.created_at ? ' on ' + new Date(c.created_at).toLocaleDateString() : '') }));
+      });
+    }).catch(function (err) { if (sessionError(err)) return; RS.showError(eb, err, { onRetry: loadReferrals }); });
+  }
   qs('#mint-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var fe = qs('#mint-field-error'), eb = qs('#mint-error'), btn = qs('#mint-submit');
@@ -1366,9 +1537,35 @@ RS.ready(function () {
     var input = qs('#cli-code');
     input.value = code;
     RS.tabs.select(el.toolTabs, 'cli');
-    setTimeout(function () { input.focus(); qs('#cli-submit').focus(); }, 350);
+    var banner = qs('#pair-banner');
+    if (code && banner) {
+      qs('#pair-code').textContent = code;
+      banner.setAttribute('data-code', code);
+      banner.hidden = false;
+    }
+    setTimeout(function () {
+      if (code) qs('#pair-approve').focus();
+      else { input.focus(); qs('#cli-submit').focus(); }
+    }, 350);
     if (window.history && history.replaceState) { var q = new URLSearchParams(location.search); q.delete('code'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '')); }
   }
+  qs('#pair-dismiss').addEventListener('click', function () { qs('#pair-banner').hidden = true; });
+  qs('#pair-approve').addEventListener('click', function () {
+    var btn = qs('#pair-approve'), banner = qs('#pair-banner'), code = String(banner.getAttribute('data-code') || '').trim().toUpperCase();
+    if (!/^RS-[A-Z0-9]{3,8}$/.test(code)) return;
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    RS.api.post('/api/auth/device/approve', { user_code: code }).then(function (r) {
+      btn.disabled = false; btn.removeAttribute('aria-busy');
+      if (r.data && r.data.approved === false) { RS.toast.show('The server did not approve ' + code + '. Check the code and try again.', { type: 'warn' }); return; }
+      btn.textContent = 'Device Approved'; btn.classList.add('is-done');
+      RS.toast.show('Device approved. The CLI picks it up in a moment.', { type: 'ok', title: code });
+      qs('#pair-dismiss').textContent = 'Close';
+      RS.auth.me().then(function (m) { state.me = m.data; renderDevices(); }).catch(function () { /* quiet */ });
+    }).catch(function (err) {
+      btn.disabled = false; btn.removeAttribute('aria-busy');
+      if (sessionError(err)) openVault(err); else RS.toast.show('Could not approve ' + code + '.', { type: 'err' });
+    });
+  });
   wireCopy(qs('#cli-cmd-copy'), function () { return qs('#cli-cmd').textContent; });
   qs('#cli-code').addEventListener('input', function (e) { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12); });
   qs('#cli-form').addEventListener('submit', function (e) {
@@ -1415,6 +1612,7 @@ RS.ready(function () {
     var open = qsa('dialog[open]');
     if (open.length > 1 || (open.length === 1 && open[0] !== el.focus)) return;
     var k = e.key.toLowerCase();
+    if (k === '/') { e.preventDefault(); var search = qs('#f-q'); if (search) { search.focus(); search.select(); } return; }
     if (k === '?') { e.preventDefault(); RS.dialog.open('help-dialog'); return; }
     if (k === 'j') { e.preventDefault(); if (el.focus.open) focusStep(1); else moveCursor(1); }
     else if (k === 'k') { e.preventDefault(); if (el.focus.open) focusStep(-1); else moveCursor(-1); }
@@ -1428,7 +1626,7 @@ RS.ready(function () {
     var a = e.target.closest('a[data-act]'); if (!a) return;
     e.preventDefault();
     var act = a.getAttribute('data-act');
-    if (act === 'focus') openFocus(); else if (act === 'cli') gotoTool('cli'); else if (act === 'export') doExport('csv');
+    if (act === 'focus') openFocus(); else if (act === 'cli') gotoTool('cli'); else if (act === 'dnc') gotoTool('dnc'); else if (act === 'export') doExport('csv');
   });
   RS.palette.register([
     { id: 'ws.focus', label: 'Open Focus Mode', hint: 'FOCUS', keywords: 'sprint outreach', run: function () { if (state.me) openFocus(); } },
