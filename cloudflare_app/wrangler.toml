@@ -43,7 +43,7 @@ EMAIL_AUTH_ENABLED = "false"
 [[d1_databases]]
 binding = "DB"
 database_name = "rentasweep"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "24b6ca72-d218-4110-aa47-603257573b73"
 
 # Secrets are set with `wrangler secret put NAME`, never committed:
 #   SESSION_HMAC_SECRET   shared secret used by the thin client
