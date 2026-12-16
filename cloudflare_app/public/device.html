@@ -202,6 +202,8 @@ RS.ready(function () {
         res.setAttribute('data-tone', 'warn'); res.hidden = false;
         return;
       }
+      if (r.data && r.data.email) RS.session.setEmail(r.data.email);
+      else if (!signedIn && addr) RS.session.setEmail(addr);
       paired = true;
       RS.kinetic.sent(approve, 2400);
       paintSteps();
