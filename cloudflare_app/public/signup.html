@@ -100,6 +100,16 @@
     </ol>
 
     <form id="signup-form" class="stack-lg" novalidate>
+      <div id="free-signup" class="stack">
+        <div class="field">
+          <label for="free-email">Step 01: Create Free Account</label>
+          <input class="input" id="free-email" name="free_email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@agency.com">
+        </div>
+        <div class="row-actions">
+          <button class="btn btn-primary" type="button" id="free-create">Create Free Account</button>
+        </div>
+      </div>
+
       <div class="field">
         <label for="email">Email</label>
         <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@agency.com">
@@ -179,7 +189,8 @@ RS.ready(function () {
   var REF_KEY = 'rs_ref', RESEND_SECONDS = 45;
   var form = qs('#signup-form'), email = qs('#email'), go = qs('#go'), fe = qs('#field-error'), err = qs('#err');
   var done = qs('#done'), cool = qs('#cooldown'), pay = qs('#pay'), receipt = qs('#receipt');
-  var cfg = {}, coolTimer = 0, busy = false, planPills, methodPills;
+  var freeBox = qs('#free-signup'), freeEmail = qs('#free-email'), freeBtn = qs('#free-create');
+  var cfg = {}, coolTimer = 0, busy = false, freeBusy = false, planPills, methodPills;
   var PLAN_INFO = {
     FREE: { price: 0, note: '15 leads per day, started from the CLI.' },
     PRO: { price: 29, note: '1,500 leads and 30 GOD-TIER unlocks per month.' },
@@ -243,8 +254,37 @@ RS.ready(function () {
   RS.config().then(function (c) {
     cfg = c || {};
     methodPills.options(methodNames().map(function (m) { return { value: m, label: m }; }));
-    if (RS.flag(cfg, 'PUBLIC_SIGNUP_ENABLED') === false) { qs('#closed').hidden = false; qs('#closed-paths').hidden = false; }
+    var signupOpen = RS.flag(cfg, 'PUBLIC_SIGNUP_ENABLED') !== false;
+    freeBox.hidden = !signupOpen;
+    qs('#closed').hidden = signupOpen;
+    qs('#closed-paths').hidden = signupOpen;
     paint();
+  });
+
+  freeBtn.addEventListener('click', function () {
+    if (freeBusy) return;
+    field(''); err.hidden = true; err.textContent = ''; done.hidden = true;
+    var addr = freeEmail.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { field('Enter the email you want the free account on.'); freeEmail.focus(); return; }
+    freeBusy = true; freeBtn.disabled = true;
+    RS.api.post('/api/auth/signup', { email: addr, name: '' }).then(function (r) {
+      freeBusy = false; freeBtn.disabled = false;
+      var d = r.data || {};
+      if (d.existing) {
+        done.textContent = d.message || 'Account already exists. Sign in with your code or magic link.';
+        done.hidden = false;
+        RS.toast.show(done.textContent, { type: 'info', title: addr });
+        return;
+      }
+      RS.session.setEmail(d.email || addr);
+      done.textContent = 'Free account created for ' + addr + '. Opening your workspace now.';
+      done.hidden = false;
+      RS.toast.show('Free account ready.', { type: 'ok', title: addr });
+      setTimeout(function () { location.assign(d.redirect || '/workspace'); }, 500);
+    }).catch(function (e2) {
+      freeBusy = false; freeBtn.disabled = false;
+      RS.showError(err, e2, { onRetry: function () { freeBtn.click(); } });
+    });
   });
 
   function cooldown() {
