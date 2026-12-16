@@ -654,7 +654,7 @@ class TestRepoSafety(unittest.TestCase):
             self.assertNotRegex(text, r"(?i)<select[\s>]", name)
             self.assertNotRegex(text, r"(?i)(linear|radial|conic)-gradient", name)
             self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(", name)
-            self.assertNotRegex(text, r"(?i)dentist|dental|clinic", name)
+            self.assertNotRegex(text, r"(?i)\bfiber\b", name)
         privacy = read("cloudflare_app/public/privacy.html")
         terms = read("cloudflare_app/public/terms.html")
         self.assertIn("support@rentasweep.com", privacy)
