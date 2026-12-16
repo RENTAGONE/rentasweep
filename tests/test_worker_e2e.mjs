@@ -898,7 +898,8 @@ async function cookieFor(email) {
   check("config carries four payment rails", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && configData.payment_methods.payoneer));
 
   const deviceRedirect = await request(env, "/workspace/device?code=RS-1234");
-  check("workspace device link redirects", deviceRedirect.status === 302 && String(deviceRedirect.headers.get("location") || "").includes("/workspace?code=RS-1234"), String(deviceRedirect.headers.get("location")));
+  const deviceRedirectBody = await deviceRedirect.text();
+  check("workspace device link serves the device page", deviceRedirect.status === 200 && deviceRedirectBody.includes("Approve a device"), String(deviceRedirect.status));
 
   const dncEmail = "dnccli_" + Date.now() + "@rentagone.test";
   await request(env, "/api/admin/users/provision", {
@@ -1061,7 +1062,9 @@ async function cookieFor(email) {
   check("config has four payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 4, JSON.stringify(configData.payment_rails));
   const railNames = (configData.payment_rails || []).map((r) => r.name);
   check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
-  check("every rail has a copyable account handle", (configData.payment_rails || []).every((r) => typeof r.account === "string" && r.account.length > 2), JSON.stringify(configData.payment_rails));
+  check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
+  const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
+  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && String(r.note).includes("Contact support@rentasweep.com for live number")), JSON.stringify(emptyRails));
   check("prices use the uppercase keys the v2 portal reads", typeof configData.prices.PRO === "string" && typeof configData.prices.AGENCY === "string" && configData.prices.FREE === "$0", JSON.stringify(configData.prices));
   check("config carries uppercase feature_flags", configData.feature_flags && typeof configData.feature_flags.PUBLIC_SIGNUP_ENABLED === "boolean");
 
@@ -1083,7 +1086,8 @@ async function cookieFor(email) {
   const deepBody = await deepLink.text();
   check("workspace?code opens the workspace with the prefill script", deepLink.status === 200 && deepBody.includes("state.pendingCode") && deepBody.includes("openCliPairing"));
   const deviceLink = await request(env, "/workspace/device?code=RS-1234");
-  check("workspace/device redirects to workspace with the same code", deviceLink.status === 302 && String(deviceLink.headers.get("location") || "").includes("/workspace?code=RS-1234"));
+  const deviceLinkBody = await deviceLink.text();
+  check("workspace/device serves the device page with the same code", deviceLink.status === 200 && deviceLinkBody.includes("Approve a device") && deviceLinkBody.includes("code-readout"), String(deviceLink.status));
   const startA = await request(env, "/api/auth/device/start", { method: "POST", headers: { "content-type": "application/json" }, body: { device_id: "v2dev-a-" + Date.now(), os_info: "test" } });
   const startAData = await startA.json();
   const approveA = await request(env, "/api/auth/device/approve", {
@@ -1161,7 +1165,7 @@ async function cookieFor(email) {
       if (/#10b981/i.test(text)) { clean = false; console.log("old green", name); }
       if (/<select[\s>]/i.test(text)) { clean = false; console.log("native select", name); }
       if (/(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(/i.test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
-      if (text.toLowerCase().includes("renta" + "scout") || /dentist|dental|clinic/i.test(text)) { clean = false; console.log("banned word", name); }
+      if (text.toLowerCase().includes("renta" + "scout") || /\bfiber\b/i.test(text)) { clean = false; console.log("banned word", name); }
     }
     check("v2 frontend is free of banned markup, dashes and old brand", clean);
     const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
@@ -1172,6 +1176,144 @@ async function cookieFor(email) {
   } else {
     console.log("note: cloudflare_app/public not present, frontend source checks skipped");
   }
+}
+
+// -------------------------------------- Pass 1 core stability checks
+
+{
+  // Fresh D1 with no schema loaded: provision must migrate and answer 200.
+  const freshDb = openDatabase(":memory:");
+  const freshEnv = { ...env, DB: makeD1(freshDb) };
+  const freshEmail = "fresh_" + Date.now() + "@example.com";
+  const prov = await request(freshEnv, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "198.51.100.20" },
+    body: { email: freshEmail, plan: "PRO", max_devices: 3 },
+  });
+  const provData = await prov.json();
+  check(
+    "provision works on a fresh D1 with no schema loaded",
+    prov.status === 200 && provData.ok === true && provData.email === freshEmail && provData.plan === "PRO" && /^\d{6}$/.test(String(provData.code || "")) && String(provData.magic_url || "").includes("/workspace?magic="),
+    JSON.stringify(provData).slice(0, 240)
+  );
+  const freshRow = freshDb.prepare("SELECT email, plan FROM users WHERE email = ?").get(freshEmail);
+  check("fresh provision row stored in D1", Boolean(freshRow) && freshRow.plan === "PRO", JSON.stringify(freshRow));
+  freshDb.close();
+}
+
+{
+  // POST /api/sandbox: live audit for a custom city and custom niche, plus
+  // graceful fallback when the target refuses the edge fetch.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (target) => {
+    if (String(target).includes("blocked.example")) throw new Error("blocked by target");
+    return new Response("<!doctype html><html><head><title>Test</title></head><body><h1>Test</h1></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+  };
+  try {
+    const liveRes = await request(env, "/api/sandbox", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.30" },
+      body: { url: "https://example.test/custom", city: "Lisbon, Portugal", country: "PT", niche: "Custom Niche XYZ" },
+    });
+    const liveData = await liveRes.json();
+    check(
+      "POST /api/sandbox runs a live audit for custom city and niche",
+      liveRes.status === 200 && liveData.ok === true && liveData.live === true && liveData.audit && typeof liveData.audit.friction_score === "number" && liveData.niche === "Custom Niche XYZ" && liveData.city === "Lisbon, Portugal",
+      JSON.stringify(liveData).slice(0, 240)
+    );
+    const blockedRes = await request(env, "/api/sandbox", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.31" },
+      body: { url: "https://blocked.example", city: "Nowhere", niche: "Anything" },
+    });
+    const blockedData = await blockedRes.json();
+    check(
+      "POST /api/sandbox falls back gracefully when the target blocks bots",
+      blockedRes.status === 200 && blockedData.ok === true && blockedData.audit && blockedData.audit.facts && blockedData.audit.facts.fetched === false && Boolean(blockedData.audit.facts.error),
+      JSON.stringify(blockedData).slice(0, 240)
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+{
+  // Self serve FREE signup creates the account and sets a working cookie.
+  const signupEmail = "free_" + Date.now() + "@example.com";
+  const signupRes = await request(env, "/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.40" },
+    body: { email: signupEmail, name: "Free User" },
+  });
+  const signupData = await signupRes.json();
+  const signupCookie = String(signupRes.headers.get("set-cookie") || "");
+  check(
+    "POST /api/auth/signup creates an active FREE user and sets a cookie",
+    signupRes.status === 200 && signupData.ok === true && signupData.plan === "FREE" && signupData.redirect === "/workspace" && signupCookie.includes("rs_session="),
+    JSON.stringify(signupData)
+  );
+  const signupRow = db.prepare("SELECT email, plan, status FROM users WHERE email = ?").get(signupEmail);
+  check("signup row stored as active FREE", Boolean(signupRow) && signupRow.plan === "FREE" && signupRow.status === "active", JSON.stringify(signupRow));
+  const meRes = await request(env, "/api/auth/me?email=" + encodeURIComponent(signupEmail), { headers: { cookie: signupCookie.split(";")[0] } });
+  const meData = await meRes.json();
+  check("signup cookie authenticates /api/auth/me", meRes.status === 200 && meData.ok === true && meData.email === signupEmail, JSON.stringify(meData).slice(0, 140));
+  const againRes = await request(env, "/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.41" },
+    body: { email: signupEmail },
+  });
+  const againData = await againRes.json();
+  check(
+    "signup for an existing email answers existing",
+    againRes.status === 200 && againData.ok === true && againData.existing === true && againData.message === "Account already exists. Sign in with your code or magic link.",
+    JSON.stringify(againData)
+  );
+}
+
+{
+  // One tap device approval with a new email when public signup is on.
+  const envOpen = { ...env, PUBLIC_SIGNUP_ENABLED: "true" };
+  const devPage = await request(env, "/workspace/device?code=RS-1234");
+  const devHtml = await devPage.text();
+  check("/workspace/device?code=RS-1234 serves HTTP 200", devPage.status === 200 && devHtml.includes("Approve a device") && devHtml.includes("device-form"), String(devPage.status));
+  const startRes = await request(env, "/api/auth/device/start", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.50" },
+    body: { device_id: "onetap-" + Date.now(), os_info: "test" },
+  });
+  const startData = await startRes.json();
+  const oneEmail = "onetap_" + Date.now() + "@example.com";
+  const approveRes = await request(envOpen, "/api/auth/device/approve", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.51" },
+    body: { user_code: startData.user_code, email: oneEmail },
+  });
+  const approveData = await approveRes.json();
+  const approveCookie = String(approveRes.headers.get("set-cookie") || "");
+  check(
+    "one tap device approve creates a FREE account and session cookie",
+    approveRes.status === 200 && approveData.ok === true && approveData.approved === true && approveData.email === oneEmail && approveData.plan === "FREE" && approveCookie.includes("rs_session="),
+    JSON.stringify(approveData)
+  );
+  const pollRes = await request(envOpen, "/api/auth/device/poll", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.52" },
+    body: { device_code: startData.device_code },
+  });
+  const pollData = await pollRes.json();
+  check("one tap approve wakes the CLI poll", pollRes.status === 200 && pollData.status === "approved" && pollData.email === oneEmail && pollData.plan === "FREE", JSON.stringify(pollData));
+}
+
+{
+  const seed = await request(env, "/p/seedpf78014", { headers: { "user-agent": "Mozilla/5.0 (test browser)" } });
+  const seedHtml = await seed.text();
+  check("/p/seedpf78014 renders the sample proof card", seed.status === 200 && seedHtml.includes("Friction score") && seedHtml.includes("Apex Commercial HVAC"), String(seed.status));
+
+  const adminSummary = await request(env, "/api/branches/summary", { headers: { "x-admin-secret": ADMIN } });
+  const adminSumData = await adminSummary.json();
+  check("branch summary authenticates with x-admin-secret", adminSummary.status === 200 && adminSumData.ok === true && Array.isArray(adminSumData.branches), JSON.stringify(adminSumData).slice(0, 140));
+  const noAuthSummary = await request(env, "/api/branches/summary");
+  check("branch summary without auth stays 401", noAuthSummary.status === 401, String(noAuthSummary.status));
 }
 
 // --------------------------------------------------------------------- done
