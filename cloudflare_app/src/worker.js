@@ -740,36 +740,24 @@ function paymentMethods(env) {
 function paymentRails(env) {
   const m = paymentMethods(env);
   const support = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
-  const contactNote = "Contact " + support + " for live number";
+  const contactNote = "Live number via " + support;
+  const rail = (name, account, configuredNote, currency) => {
+    const value = String(account || "").trim();
+    return {
+      name,
+      account: value,
+      number: value,
+      configured: Boolean(value),
+      note: value ? configuredNote : contactNote,
+      currency,
+      enabled: true,
+    };
+  };
   return [
-    {
-      name: "bKash",
-      account: String(m.bkash.number || ""),
-      note: m.bkash.number ? "Send Money, then submit the transaction ID in your upgrade request." : contactNote,
-      currency: "BDT",
-      enabled: true,
-    },
-    {
-      name: "Nagad",
-      account: String(m.nagad.number || ""),
-      note: m.nagad.number ? "Send Money, then submit the transaction ID in your upgrade request." : contactNote,
-      currency: "BDT",
-      enabled: true,
-    },
-    {
-      name: "USDT",
-      account: String(m.usdt.address || ""),
-      note: m.usdt.address ? "Send on the " + m.usdt.network + " network only." : contactNote,
-      currency: "USD",
-      enabled: true,
-    },
-    {
-      name: "Payoneer",
-      account: String(m.payoneer.email || ""),
-      note: m.payoneer.email ? "Send the Payoneer payment, then submit the transaction ID in your upgrade request." : contactNote,
-      currency: "USD",
-      enabled: true,
-    },
+    rail("bKash", m.bkash.number, "Send Money, then submit the transaction ID in your upgrade request.", "BDT"),
+    rail("Nagad", m.nagad.number, "Send Money, then submit the transaction ID in your upgrade request.", "BDT"),
+    rail("USDT", m.usdt.address, "Send on the " + m.usdt.network + " network only.", "USD"),
+    rail("Payoneer", m.payoneer.email, "Send the Payoneer payment, then submit the transaction ID in your upgrade request.", "USD"),
   ];
 }
 
@@ -1416,12 +1404,16 @@ async function handleSandbox(env, request) {
     const value = raw == null ? (fallback || "") : String(raw);
     return value.trim();
   };
-  const target = pick("url", "");
-  const niche = pick("niche", "local services").slice(0, 80) || "local services";
-  const city = pick("city", "Dhaka").slice(0, 80) || "Dhaka";
-  const countryHint = pick("country", "");
-  const phone = pick("phone", "");
-  const name = pick("name", "Scanned website").slice(0, 80) || "Scanned website";
+  const sanitize = (value, fallback) => {
+    const clean = String(value == null ? "" : value).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    return clean || fallback;
+  };
+  const target = pick("url", "").slice(0, 500);
+  const niche = sanitize(pick("niche", "local services"), "local services");
+  const city = sanitize(pick("city", "Dhaka"), "Dhaka");
+  const countryHint = sanitize(pick("country", ""), "");
+  const phone = pick("phone", "").slice(0, 40);
+  const name = sanitize(pick("name", "Scanned website"), "Scanned website");
 
   if (target) {
     const { facts, html } = await auditExternal(target);
@@ -1500,19 +1492,26 @@ async function handleSandbox(env, request) {
 
 // ---------------------------------------------------------------- auth (email-bound, zero keys)
 
+function freshLicenseKey() {
+  return "RG7-" + randomHex(4).toUpperCase() + "-" + randomHex(4).toUpperCase() + "-" + randomHex(4).toUpperCase();
+}
+
 async function provisionUser(env, email, plan, maxDevices) {
+  if (!env || !env.DB || typeof env.DB.prepare !== "function") {
+    return { error: "D1 binding DB is not configured" };
+  }
   const mail = String(email || "").trim().toLowerCase();
   if (!mail) return { error: "email is required" };
   const normalPlanValue = normalPlan(plan);
-  const devices = Math.max(1, Math.min(10, intOrZero(maxDevices) || 2));
+  const devices = Math.max(1, Math.min(25, intOrZero(maxDevices) || 2));
   let user = await findUser(env, mail);
   if (!user) {
     let lastError = null;
-    for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
+    for (let attempt = 0; attempt < 5 && !user; attempt += 1) {
       try {
         await env.DB.prepare(
-          "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', ?, ?, 1, 'active', ?, ?)"
-        ).bind(mail, normalPlanValue, devices, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+          "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, created_at) VALUES (?, '', ?, ?, 1, 'active', ?, ?, ?)"
+        ).bind(mail, normalPlanValue, devices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
       } catch (err) {
         lastError = err;
       }
@@ -1523,13 +1522,13 @@ async function provisionUser(env, email, plan, maxDevices) {
     }
   } else {
     await env.DB.prepare(
-      "UPDATE users SET plan = ?, max_devices = ?, status = 'active' WHERE id = ?"
+      "UPDATE users SET plan = ?, max_devices = ?, status = 'active', disabled = 0 WHERE id = ?"
     ).bind(normalPlanValue, devices, user.id).run();
     user = await findUser(env, mail);
   }
-  // Generate 6-digit OTP and magic token
+  // Generate 6-digit OTP and 32 byte hex magic token (64 hex chars).
   const otp = String(Math.floor(100000 + Math.random() * 900000));
-  const magicToken = randomHex(24);
+  const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const codeHash = await sha256Hex(otp);
   const magicHash = await sha256Hex(magicToken);
@@ -1537,8 +1536,17 @@ async function provisionUser(env, email, plan, maxDevices) {
     "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(user.id, mail, codeHash, magicHash, expiresAt, nowIso()).run();
   const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
-  const magicUrl = origin + "/workspace?magic=" + magicToken;
-  return { email: mail, plan: normalPlanValue, code: otp, otp_code: otp, magic_url: magicUrl, expires_at: expiresAt };
+  const magicUrl = origin + "/verify?magic=" + magicToken + "&email=" + encodeURIComponent(mail);
+  return {
+    user_id: user.id,
+    email: mail,
+    plan: normalPlanValue,
+    max_devices: devices,
+    code: otp,
+    otp_code: otp,
+    magic_url: magicUrl,
+    expires_at: expiresAt,
+  };
 }
 
 async function burnToken(env, userId, codeOrMagic) {
@@ -1588,7 +1596,7 @@ async function handleAuthVerify(env, request) {
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const tokenVersion = intOrZero(user.token_version) || 1;
   const sessionValue = await hmacHex(secret, user.id + ":" + tokenVersion);
-  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000";
+  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan) }), { status: 200, headers });
   response.headers.set("set-cookie", cookie);
@@ -1598,7 +1606,7 @@ async function handleAuthVerify(env, request) {
 async function handleAuthLogout(env, request) {
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const response = new Response(JSON.stringify({ ok: true }), { status: 200, headers });
-  response.headers.set("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
+  response.headers.set("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
   return response;
 }
 
@@ -1606,6 +1614,9 @@ async function handleAuthSignup(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (err) {
     return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  if (String(env.PUBLIC_SIGNUP_ENABLED || "").trim().toLowerCase() === "false") {
+    return json({ ok: false, code: "SIGNUP_DISABLED", message: "Public signup is disabled on this deployment." }, 403);
   }
   const email = String(payload.email || "").trim().toLowerCase();
   const name = String(payload.name || "").trim().slice(0, 80);
@@ -1619,25 +1630,25 @@ async function handleAuthSignup(env, request) {
       existing: true,
       email,
       plan: normalPlan(user.plan),
-      message: "Account already exists. Sign in with your code or magic link.",
+      message: "Account already exists. Sign in with your 6 digit code or magic link.",
     });
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
-  for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
+  for (let attempt = 0; attempt < 5 && !user; attempt += 1) {
     try {
       await env.DB.prepare(
-        "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, ?, 'FREE', 2, 1, 'active', ?, ?)"
-      ).bind(email, name, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+        "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, created_at) VALUES (?, ?, 'FREE', 2, 1, 'active', ?, ?, ?)"
+      ).bind(email, name, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
     } catch (err) {}
     user = await findUser(env, email);
   }
   if (!user) return json({ ok: false, error: "INTERNAL_ERROR", detail: "could not create account" }, 500);
   const tokenVersion = intOrZero(user.token_version) || 1;
   const sessionValue = await hmacHex(secret, user.id + ":" + tokenVersion);
-  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000";
+  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
   return json(
-    { ok: true, email: user.email, name: user.name || "", plan: "FREE", redirect: "/workspace" },
+    { ok: true, created: true, email: user.email, name: user.name || "", plan: "FREE", redirect: "/workspace" },
     200,
     { "set-cookie": cookie }
   );
@@ -1794,7 +1805,7 @@ async function handleDeviceApprove(env, request) {
     }
     if (user && secret) {
       const version = intOrZero(user.token_version) || 1;
-      issuedCookie = "rs_session=" + (await hmacHex(secret, user.id + ":" + version)) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000";
+      issuedCookie = "rs_session=" + (await hmacHex(secret, user.id + ":" + version)) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
     }
   }
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 403);
@@ -1811,7 +1822,7 @@ async function handleDeviceApprove(env, request) {
   }
   await env.DB.prepare("UPDATE device_codes SET approved_user_id = ?, approved_at = ?, status = 'approved' WHERE device_code = ?").bind(user.id, nowIso(), row.device_code).run();
   const headers = issuedCookie ? { "set-cookie": issuedCookie } : {};
-  return json({ ok: true, approved: true, email: user.email, plan: normalPlan(user.plan) }, 200, headers);
+  return json({ ok: true, approved: true, email: user.email, plan: normalPlan(user.plan), device_code: row.device_code, user_code: row.user_code }, 200, headers);
 }
 
 async function handleDevicePoll(env, request) {
@@ -2705,16 +2716,30 @@ async function handleUpgradeRequest(env, request) {
   }
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 404);
   const plan = normalPlan(payload.plan || payload.requested_plan || "PRO");
-  if (String(env.PAYMENTS_ENABLED || "false") === "true") {
-    return json({ ok: false, code: "TIER_LOCKED", message: "payments are enabled, use checkout" }, 400);
-  }
   const method = String(payload.method || "").trim().toLowerCase().slice(0, 20);
   const transactionId = String(payload.transaction_id || payload.trx_id || "").trim().slice(0, 120);
   const methods = paymentMethods(env);
+  if (transactionId) {
+    const duplicate = await env.DB.prepare(
+      "SELECT id FROM payments WHERE provider = ? AND trx_id = ?"
+    ).bind(method || "manual", transactionId).first();
+    if (duplicate) {
+      return json({ ok: false, code: "DUPLICATE_TRX", message: "this TRX ID is already submitted" }, 409);
+    }
+  }
   await env.DB.prepare(
     "INSERT INTO upgrade_requests (user_id, email, plan, requested_plan, contact_handle, note, transaction_id, method, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)"
   ).bind(user.id, user.email, plan, plan, String(payload.contact_handle || "").slice(0, 120), String(payload.note || "").slice(0, 500), transactionId, method, nowIso()).run();
-  return json({ ok: true, status: "PENDING", transaction_id: transactionId, method, methods });
+  if (transactionId) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO payments (user_id, provider, trx_id, amount, plan_requested, status, created_at) VALUES (?, ?, ?, ?, ?, 'PENDING', ?)"
+      ).bind(user.id, method || "manual", transactionId, String(payload.amount || "").slice(0, 40), plan, nowIso()).run();
+    } catch (err) {
+      // Payment already recorded for this TRX: the upgrade request row still stands.
+    }
+  }
+  return json({ ok: true, status: "PENDING", transaction_id: transactionId, method, methods, user_id: user.id });
 }
 
 // ---------------------------------------------------------------- v7.2 growth
@@ -3229,9 +3254,10 @@ export const __test = {
   compilePitch,
 };
 
-// Isolate-level boot tracking: migrations run once per cold start and per DB
-// binding, never per request. A WeakSet lets a fresh test binding migrate too.
-const schemaBootedDbs = new WeakSet();
+// Isolate-level memoized schema promise. It runs once per cold start and per
+// DB binding, and resets to null on failure so the next request retries.
+let schemaReadyPromise = null;
+let schemaReadyDb = null;
 
 const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
@@ -3345,65 +3371,72 @@ const SCHEMA_ALTERS = [
 async function ensureSchema(env) {
   const db = env && env.DB;
   if (!db || typeof db.prepare !== "function") return;
-  if (schemaBootedDbs.has(db)) return;
-  const statements = SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
-  try {
-    if (typeof db.batch === "function") await db.batch(statements);
-    else for (const statement of statements) await statement.run();
-  } catch (err) {
-    for (const sql of SCHEMA_STATEMENTS) {
-      try { await db.prepare(sql).run(); } catch (inner) {}
-    }
-  }
-  // Read the current column list once per table, then ALTER only what is missing.
-  const columns = {};
-  for (const sql of SCHEMA_ALTERS) {
-    const match = sql.match(/^ALTER TABLE\s+(\w+)\s+ADD COLUMN\s+(\w+)/i);
-    if (!match) continue;
-    const table = match[1];
-    const column = match[2];
-    if (!columns[table]) {
-      columns[table] = new Set();
-      try {
-        const info = await db.prepare("PRAGMA table_info(" + table + ")").all();
-        for (const row of (info && info.results) || []) columns[table].add(String(row.name));
-      } catch (err) {}
-    }
-    if (columns[table].has(column)) continue;
+  if (schemaReadyDb === db && schemaReadyPromise) return schemaReadyPromise;
+  schemaReadyDb = db;
+  schemaReadyPromise = (async () => {
+    const statements = SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
     try {
-      await db.prepare(sql).run();
-      columns[table].add(column);
+      if (typeof db.batch === "function") await db.batch(statements);
+      else for (const statement of statements) await statement.run();
     } catch (err) {
-      // Duplicate column from a concurrent isolate: expected and safe.
+      for (const sql of SCHEMA_STATEMENTS) {
+        try { await db.prepare(sql).run(); } catch (inner) {}
+      }
     }
-  }
-  // Composite indexes reference columns added by ALTER on migrated tables, so
-  // create them after the ALTER pass, not in the CREATE TABLE pass.
-  const SCHEMA_INDEXES = [
-    "CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_territory ON leads(user_id, branch_id, country, zone)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_proof ON leads(proof_id)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_branch ON leads(branch_id)",
-    "CREATE INDEX IF NOT EXISTS idx_dnc_scope ON dnc_list(user_id, branch_id, normalized_domain, phone)",
-    "CREATE INDEX IF NOT EXISTS idx_branches_status ON branches(status)",
-    "CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_user_status_friction ON leads(user_id, status, friction_score DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_branch_place ON leads(branch_id, place_id)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_followup ON leads(user_id, pipeline_status, next_followup_at)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_hot ON leads(user_id, hot_view)",
-    "CREATE INDEX IF NOT EXISTS idx_leads_proof_lookup ON leads(proof_id)",
-  ];
-  const indexStatements = SCHEMA_INDEXES.map((sql) => db.prepare(sql));
-  try {
-    if (typeof db.batch === "function") await db.batch(indexStatements);
-    else for (const statement of indexStatements) await statement.run();
-  } catch (err) {
-    for (const sql of SCHEMA_INDEXES) {
-      try { await db.prepare(sql).run(); } catch (inner) {}
+    // Read the current column list once per table, then ALTER only what is missing.
+    const columns = {};
+    for (const sql of SCHEMA_ALTERS) {
+      const match = sql.match(/^ALTER TABLE\s+(\w+)\s+ADD COLUMN\s+(\w+)/i);
+      if (!match) continue;
+      const table = match[1];
+      const column = match[2];
+      if (!columns[table]) {
+        columns[table] = new Set();
+        try {
+          const info = await db.prepare("PRAGMA table_info(" + table + ")").all();
+          for (const row of (info && info.results) || []) columns[table].add(String(row.name));
+        } catch (err) {}
+      }
+      if (columns[table].has(column)) continue;
+      try {
+        await db.prepare(sql).run();
+        columns[table].add(column);
+      } catch (err) {
+        // Duplicate column from a concurrent isolate: expected and safe.
+      }
     }
-  }
-  schemaBootedDbs.add(db);
+    // Composite indexes reference columns added by ALTER on migrated tables, so
+    // create them after the ALTER pass, not in the CREATE TABLE pass.
+    const SCHEMA_INDEXES = [
+      "CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_territory ON leads(user_id, branch_id, country, zone)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_proof ON leads(proof_id)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_branch ON leads(branch_id)",
+      "CREATE INDEX IF NOT EXISTS idx_dnc_scope ON dnc_list(user_id, branch_id, normalized_domain, phone)",
+      "CREATE INDEX IF NOT EXISTS idx_branches_status ON branches(status)",
+      "CREATE INDEX IF NOT EXISTS idx_users_branch ON users(branch_id)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_user_status_friction ON leads(user_id, status, friction_score DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_branch_place ON leads(branch_id, place_id)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_followup ON leads(user_id, pipeline_status, next_followup_at)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_hot ON leads(user_id, hot_view)",
+      "CREATE INDEX IF NOT EXISTS idx_leads_proof_lookup ON leads(proof_id)",
+    ];
+    const indexStatements = SCHEMA_INDEXES.map((sql) => db.prepare(sql));
+    try {
+      if (typeof db.batch === "function") await db.batch(indexStatements);
+      else for (const statement of indexStatements) await statement.run();
+    } catch (err) {
+      for (const sql of SCHEMA_INDEXES) {
+        try { await db.prepare(sql).run(); } catch (inner) {}
+      }
+    }
+  })().catch((err) => {
+    schemaReadyPromise = null;
+    schemaReadyDb = null;
+    throw err;
+  });
+  return schemaReadyPromise;
 }
 
 export default {
@@ -3411,7 +3444,8 @@ export default {
     try {
       return await handleFetch(request, env, ctx);
     } catch (err) {
-      const detail = String(err && err.message ? err.message : err);
+      console.error("[worker:unhandled]", err && err.stack ? err.stack : err);
+      const detail = String(err && err.message ? err.message : err).slice(0, 240);
       return json({ ok: false, error: "INTERNAL_ERROR", detail }, 500);
     }
   },
