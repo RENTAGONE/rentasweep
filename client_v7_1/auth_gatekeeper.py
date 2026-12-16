@@ -236,7 +236,7 @@ def login(config=None, ui=None):
         return None
     user_code = data.get("user_code")
     device_code = data.get("device_code")
-    approval_url = url + "/workspace/device?code=" + str(user_code)
+    approval_url = url + "/device?code=" + str(user_code)
     if ui:
         ui.banner("Device approval required")
         ui.say("Code: " + str(user_code), "bold")
