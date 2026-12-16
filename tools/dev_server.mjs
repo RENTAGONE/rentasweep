@@ -24,10 +24,13 @@ globalThis.caches = {
     async match(request) {
       const hit = cacheStore.get(String(request.url));
       if (!hit) return undefined;
-      return new Response(hit, { headers: { "content-type": "application/json" } });
+      return new Response(hit.body, { headers: { "content-type": hit.contentType } });
     },
     async put(request, response) {
-      cacheStore.set(String(request.url), await response.text());
+      cacheStore.set(String(request.url), {
+        body: await response.text(),
+        contentType: response.headers.get("content-type") || "application/json",
+      });
     },
     async delete(request) {
       return cacheStore.delete(String(request.url));
@@ -60,7 +63,7 @@ if (existsSync(packsFile)) {
 
 const env = {
   DB: makeD1(db),
-  LATEST_VERSION: "7.1.2",
+  LATEST_VERSION: "1.0.0",
   PUBLIC_ORIGIN: "",
   SESSION_HMAC_SECRET: process.env.SESSION_HMAC_SECRET || "dev-session-secret-change-me",
   ADMIN_SECRET: process.env.ADMIN_SECRET || "dev-admin-secret",
@@ -93,16 +96,23 @@ const TYPES = {
 const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/workspace/device"]);
 
 function isWorkerPath(pathname) {
-  return pathname.startsWith("/api/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
+  return pathname.startsWith("/api/") || pathname.startsWith("/p/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
     pathname === "/robots.txt" || pathname === "/sitemap.xml";
 }
+
+const CLEAN_PAGES = {
+  "/login": "/login.html", "/signup": "/signup.html", "/verify": "/verify.html",
+  "/logout": "/logout.html", "/device": "/device.html", "/workspace": "/workspace.html",
+  "/hq": "/hq.html", "/docs": "/docs.html", "/changelog": "/changelog.html",
+  "/status": "/status.html", "/privacy": "/privacy.html", "/terms": "/terms.html",
+  "/404": "/404.html", "/500": "/500.html", "/offline": "/offline.html",
+};
 
 function staticFile(pathname) {
   const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/ , "");
   let target = pathname;
   if (pathname === "/") target = "/index.html";
-  else if (pathname === "/workspace") target = "/workspace.html";
-  else if (pathname === "/hq") target = "/hq.html";
+  else if (CLEAN_PAGES[pathname]) target = CLEAN_PAGES[pathname];
   const resolved = join(publicDir, target === "/" ? "index.html" : target.replace(/^\//, ""));
   if (!resolved.startsWith(publicDir)) return null;
   if (existsSync(resolved) && statSync(resolved).isFile()) return resolved;
