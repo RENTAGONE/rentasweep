@@ -1,677 +1,527 @@
 <!doctype html>
-<html lang="en" data-base="dark" data-accent="bubblegum">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>(function(){try{var d=document.documentElement,s=localStorage,b=s.getItem('rs_theme_base'),a=s.getItem('rs_theme_accent');if(b!=='light')b='dark';if(a!=='lime'&&a!=='cyan')a='bubblegum';d.setAttribute('data-base',b);d.setAttribute('data-accent',a);d.style.colorScheme=b;d.style.backgroundColor=b==='light'?'#F6F4EF':'#09090B';}catch(e){var r=document.documentElement;r.setAttribute('data-base','dark');r.setAttribute('data-accent','bubblegum');r.style.backgroundColor='#09090B';}})();</script>
-<title>RentaSweep: website audits and outreach for local lead agencies</title>
-<meta name="description" content="Audit any local business website in seconds. RentaSweep scores conversion friction, finds the channels that business actually answers on, and writes the teardown pitch for you.">
+<script>(function(){try{var d=document.documentElement,s=localStorage,t=s.getItem('rs_theme')||s.getItem('rs_theme_base');if(t!=='dark')t='light';d.setAttribute('data-theme',t);d.setAttribute('data-base',t);d.style.colorScheme=t;d.style.backgroundColor=t==='dark'?'#09090B':'#EEF1F6';}catch(e){var r=document.documentElement;r.setAttribute('data-theme','light');r.setAttribute('data-base','light');r.style.backgroundColor='#EEF1F6';}})();</script>
+<title>RentaSweep: audit any business website for conversion leaks</title>
+<meta name="description" content="Audit any business website in seconds. RentaSweep scores conversion friction, finds the channels a business answers on, and compiles the teardown pitch.">
 <meta name="robots" content="index, follow">
-<meta name="theme-color" content="#09090B">
-<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#EEF1F6">
+<meta name="color-scheme" content="light dark">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <link rel="canonical" href="/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="RentaSweep">
-<meta property="og:title" content="RentaSweep: website audits and outreach for local lead agencies">
-<meta property="og:description" content="Run a live audit on any local business site, read its friction score, and copy a ready teardown pitch.">
-<meta property="og:url" content="/">
-<meta property="og:image" content="/og-card.svg">
-<meta property="og:image:type" content="image/svg+xml">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="RentaSweep by RENTAGONE, a flat ink black telemetry card with a bubblegum radar">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="RentaSweep: website audits and outreach for local lead agencies">
-<meta name="twitter:description" content="Run a live audit on any local business site, read its friction score, and copy a ready teardown pitch.">
-<meta name="twitter:image" content="/og-card.svg">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "RentaSweep",
-  "description": "Website audit and outreach tool for local lead agencies. Scores conversion friction, detects contact channels and compiles teardown pitches.",
-  "applicationCategory": "BusinessApplication",
-  "operatingSystem": "Web, Linux, Termux, Windows",
-  "image": "/og-card.svg",
-  "publisher": { "@type": "Organization", "name": "RENTAGONE" },
-  "author": { "@type": "Organization", "name": "RENTAGONE" },
-  "offers": [
-    { "@type": "Offer", "name": "FREE", "price": "0", "priceCurrency": "USD", "description": "15 leads per day" },
-    { "@type": "Offer", "name": "PRO", "price": "29", "priceCurrency": "USD", "description": "1,500 leads per month and 30 GOD-TIER unlocks per month" },
-    { "@type": "Offer", "name": "AGENCY", "price": "79", "priceCurrency": "USD", "description": "Unlimited leads, 200 GOD-TIER unlocks per month, branches and webhooks" }
-  ]
-}
-</script>
-</head>
-<body>
+</head><body class="has-dock">
 <a class="skip-link" href="#main">Skip to content</a>
-
-<div class="edge-bar" data-edge data-state="checking">
-  <div class="wrap edge-in">
-    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
-    <span class="edge-grow"></span>
-    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
-  </div>
-</div>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/" aria-label="Home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg>
-      <span data-brand>RentaSweep</span>
+<header class="rs-top">
+  <div class="rs-top-in">
+    <a class="rs-brand" href="/" aria-label="RentaSweep home">
+      <img class="brand-logo" src="/logo.svg" alt="RentaSweep" width="28" height="28">
+      <span class="rs-brand-name" data-brand>RentaSweep</span>
+      <span class="rs-vpill">v1.0.0</span>
     </a>
-    <nav class="nav-links" aria-label="Primary">
+    <nav class="rs-links" aria-label="Primary">
+      <a href="/#audit">Live Audit</a>
+      <a href="/#cli">CLI</a>
+      <a href="/#pricing">Pricing</a>
       <a href="/docs">Docs</a>
-      <a href="/login">Log In</a>
     </nav>
-    <div class="nav-actions">
-      <button class="theme-pill" type="button" data-theme-open aria-label="Theme and accent"><span class="sw" aria-hidden="true"></span><span class="t">Theme</span></button>
-      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
-      <a class="btn btn-primary" href="/signup">Start Free</a>
-      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="rs-actions">
+      <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
+      <a class="rs-signin" href="/login">Sign in</a>
+      <a class="rs-cta" href="/signup">Start Free</a>
+      <button class="rs-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </div>
 </header>
-
-<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
-  <div class="dlg-body">
-    <div class="dlg-grab" aria-hidden="true"></div>
-    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
-    <ul class="menu-list">
-      <li><a href="/docs">Docs</a></li>
-      <li><a href="/changelog">Changelog</a></li>
-      <li><a href="/status">Status</a></li>
-      <li><a href="/login">Log In</a></li>
-      <li><a href="/workspace">Workspace</a></li>
-      <li><button type="button" data-theme-open>Theme and accent</button></li>
-    </ul>
-    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
+<dialog class="rs-drawer" id="menu-dlg" aria-labelledby="menu-title">
+  <div class="rs-drawer-in">
+    <div class="rs-drawer-head">
+      <a class="rs-brand" href="/" aria-label="RentaSweep home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="rs-brand-name" data-brand>RentaSweep</span></a>
+      <button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button>
+    </div>
+    <a class="rs-drawer-link" href="/#audit">Live Audit</a>
+    <a class="rs-drawer-link" href="/#cli">CLI Installer</a>
+    <a class="rs-drawer-link" href="/#pricing">Pricing</a>
+    <a class="rs-drawer-link" href="/docs">Docs</a>
+    <a class="rs-drawer-link" href="/status">Status</a>
+    <a class="rs-drawer-link" href="/changelog">Changelog</a>
+    <div class="rs-theme-row"><span>Appearance</span><button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button></div>
+    <div class="rs-drawer-row">
+      <a class="rs-cta rs-cta-ghost" href="/login">Sign in</a>
+      <a class="rs-cta" href="/workspace">Workspace</a>
+    </div>
   </div>
 </dialog>
-
 <main id="main">
-<section class="hero wrap">
-  <div class="hero-grid">
-    <div>
-      <p class="eyebrow">Precision radar for local lead outreach</p>
-      <h1>Audit any local business website in seconds. Pitch only what you can prove.</h1>
-      <p class="lede">Type any niche, paste a prospect's site, and watch the edge run the checks live. You get a friction score, the channels the business really answers on, and a teardown pitch ready to send.</p>
-    </div>
-    <div class="radar" aria-hidden="true">
-      <svg viewBox="0 0 260 260">
-        <circle class="ring" cx="130" cy="130" r="120"/><circle class="ring" cx="130" cy="130" r="90"/>
-        <circle class="ring" cx="130" cy="130" r="60"/><circle class="ring" cx="130" cy="130" r="30"/>
-        <path class="axis" d="M130 8V252M8 130H252"/>
-        <line class="sweep-line" x1="130" y1="130" x2="130" y2="10"/>
-        <rect class="blip" x="176" y="74" width="6" height="6"/><rect class="blip blip-b" x="84" y="168" width="6" height="6"/><rect class="blip blip-c" x="156" y="188" width="6" height="6"/>
-      </svg>
-    </div>
-  </div>
-</section>
-
-<section id="audit" class="wrap" aria-labelledby="audit-h">
-  <h2 id="audit-h" class="sr-only">Live audit</h2>
-  <form id="audit-form" class="panel console" novalidate autocomplete="off">
-    <div class="console-row">
-      <div class="field">
-        <label for="a-url">Website URL</label>
-        <input class="input" id="a-url" name="url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://yourprospect.com" aria-describedby="url-error">
-        <p class="field-error" id="url-error" role="alert" hidden></p>
-      </div>
-      <div class="field">
-        <label for="a-niche">Niche</label>
-        <input class="input" id="a-niche" name="niche" type="text" maxlength="80" placeholder="Any niche you sell to">
-      </div>
-    </div>
-    <div>
-      <p class="label" id="chips-l" style="margin:0 0 10px">Quick niches</p>
-      <div class="chips" role="group" aria-labelledby="chips-l" id="niche-chips">
-        <button class="chip" type="button" aria-pressed="false" data-niche="Roofers">Roofers</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Plumbers">Plumbers</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Electricians">Electricians</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Salons">Salons</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Gyms">Gyms</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Restaurants">Restaurants</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Law firms">Law firms</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Vets">Vets</button>
-        <button class="chip" type="button" aria-pressed="false" data-niche="Cleaners">Cleaners</button>
-      </div>
-    </div>
-    <details class="more">
-      <summary>Optional context</summary>
-      <div class="more-grid">
-        <div class="field"><label for="a-city">City</label><input class="input" id="a-city" name="city" type="text" maxlength="60" placeholder="Manila"></div>
-        <div class="field"><label for="a-name">Business name</label><input class="input" id="a-name" name="name" type="text" maxlength="80" placeholder="Used in the pitch"></div>
-        <div class="field"><label for="a-country">Country</label><input class="input" id="a-country" name="country" type="text" maxlength="60" placeholder="Philippines"></div>
-      </div>
-    </details>
-    <div class="console-actions">
-      <button id="run-audit" class="btn btn-primary btn-send" type="submit" data-manual>Run Audit</button>
-      <span class="stopwatch num" id="stopwatch" role="timer" aria-label="Elapsed time" data-running="false">00.00s</span>
-      <span class="muted small">Leave the URL empty to see sample teasers.</span>
-    </div>
-  </form>
-
-  <div class="helper-row" id="demo-row">
-    <span class="label">Instant test</span>
-    <div class="chips">
-      <button class="chip" type="button" data-demo="http://neverssl.com">No SSL page</button>
-      <button class="chip" type="button" data-demo="https://example.com">Bare page</button>
-      <button class="chip" type="button" data-demo="https://www.wikipedia.org">Large public site</button>
-    </div>
-  </div>
-
-  <div class="recent" id="recent" hidden>
-    <span class="label">Recent audits</span>
-    <div class="chips" id="recent-list"></div>
-    <button class="btn btn-sm" type="button" id="recent-clear" data-confirm="Confirm?">Clear</button>
-  </div>
-
-  <div class="pipeline-wrap">
-    <p class="label" style="margin:0 0 10px">Audit pipeline</p>
-    <ol class="pipeline" id="pipeline" aria-label="Audit pipeline stages">
-      <li class="node" data-state="idle"><span class="node-idx">01</span><span class="node-name">SSRF GUARD</span><span class="node-state">IDLE</span></li>
-      <li class="node" data-state="idle"><span class="node-idx">02</span><span class="node-name">TLS &amp; TTFB</span><span class="node-state">IDLE</span></li>
-      <li class="node" data-state="idle"><span class="node-idx">03</span><span class="node-name">DOM DEFECTS</span><span class="node-state">IDLE</span></li>
-      <li class="node" data-state="idle"><span class="node-idx">04</span><span class="node-name">FRICTION SCORE</span><span class="node-state">IDLE</span></li>
-    </ol>
-  </div>
-
-  <p class="sr-only" id="audit-status" role="status" aria-live="polite"></p>
-  <div id="audit-error" hidden></div>
-
-  <section class="panel result" id="result" aria-label="Audit result" hidden>
-    <div class="result-head">
-      <div><p class="eyebrow" style="margin-bottom:8px">Audit result</p><h2 class="mono" id="res-domain"></h2></div>
-      <div class="result-actions">
-        <button class="btn btn-sm btn-refresh" type="button" id="reaudit">Re-audit</button>
-        <button class="btn btn-sm btn-export" type="button" id="export-csv">CSV</button>
-        <button class="btn btn-sm btn-export" type="button" id="export-json">JSON</button>
-        <button class="btn btn-sm" type="button" id="view-json" data-dialog-open="json-drawer">Raw JSON</button>
-      </div>
-    </div>
-    <div class="result-grid">
-      <div class="score-block">
-        <div class="score" id="score" data-tone="low">
-          <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="arc-track" cx="60" cy="60" r="52"/><circle class="arc-val" id="score-arc" cx="60" cy="60" r="52"/></svg>
-          <div class="score-read"><span class="score-num" id="score-num">0</span><span class="score-max">/ <span id="score-max">100</span></span></div>
+<section class="rs-hero-grid rs-shell" aria-labelledby="hero-h">
+  <div class="rs-hero-copy">
+    <p class="rs-coord"><span class="rs-pulse" aria-hidden="true"></span>01 // AUDIT ENGINE</p>
+    <h1 id="hero-h">Audit any business website for conversion leaks. Score, unlock, and pitch in one loop.</h1>
+    <p class="rs-lede">Find local businesses worldwide across every answer channel. Run a live friction audit, read the measured leaks, and sync the pipeline from your terminal to the cloud.</p>
+    <form id="audit-form" class="rs-bench" novalidate autocomplete="off" aria-label="Run a live audit">
+      <div class="rs-form-grid">
+        <div class="rs-field span2">
+          <label for="a-url">Website URL</label>
+          <input class="rs-input" id="a-url" name="url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://yourprospect.com" aria-describedby="url-error">
         </div>
-        <span class="score-label" id="score-label">FRICTION</span>
+        <div class="rs-field">
+          <span class="rs-hint" style="margin:0">Market / region</span>
+          <div id="a-market"></div>
+          <input type="hidden" id="a-city" name="city" value="Austin, TX">
+        </div>
+        <div class="rs-field">
+          <span class="rs-hint" style="margin:0">Niche / vertical</span>
+          <div id="a-niche-pick"></div>
+          <input type="hidden" id="a-niche" name="niche" value="">
+        </div>
       </div>
-      <div class="result-col">
-        <div><h3>Detected channels</h3><div class="chips" id="chan-chips"></div><ul class="link-list" id="chan-links"></ul></div>
-        <div><h3>Leak summary <span class="num" id="leak-count"></span></h3><p id="leak-summary" style="margin:0 0 12px"></p><ul class="defects" id="defect-list"></ul></div>
+      <div class="rs-field">
+        <p class="rs-hint" id="chips-l" style="margin:0">Quick niches</p>
+        <div class="rs-chips" role="group" aria-labelledby="chips-l" id="niche-chips">
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="Medical Offices">Medical Offices</button>
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="Roofing &amp; HVAC">Roofing &amp; HVAC</button>
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="Law Firms">Law Firms</button>
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="Med Spas">Med Spas</button>
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="Auto Detailing">Auto Detailing</button>
+          <button class="rs-chip" type="button" aria-pressed="false" data-niche="B2B Logistics">B2B Logistics</button>
+        </div>
       </div>
-    </div>
-    <div class="proof">
-      <div class="tabs" data-tabs aria-label="Proof card view">
-        <button class="tab" type="button" role="tab" aria-selected="true" aria-controls="proof-current" data-value="current">Current Audit</button>
-        <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="proof-target" data-value="target">Target Edge Build</button>
+      <p class="rs-error" id="url-error" role="alert" hidden></p>
+      <div class="rs-run-row">
+        <button class="rs-cta rs-cta-lg rs-run-btn" id="run-audit" type="submit"><span class="rs-spin" aria-hidden="true"></span><span class="rs-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-run-label">Run Live Audit</span></button>
+        <span class="rs-hint">Live scan via /api/sandbox. No login needed.</span>
       </div>
-      <div id="proof-current" role="tabpanel"></div>
-      <div id="proof-target" role="tabpanel" hidden></div>
-      <div class="pitch-row">
-        <button class="btn btn-primary btn-copy" type="button" id="pitch-copy">Copy Teardown Pitch</button>
-        <button class="btn btn-send" type="button" id="save-lead" data-manual>Save Lead to Workspace</button>
-      </div>
-      <p class="muted small" style="margin:0">The pitch is plain text built from this audit. Saving keeps the lead on this browser and takes you to sign up, or to your workspace when you are signed in.</p>
-    </div>
-    <div><h3 class="label" style="margin-bottom:10px">Measured facts</h3><dl class="facts" id="facts"></dl></div>
-  </section>
-
-  <div class="teasers-head">
-    <h2>Sample teasers</h2>
-    <button class="btn btn-sm btn-refresh" type="button" id="teasers-refresh">Refresh samples</button>
+      <p class="sr-only" id="audit-status" role="status" aria-live="polite"></p>
+      <div id="audit-error" hidden></div>
+      <div id="audit-extra" hidden><span id="leak-summary"></span><ul id="defect-list"></ul></div>
+    </form>
   </div>
-  <div id="teaser-error" hidden></div>
-  <div id="teaser-banner" class="sample-banner" hidden></div>
-  <div class="teaser-grid" id="teaser-list" aria-live="polite"></div>
+  <aside class="rs-dossier" id="dossier" aria-label="Forensic audit dossier">
+    <span class="rs-corner tl" aria-hidden="true"></span><span class="rs-corner tr" aria-hidden="true"></span><span class="rs-corner bl" aria-hidden="true"></span><span class="rs-corner br" aria-hidden="true"></span>
+    <div class="rs-dossier-head">
+      <span class="rs-sample-pill" id="dossier-pill">SAMPLE PREVIEW</span>
+      <span class="rs-sample-note" id="dossier-note">Pick a sample or enter a URL</span>
+    </div>
+    <div class="rs-seg" role="tablist" aria-label="Sample business switcher" id="sample-tabs">
+      <button type="button" role="tab" aria-selected="true" id="tab-apex" data-sample="apex">Apex Commercial HVAC</button>
+      <button type="button" role="tab" aria-selected="false" id="tab-manchester" data-sample="manchester">Manchester HVAC</button>
+      <button type="button" role="tab" aria-selected="false" id="tab-toronto" data-sample="toronto">Toronto Law Chambers</button>
+    </div>
+    <div class="rs-sample-panel" id="dossier-panel" role="tabpanel" aria-labelledby="tab-apex"></div>
+  </aside>
 </section>
 
-<section id="install" class="section wrap" aria-labelledby="install-h">
-  <div class="sec-head">
-    <p class="eyebrow" style="margin:0">Command line</p>
-    <h2 id="install-h">Sweep from your own terminal</h2>
-    <p>One line installs the CLI from the <a class="link" href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a> build. It prints a device code, you approve it in your workspace, and sweeps run from your machine.</p>
-  </div>
-  <div class="install-grid">
-    <div class="panel">
-      <div class="tabs" data-tabs id="os-tabs" aria-label="Operating system">
-        <button class="tab" type="button" role="tab" aria-selected="true" aria-controls="os-unix" data-value="unix">Termux / Linux</button>
-        <button class="tab" type="button" role="tab" aria-selected="false" aria-controls="os-win" data-value="win">Windows PowerShell</button>
-      </div>
-      <div id="os-unix" role="tabpanel"><div class="cmd"><code id="cmd-unix"><span class="prompt">$</span><span class="cmd-text"></span></code><button class="btn btn-copy btn-primary" type="button" id="copy-unix">Copy</button></div></div>
-      <div id="os-win" role="tabpanel" hidden><div class="cmd"><code id="cmd-win"><span class="prompt">PS&gt;</span><span class="cmd-text"></span></code><button class="btn btn-copy btn-primary" type="button" id="copy-win">Copy</button></div></div>
+<section class="rs-section" aria-labelledby="sample-h">
+  <div class="rs-shell">
+    <div class="rs-section-head">
+      <p class="rs-coord"><span class="rs-pulse" aria-hidden="true"></span>01.5 / LOCKED SAMPLES</p>
+      <h2 id="sample-h">Real signals, held back until you unlock them</h2>
+      <p>These two cards show how locked leads look in the workspace. Enter any URL above to run a live scan instead.</p>
     </div>
-    <ol class="steps">
-      <li><div><strong>Run the one liner</strong><span>Served by this site from <code>/install.sh</code> or <code>/install.ps1</code>.</span></div></li>
-      <li><div><strong>Read the device code</strong><span>The CLI prints a short code like <code>RS-1234</code> and waits.</span></div></li>
-      <li><div><strong>Approve it in your workspace</strong><span>Open <a class="link" href="/device">the device page</a> while signed in. The CLI picks up the approval on its own.</span></div></li>
-    </ol>
+    <div class="rs-plans">
+      <article class="rs-dossier" style="gap:10px">
+        <span class="rs-sample-pill">SAMPLE PREVIEW</span>
+        <h3 class="rs-biz-name" style="font-size:16px">[LOCKED GOD-TIER] Multi-Location Service Group | Austin, TX</h3>
+        <p class="rs-biz-meta">3 sites found | 3 leaks detected | 84 / 100 friction | unlock with PRO</p>
+        <div class="rs-chips-row"><span class="rs-tag rs-tag-ice">DIRECT MOBILE</span><span class="rs-tag rs-tag-pink">AD BURN</span><span class="rs-tag">RICH NO SITE</span></div>
+      </article>
+      <article class="rs-dossier" style="gap:10px">
+        <span class="rs-sample-pill">SAMPLE PREVIEW</span>
+        <h3 class="rs-biz-name" style="font-size:16px">[LOCKED TRACK C] Regional Commercial Operator | Manchester, UK</h3>
+        <p class="rs-biz-meta">2 sites found | 2 leaks detected | 71 / 100 friction | unlock with PRO</p>
+        <div class="rs-chips-row"><span class="rs-tag rs-tag-ice">RECEPTION</span><span class="rs-tag rs-tag-pink">BURNING AD SPEND</span><span class="rs-tag">RICH NO WEBSITE</span></div>
+      </article>
+    </div>
   </div>
 </section>
 
-<section id="pricing" class="section wrap" aria-labelledby="pricing-h">
-  <div class="sec-head">
-    <p class="eyebrow" style="margin:0">Plans</p>
-    <h2 id="pricing-h">Three plans, priced in US dollars</h2>
-    <p>Start free. Upgrade when your volume or your team needs it.</p>
+<section class="rs-section" id="cli" aria-labelledby="cli-h">
+  <span id="install" aria-hidden="true"></span>
+  <div class="rs-shell">
+    <div class="rs-section-head">
+      <p class="rs-coord"><span class="rs-pulse" aria-hidden="true"></span>02 // CLI RUNTIME</p>
+      <h2 id="cli-h">Embedded terminal, 360px-proof command rail</h2>
+      <p>One line installs the CLI from the release build. It prints a short RS code, you approve it in the workspace, and sweeps run from your own machine.</p>
+    </div>
+    <div class="rs-term" data-term>
+      <div class="rs-term-bar">
+        <span class="rs-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="rs-term-title">RENTASWEEP CLI v1.0.0</span>
+        <div class="rs-os-tabs" role="tablist" aria-label="Operating system" id="os-tabs">
+          <button type="button" role="tab" aria-selected="true" data-os="unix" aria-controls="rail-unix">macOS / Linux / Termux</button>
+          <button type="button" role="tab" aria-selected="false" data-os="win" aria-controls="rail-win">Windows (PowerShell)</button>
+        </div>
+      </div>
+      <div class="rs-term-body">
+        <div id="rail-unix" role="tabpanel">
+          <div class="rs-rail">
+            <code class="rs-rail-code" id="cmd-unix"><span class="rs-cmd-bin">curl</span> -fsSL https://rentasweep.re-edge.workers.dev/install.sh | sh</code>
+            <button class="rs-copy" type="button" id="copy-unix" data-copy-cmd="unix" aria-label="Copy macOS and Linux install command"><span class="rs-copy-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
+          </div>
+        </div>
+        <div id="rail-win" role="tabpanel" hidden>
+          <div class="rs-rail">
+            <code class="rs-rail-code" id="cmd-win"><span class="rs-cmd-bin">irm</span> https://rentasweep.re-edge.workers.dev/install.ps1 | iex</code>
+            <button class="rs-copy" type="button" id="copy-win" data-copy-cmd="win" aria-label="Copy Windows install command"><span class="rs-copy-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H16"/></svg></span><span class="rs-copy-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="rs-copy-label">Copy</span></button>
+          </div>
+        </div>
+        <div class="rs-steps-pills">
+          <span class="rs-step-pill"><b>01</b> Install CLI</span>
+          <span class="rs-step-pill"><b>02</b> Run rentasweep</span>
+          <span class="rs-step-pill"><b>03</b> Pair RS-XXXX in /workspace</span>
+        </div>
+      </div>
+    </div>
   </div>
-  <div class="plans">
-    <article class="panel plan">
-      <span class="plan-name">FREE</span>
-      <div class="price num" data-price="FREE">$0</div>
-      <p class="plan-quota"><strong class="num">15</strong> leads per day</p>
-      <ul><li>Live sandbox audits on any public site</li><li>CLI access with device approval</li><li>Shareable proof cards</li></ul>
-      <a class="btn btn-block btn-send" href="/signup?plan=FREE">Start Free</a>
-    </article>
-    <article class="panel plan">
-      <span class="plan-name">PRO</span>
-      <div class="price num"><span data-price="PRO">$29</span><small>/mo</small></div>
-      <p class="plan-quota"><strong class="num">1,500</strong> leads per month</p>
-      <ul><li><strong class="num">30</strong> GOD-TIER unlocks per month</li><li>Everything in FREE</li><li>Pipeline status and deal value tracking</li></ul>
-      <a class="btn btn-primary btn-block btn-send" href="/signup?plan=PRO">Request PRO</a>
-    </article>
-    <article class="panel plan">
-      <span class="plan-name">AGENCY</span>
-      <div class="price num"><span data-price="AGENCY">$79</span><small>/mo</small></div>
-      <p class="plan-quota"><strong class="num">Unlimited</strong> leads</p>
-      <ul><li><strong class="num">200</strong> GOD-TIER unlocks per month</li><li>Branches with a split ledger</li><li>Webhooks for synced leads</li><li>Everything in PRO</li></ul>
-      <a class="btn btn-block btn-send" href="/signup?plan=AGENCY">Request AGENCY</a>
-    </article>
-  </div>
-  <p class="plan-all">All plans include the multi channel router (WhatsApp, Messenger, Viber, SMS, LINE, Zalo, call and email by country), the pitch compiler in English, Banglish and Taglish, and a Do Not Contact guard that skips suppressed domains and phones.</p>
 </section>
 
-<dialog class="dlg drawer" id="json-drawer" aria-labelledby="json-title">
-  <div class="dlg-body">
-    <div class="dlg-grab" aria-hidden="true"></div>
-    <div class="dlg-head"><h2 id="json-title">Raw audit JSON</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close">&times;</button></div>
-    <div><button class="btn btn-sm btn-copy" type="button" id="json-copy">Copy JSON</button></div>
-    <pre id="json-pre" tabindex="0"></pre>
+<section class="rs-section" id="pricing" aria-labelledby="pricing-h">
+  <div class="rs-shell">
+    <div class="rs-section-head">
+      <p class="rs-coord"><span class="rs-pulse" aria-hidden="true"></span>03 // ACCESS TIERS</p>
+      <h2 id="pricing-h">Three plans, priced in US dollars</h2>
+      <p>Start free. Upgrade when your volume or your team needs it. Prices load live from /api/config.</p>
+    </div>
+    <div class="rs-plans">
+      <article class="rs-plan">
+        <div class="rs-plan-head"><span class="rs-plan-name">FREE</span></div>
+        <div class="rs-price" data-price="FREE">$0</div>
+        <p class="rs-plan-quota"><strong>15</strong> leads per day</p>
+        <ul><li><span>Live sandbox audits on any public site</span></li><li><span>CLI access with device approval</span></li><li><span>Shareable proof cards</span></li></ul>
+        <a class="rs-cta rs-cta-ghost" href="/signup?plan=FREE">Create Free Account</a>
+      </article>
+      <article class="rs-plan is-featured">
+        <div class="rs-plan-head"><span class="rs-plan-name">PRO</span><span class="rs-pop">MOST POPULAR</span></div>
+        <div class="rs-price"><span data-price="PRO">$29</span><small>/mo</small></div>
+        <p class="rs-plan-quota"><strong>1,500</strong> leads per month</p>
+        <ul><li><span><strong>30</strong> <span class="rs-micro">GOD-TIER</span> unlocks per month</span></li><li><span>Pipeline status and deal value tracking</span></li><li><span>Everything in FREE</span></li></ul>
+        <a class="rs-cta" href="/signup?plan=PRO">Upgrade to Pro</a>
+      </article>
+      <article class="rs-plan">
+        <div class="rs-plan-head"><span class="rs-plan-name">AGENCY</span></div>
+        <div class="rs-price"><span data-price="AGENCY">$79</span><small>/mo</small></div>
+        <p class="rs-plan-quota"><strong>Unlimited</strong> leads</p>
+        <ul><li><span><strong>280</strong> <span class="rs-micro">GOD-TIER</span> unlocks per month</span></li><li><span>Branches with a split ledger</span></li><li><span>Webhooks for synced leads</span></li><li><span>Everything in PRO</span></li></ul>
+        <a class="rs-cta rs-cta-dark" href="/signup?plan=AGENCY">Upgrade to Agency</a>
+      </article>
+    </div>
+    <div class="rs-compare-wrap">
+      <div class="rs-compare" role="table" aria-label="Plan comparison">
+        <div class="rs-compare-row rs-compare-head" role="row"><span role="columnheader">Compare</span><span role="columnheader">FREE</span><span role="columnheader">PRO</span><span role="columnheader">AGENCY</span></div>
+        <div class="rs-compare-row" role="row"><span role="rowheader">Leads</span><span>15 per day</span><span>1,500 per month</span><span>Unlimited</span></div>
+        <div class="rs-compare-row" role="row"><span role="rowheader">GOD-TIER unlocks</span><span>0</span><span>30 per month</span><span>280 per month</span></div>
+        <div class="rs-compare-row" role="row"><span role="rowheader">Branches and webhooks</span><span>No</span><span>No</span><span>Yes</span></div>
+        <div class="rs-compare-row" role="row"><span role="rowheader">Proof cards</span><span>Yes</span><span>Yes</span><span>Yes</span></div>
+      </div>
+    </div>
+    <p class="rs-plan-note">All plans include the multi-channel router (WhatsApp, Messenger, Viber, SMS, LINE, Zalo, call and email by country), the pitch compiler in English, Banglish and Taglish, and a Do Not Contact guard that skips suppressed domains and phones.</p>
   </div>
-</dialog>
-
-<nav class="thumb-bar" aria-label="Quick actions">
-  <a href="#audit">Audit</a><a href="#install">CLI</a><a href="#pricing">Plans</a><a class="is-primary" href="/signup">Start Free</a>
-</nav>
+</section>
 </main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <div class="foot-grid">
+<footer class="rs-footer">
+  <div class="rs-shell">
+    <div class="rs-foot-grid">
       <div>
-        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
+        <a class="rs-foot-brand" href="/"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="rs-brand-name" data-brand>RentaSweep</span></a>
         <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
       </div>
-      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
-      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
-      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
+      <div><h3>Product</h3><ul><li><a href="/#audit">Live Audit</a></li><li><a href="/#cli">CLI Installer</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs">Docs</a></li></ul></div>
+      <div><h3>Resources</h3><ul><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li><li><a href="/workspace">Workspace</a></li><li><a href="/device">Approve a device</a></li></ul></div>
+      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></li></ul></div>
     </div>
-    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
+    <p class="rs-foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
   </div>
 </footer>
-
-<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
+<nav class="rs-dock" aria-label="Quick navigation">
+  <a href="/#audit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Audit</span></a>
+  <a href="/#cli"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>CLI</span></a>
+  <a href="/#pricing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16v12H4zM4 11h16M8 7V5h8v2"/></svg><span>Plans</span></a>
+  <a href="/workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span>Workspace</span></a>
+</nav>
+<noscript><p class="rs-notice">JavaScript is required for this page.</p></noscript>
 <script src="/ui.js"></script>
 <script>
 RS.ready(function () {
   'use strict';
   var qs = RS.qs, qsa = RS.qsa, h = RS.h;
-  var el = {
-    form: qs('#audit-form'), url: qs('#a-url'), niche: qs('#a-niche'), city: qs('#a-city'), name: qs('#a-name'), country: qs('#a-country'),
-    urlErr: qs('#url-error'), run: qs('#run-audit'), watch: qs('#stopwatch'), pipeline: qs('#pipeline'), status: qs('#audit-status'),
-    err: qs('#audit-error'), result: qs('#result'), recent: qs('#recent'), recentList: qs('#recent-list'), recentClear: qs('#recent-clear'),
-    teaserList: qs('#teaser-list'), teaserBanner: qs('#teaser-banner'), teaserErr: qs('#teaser-error'), teaserRefresh: qs('#teasers-refresh'),
-    reaudit: qs('#reaudit'), save: qs('#save-lead')
-  };
-  var nodes = qsa('.node', el.pipeline), watch = RS.stopwatch(el.watch);
-  var RECENT_KEY = 'rs_recent_audits', LEAD_KEY = 'rs_pending_lead';
-  var inflight = null, teaserCtl = null, last = null, scoreCancel = null;
-
-  /* ---------- helpers ---------- */
-  function num(v, fb) { var n = Number(v); return isFinite(n) ? n : fb; }
-  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return String(u || ''); } }
-  function humanize(c) { var s = String(c).replace(/[_\-]+/g, ' ').toLowerCase().trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
-  function normalizeUrl(raw) {
-    var s = (raw || '').trim();
-    if (!s) return { empty: true };
-    if (!/^[a-z][a-z0-9+.\-]*:\/\//i.test(s)) s = 'https://' + s;
-    var u; try { u = new URL(s); } catch (e) { return { error: true }; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: true };
-    if (u.username || u.password || u.hostname.indexOf('.') < 0) return { error: true };
-    return { url: u.href };
-  }
-  function params(url) { return { url: url || '', niche: el.niche.value.trim(), city: el.city.value.trim(), name: el.name.value.trim(), country: el.country.value.trim() }; }
-  function announce(t) { el.status.textContent = t; }
-  function urlError(msg) { el.urlErr.textContent = msg; el.urlErr.hidden = !msg; el.url.setAttribute('aria-invalid', msg ? 'true' : 'false'); }
-
-  /* ---------- pipeline ---------- */
-  function setNode(i, state, text) { nodes[i].setAttribute('data-state', state); qs('.node-state', nodes[i]).textContent = text; }
-  function pipelineAll(state, text) { nodes.forEach(function (_, i) { setNode(i, state, text); }); }
-  function pipelineError(code) {
-    var throttled = String(code).toUpperCase() === 'RATE_LIMITED';
-    setNode(0, throttled ? 'warn' : 'fail', throttled ? 'THROTTLED' : 'NO REPLY');
-    for (var i = 1; i < 4; i++) setNode(i, 'idle', 'SKIPPED');
-  }
-  function normDefects(audit) {
-    var arr = Array.isArray(audit.defect_codes) ? audit.defect_codes : [];
-    return arr.map(function (d) {
-      if (d && typeof d === 'object') { var c = String(d.code || d.id || ''); return { code: c, label: String(d.label || humanize(c)) }; }
-      var s = String(d); return { code: s, label: humanize(s) };
-    });
-  }
-  function resolvePipeline(audit, done) {
-    var f = audit.facts || {}, fetched = f.fetched !== false, errText = f.error ? String(f.error) : '';
-    var blocked = !fetched && /block|ssrf|private|loopback|credential|scheme|protocol|metadata|internal/i.test(errText);
-    var score = num(audit.friction_score, 0), max = num(audit.friction_max, 100), defects = normDefects(audit);
-    var steps = [
-      function () { if (blocked) setNode(0, 'fail', 'BLOCKED'); else setNode(0, 'ok', 'CLEARED'); },
-      function () {
-        if (!fetched) { setNode(1, blocked ? 'idle' : 'fail', blocked ? 'SKIPPED' : 'NO RESPONSE'); return; }
-        var t = f.ttfb_ms != null ? ' ' + Math.round(num(f.ttfb_ms, 0)) + 'ms' : '';
-        setNode(1, f.ssl_ok === false ? 'warn' : 'ok', (f.ssl_ok === false ? 'NO TLS' : 'TLS OK') + t);
-      },
-      function () { if (!fetched) { setNode(2, 'idle', 'SKIPPED'); return; } var n = num(audit.leak_count, defects.length); setNode(2, n ? 'warn' : 'ok', n + (n === 1 ? ' DEFECT' : ' DEFECTS')); },
-      function () { if (!fetched) { setNode(3, 'idle', 'SKIPPED'); return; } var r = max ? score / max : 0; setNode(3, r >= 0.66 ? 'fail' : r >= 0.33 ? 'warn' : 'ok', score + '/' + max); }
-    ];
-    var i = 0;
-    (function next() { steps[i](); RS.audio.play('tick'); i++; if (i < steps.length) setTimeout(next, RS.reduceMotion.matches ? 0 : 150); else if (done) done(); })();
-  }
-
-  /* ---------- normalizers ---------- */
-  function normChannels(audit) {
-    var out = [];
-    (Array.isArray(audit.channels) ? audit.channels : []).forEach(function (c) {
-      var s = c && typeof c === 'object' ? (c.channel || c.name || c.type) : c;
-      s = String(s || '').trim().toLowerCase();
-      if (s && out.indexOf(s) === -1) out.push(s);
-    });
-    return out;
-  }
-  function normLinks(facts) {
-    var src = facts && facts.channel_links, out = [];
-    function add(label, url) { var safe = RS.safeUrl(url); if (safe) out.push({ label: String(label || 'link').toLowerCase(), url: safe }); }
-    if (Array.isArray(src)) src.forEach(function (x) { if (typeof x === 'string') add(x.split(':')[0], x); else if (x && typeof x === 'object') add(x.channel || x.name || x.type, x.url || x.href); });
-    else if (src && typeof src === 'object') Object.keys(src).forEach(function (k) { add(k, src[k]); });
-    return out.slice(0, 8);
-  }
-  var FIXES = [
-    [/ssl|tls|https/i, 'Force HTTPS with a valid certificate'], [/mobile|viewport|responsive/i, 'Mobile first layout that passes viewport checks'],
-    [/ttfb|slow|load|speed|perf/i, 'Serve from the edge and aim for a TTFB under 200ms'], [/mixed/i, 'Remove every mixed content request'],
-    [/cta|conversion|dead/i, 'One working primary call to action above the fold'], [/schema|json.?ld|localbusiness|\bai\b/i, 'LocalBusiness JSON-LD plus AI readable schema'],
-    [/copyright|stale/i, 'Footer year that stays current'], [/booking/i, 'Booking widget wired to the main call to action'],
-    [/whatsapp|chat|widget/i, 'WhatsApp or chat widget on every page'], [/pixel|tracking|analytics/i, 'Ad and analytics pixels installed with consent']
+  var dossier = qs('#dossier');
+  var panel = qs('#dossier-panel');
+  var pill = qs('#dossier-pill');
+  var note = qs('#dossier-note');
+  var tabs = qs('#sample-tabs');
+  var form = qs('#audit-form'), urlInput = qs('#a-url'), nicheInput = qs('#a-niche');
+  var market = { country: 'US', city: 'Austin, TX' };
+  var MARKETS = [
+    { v: 'US|Austin, TX', l: 'United States / Austin, TX', h: 'AMERICAS' },
+    { v: 'US|New York, NY', l: 'United States / New York, NY', h: 'AMERICAS' },
+    { v: 'CA|Toronto, CA', l: 'Canada / Toronto', h: 'AMERICAS' },
+    { v: 'GB|Manchester, UK', l: 'United Kingdom / Manchester', h: 'EMEA' },
+    { v: 'AE|Dubai, AE', l: 'United Arab Emirates / Dubai', h: 'EMEA' },
+    { v: 'BD|Dhaka, BD', l: 'Bangladesh / Dhaka', h: 'APAC' },
+    { v: 'IN|Mumbai, IN', l: 'India / Mumbai', h: 'APAC' },
+    { v: 'SG|Singapore, SG', l: 'Singapore / Singapore', h: 'APAC' },
+    { v: 'PH|Manila, PH', l: 'Philippines / Manila', h: 'APAC' },
+    { v: 'AU|Sydney, AU', l: 'Australia / Sydney', h: 'APAC' }
   ];
-  function fixFor(d) { var hay = d.code + ' ' + d.label; for (var i = 0; i < FIXES.length; i++) if (FIXES[i][0].test(hay)) return FIXES[i][1]; return 'Resolve: ' + d.label; }
-  var FACTS = [
-    ['http_status', 'HTTP STATUS'], ['ssl_ok', 'TLS VALID', 'good'], ['mobile_ready', 'MOBILE READY', 'good'], ['load_seconds', 'LOAD TIME', 's'], ['ttfb_ms', 'TTFB', 'ms'],
-    ['conversion_path', 'CONVERSION PATH'], ['ad_pixels', 'AD PIXELS'], ['schema_types', 'SCHEMA TYPES'], ['missing_ai_schema', 'MISSING AI SCHEMA', 'bad'],
-    ['mixed_content', 'MIXED CONTENT', 'bad'], ['dead_cta', 'DEAD CTA', 'bad'], ['has_localbusiness_jsonld', 'LOCALBUSINESS JSON-LD', 'good'],
-    ['stale_copyright', 'STALE COPYRIGHT', 'bad'], ['has_booking_widget', 'BOOKING WIDGET', 'good'], ['has_whatsapp_widget', 'WHATSAPP WIDGET', 'good']
-  ];
-  function factValue(v, kind) {
-    if (v == null || v === '') return { text: 'N/A', tone: '' };
-    if (typeof v === 'boolean') return { text: v ? 'YES' : 'NO', tone: kind === 'good' ? (v ? 'ok' : 'warn') : kind === 'bad' ? (v ? 'bad' : 'ok') : '' };
-    if (kind === 's' && isFinite(Number(v))) return { text: Number(v).toFixed(2) + 's', tone: '' };
-    if (kind === 'ms' && isFinite(Number(v))) return { text: Math.round(Number(v)) + 'ms', tone: '' };
-    if (Array.isArray(v)) { if (!v.length) return { text: 'NONE', tone: '' }; var it = v.slice(0, 4).map(function (x) { return typeof x === 'object' ? JSON.stringify(x) : String(x); }); return { text: it.join(', ') + (v.length > 4 ? ' +' + (v.length - 4) : ''), tone: '' }; }
-    if (typeof v === 'object') return { text: JSON.stringify(v).slice(0, 80), tone: '' };
-    return { text: String(v), tone: '' };
-  }
-
-  /* ---------- result ---------- */
-  function pitchText(a, f, domain, name) {
-    var defects = normDefects(a), score = num(a.friction_score, 0), max = num(a.friction_max, 100);
-    var lines = ['Subject: Quick website check for ' + domain, '', 'Hi ' + (name || 'there') + ',', ''];
-    if (defects.length) {
-      lines.push('I ran a technical check on ' + domain + ' and found ' + defects.length + (defects.length === 1 ? ' issue' : ' issues') + ' that can cost you enquiries:');
-      defects.slice(0, 6).forEach(function (d, i) { lines.push((i + 1) + '. ' + d.label); });
-    } else lines.push('I ran a technical check on ' + domain + ' and found no major defects, but there is room to convert more visitors.');
-    lines.push('', 'Friction score: ' + score + ' out of ' + max + ' (lower is better).');
-    if (f.ttfb_ms != null) lines.push('Server response: ' + Math.round(num(f.ttfb_ms, 0)) + 'ms to first byte.');
-    if (a.leak_summary) lines.push(String(a.leak_summary));
-    lines.push('', 'I can send a short fix plan and a mockup of a faster version of the site. Would you like me to share it?', '', 'Audit run with ' + window.BRAND_NAME + '.');
-    return lines.join('\n');
-  }
-  function proofCurrent(a, f, domain) {
-    var defects = normDefects(a);
-    var card = h('div', { class: 'proofcard', 'data-view': 'current' },
-      h('div', { class: 'proofcard-head' }, h('span', null, h('b', { text: window.BRAND_NAME }), ' / PROOF CARD'), h('span', { text: 'CURRENT AUDIT' })),
-      h('h3', { class: 'mono', text: domain }),
-      h('p', { class: 'mono', text: 'FRICTION ' + num(a.friction_score, 0) + ' / ' + num(a.friction_max, 100) + (f.ttfb_ms != null ? '  |  TTFB ' + Math.round(num(f.ttfb_ms, 0)) + 'ms' : '') + (f.load_seconds != null ? '  |  LOAD ' + num(f.load_seconds, 0).toFixed(2) + 's' : '') }));
-    if (defects.length) card.appendChild(h('ul', { class: 'fix-list' }, defects.slice(0, 6).map(function (d) { return h('li', { text: d.label }); })));
-    else card.appendChild(h('p', { class: 'empty-note', text: 'No defects detected in this scan.' }));
-    card.appendChild(h('p', { class: 'proofcard-note', text: 'Measured by a live edge fetch just now.' }));
-    return card;
-  }
-  function proofTarget(a, domain) {
-    var fixes = [], seen = {}, max = num(a.friction_max, 100);
-    normDefects(a).forEach(function (d) { var t = fixFor(d); if (!seen[t]) { seen[t] = 1; fixes.push(t); } });
-    var card = h('div', { class: 'proofcard', 'data-view': 'target' },
-      h('div', { class: 'proofcard-head' }, h('span', null, h('b', { text: window.BRAND_NAME }), ' / PROOF CARD'), h('span', { text: 'TARGET EDGE BUILD' })),
-      h('h3', { class: 'mono', text: domain }), h('p', { class: 'mono', text: 'TARGET FRICTION 0 / ' + max + '  |  TARGET TTFB UNDER 200ms' }));
-    if (fixes.length) card.appendChild(h('ul', { class: 'fix-list' }, fixes.slice(0, 8).map(function (t) { return h('li', { text: t }); })));
-    else card.appendChild(h('p', { class: 'empty-note', text: 'Nothing to fix from this scan. The build would focus on speed and conversion polish.' }));
-    card.appendChild(h('p', { class: 'proofcard-note', text: 'TARGET SPEC: what a rebuild aims for. These are goals, not measured results.' }));
-    return card;
-  }
-  function renderResult(data, p) {
-    var a = data.audit, f = a.facts || {}, domain = hostOf(f.site_url || p.url);
-    var score = num(a.friction_score, 0), max = num(a.friction_max, 100), ratio = max ? score / max : 0;
-    last = { data: data, params: p, audit: a, facts: f, domain: domain };
-    qs('#res-domain').textContent = domain;
-    var tone = ratio >= 0.66 ? 'high' : ratio >= 0.33 ? 'mid' : 'low';
-    qs('#score').setAttribute('data-tone', tone);
-    qs('#score-label').textContent = tone === 'high' ? 'HIGH FRICTION' : tone === 'mid' ? 'MODERATE FRICTION' : 'LOW FRICTION';
-    qs('#score-max').textContent = String(max);
-    if (scoreCancel) scoreCancel();
-    scoreCancel = RS.animateScore({ arc: qs('#score-arc'), num: qs('#score-num'), to: score, max: max, ms: 900 });
-    var chips = qs('#chan-chips'); chips.textContent = '';
-    var primary = String(a.primary_channel || '').toLowerCase(), chans = normChannels(a);
-    if (primary && chans.indexOf(primary) === -1) chans.unshift(primary);
-    if (chans.length) chans.forEach(function (c) { chips.appendChild(h('span', { class: 'tag' + (c === primary ? ' tag-primary' : ''), text: c + (c === primary ? ' / primary' : '') })); });
-    else chips.appendChild(h('p', { class: 'empty-note', text: 'No channels detected for this site.' }));
-    if (a.capability_tier) chips.appendChild(h('span', { class: 'tag tag-warn', text: 'tier ' + a.capability_tier }));
-    var links = qs('#chan-links'); links.textContent = '';
-    normLinks(f).forEach(function (l) { links.appendChild(h('li', null, h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.label + ': ' + l.url.replace(/^https?:\/\//, '').slice(0, 48) }))); });
-    var defects = normDefects(a);
-    qs('#leak-count').textContent = '(' + num(a.leak_count, defects.length) + ')';
-    qs('#leak-summary').textContent = a.leak_summary ? String(a.leak_summary) : 'No leak summary was returned for this site.';
-    var dl = qs('#defect-list'); dl.textContent = '';
-    if (defects.length) defects.forEach(function (d) { dl.appendChild(h('li', { class: 'defect' }, h('code', { text: d.code || 'defect' }), h('span', { text: d.label }))); });
-    else dl.appendChild(h('li', { class: 'empty-note', text: 'No defect codes were returned.' }));
-    var cur = qs('#proof-current'); cur.textContent = ''; cur.appendChild(proofCurrent(a, f, domain));
-    var tgt = qs('#proof-target'); tgt.textContent = ''; tgt.appendChild(proofTarget(a, domain));
-    var facts = qs('#facts'); facts.textContent = '';
-    FACTS.forEach(function (row) { var v = factValue(f[row[0]], row[2]); facts.appendChild(h('div', { class: 'fact', 'data-tone': v.tone }, h('dt', { text: row[1] }), h('dd', { text: v.text }))); });
-    qs('#json-pre').textContent = JSON.stringify(Object.assign({ requested_url: p.url }, data), null, 2);
-    el.result.hidden = false;
-    announce('Audit complete for ' + domain + '. Friction score ' + score + ' of ' + max + '.');
-  }
-
-  qs('#pitch-copy')._rsCopy = function () { return last ? pitchText(last.audit, last.facts, last.domain, last.params.name) : null; };
-  qs('#json-copy')._rsCopy = function () { return qs('#json-pre').textContent; };
-  qs('#export-json').addEventListener('click', function () { if (last) RS.download('rentasweep-audit-' + last.domain + '.json', JSON.stringify(last.data, null, 2), 'application/json'); });
-  qs('#export-csv').addEventListener('click', function () {
-    if (!last) return;
-    var a = last.audit, f = last.facts;
-    var row = { domain: last.domain, friction_score: a.friction_score, friction_max: a.friction_max, leak_count: a.leak_count, capability_tier: a.capability_tier,
-      primary_channel: a.primary_channel, channels: normChannels(a).join('|'), defects: normDefects(a).map(function (d) { return d.code; }).join('|') };
-    FACTS.forEach(function (r) { var v = f[r[0]]; row[r[0]] = Array.isArray(v) ? v.join('|') : v; });
-    RS.download('rentasweep-audit-' + last.domain + '.csv', RS.toCSV([row]), 'text/csv;charset=utf-8');
+  var NICHES = ['Law Firms', 'Commercial HVAC', 'Roofing & HVAC', 'Medical Offices', 'Med Spas', 'B2B Logistics', 'Real Estate', 'Auto Detailing', 'Home Services'];
+  var marketPicker = RS.picker({
+    label: 'Market or region', title: 'Market / region', filter: true, className: 'rs-pick',
+    value: 'US|Austin, TX', placeholder: 'Choose a market',
+    options: MARKETS.map(function (m) { return { value: m.v, label: m.l, hint: m.h }; }),
+    onChange: function (v) { var parts = String(v).split('|'); market.country = parts[0] || 'US'; market.city = parts[1] || ''; var cityEl = qs('#a-city'); if (cityEl) cityEl.value = market.city; }
   });
-  el.reaudit.addEventListener('click', function () { if (last) runAudit(last.params, el.reaudit); });
-
-  /* Save the audited lead on this browser, then route into signup or the workspace. */
-  el.save.addEventListener('click', function () {
-    if (!last) { RS.kinetic.reset(el.save); return; }
-    var a = last.audit;
-    RS.store.setJSON(LEAD_KEY, {
-      url: last.params.url, domain: last.domain, niche: last.params.niche, name: last.params.name, score: num(a.friction_score, 0), max: num(a.friction_max, 100),
-      channel: String(a.primary_channel || ''), defects: normDefects(a).slice(0, 6).map(function (d) { return d.code; }), at: Date.now()
-    });
-    RS.kinetic.sent(el.save, 1600);
-    RS.toast.show('Lead saved on this browser.', { type: 'ok', title: last.domain });
-    var signedIn = Boolean(RS.session.getEmail());
-    setTimeout(function () { location.assign(signedIn ? '/workspace' : '/signup?lead=1'); }, RS.reduceMotion.matches ? 0 : 700);
+  qs('#a-market').appendChild(marketPicker.el);
+  var nichePicker = RS.picker({
+    label: 'Niche or vertical, highest ticket first', title: 'Niche / vertical', filter: true, className: 'rs-pick',
+    value: '', placeholder: 'Highest ticket first',
+    options: NICHES.map(function (n, i) { return { value: n, label: n, hint: i < 3 ? 'HIGH TICKET' : '' }; }),
+    onChange: function (v) { nicheInput.value = v; syncChips(); }
   });
+  qs('#a-niche-pick').appendChild(nichePicker.el);
+  function syncChips() {
+    var v = nicheInput.value.trim().toLowerCase();
+    qsa('[data-niche]').forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-niche').toLowerCase() === v ? 'true' : 'false'); });
+  }
+  var urlErr = qs('#url-error'), runBtn = qs('#run-audit'), status = qs('#audit-status');
+  var errBox = qs('#audit-error');
+  var animRaf = 0;
 
-  /* ---------- recent audits ---------- */
-  function loadRecent() { var r = RS.store.getJSON(RECENT_KEY, []); return Array.isArray(r) ? r : []; }
-  function saveRecent(url, score, max) {
-    var list = loadRecent().filter(function (x) { return x && x.url !== url; });
-    list.unshift({ url: url, score: score, max: max, ts: Date.now() });
-    RS.store.setJSON(RECENT_KEY, list.slice(0, 6)); renderRecent();
-  }
-  function renderRecent() {
-    var list = loadRecent().filter(function (x) { return x && RS.safeUrl(x.url); });
-    el.recent.hidden = !list.length; el.recentList.textContent = '';
-    list.forEach(function (x) { el.recentList.appendChild(h('button', { class: 'chip', type: 'button', 'data-recent': x.url, 'aria-label': 'Re-run audit for ' + hostOf(x.url) }, hostOf(x.url), h('span', { class: 'num', text: x.score + '/' + x.max }))); });
-  }
-  el.recentList.addEventListener('click', function (e) { var b = e.target.closest('[data-recent]'); if (!b) return; el.url.value = b.getAttribute('data-recent'); el.run.click(); });
-  el.recentClear.addEventListener('click', function () { RS.store.del(RECENT_KEY); renderRecent(); RS.toast.show('Recent audits cleared.', { type: 'ok' }); });
+  var SAMPLES = [{"id": "apex", "tab": "Apex Commercial HVAC", "name": "Apex Commercial HVAC", "meta": "Austin, TX | Multi-truck service operator", "score": 84, "tier": "GOD-TIER", "channel": "WhatsApp Business", "tech": ["WordPress 6.2", "WPBakery", "jQuery 3.6"], "leaks": ["No booking path above the fold on mobile", "Mixed content blocks the quote form", "Stale copyright and missing local schema"], "defects": ["MIXED_CONTENT", "DEAD_CTA", "MISSING_AI_SCHEMA"]}, {"id": "manchester", "tab": "Manchester HVAC", "name": "Manchester HVAC", "meta": "Manchester, UK | Regional commercial operator", "score": 71, "tier": "TRACK C", "channel": "Phone call", "tech": ["Wix", "Google Tag Manager"], "leaks": ["Slow first byte on the service pages", "Quote form sends users to a dead page", "No visible WhatsApp or chat route"], "defects": ["SLOW_TTFB", "DEAD_CTA", "NO_CHAT_WIDGET"]}, {"id": "toronto", "tab": "Toronto Law Chambers", "name": "Toronto Law Chambers", "meta": "Toronto, CA | Independent legal practice", "score": 63, "tier": "TRACK B", "channel": "Email", "tech": ["Squarespace", "Cloudflare"], "leaks": ["Consultation button hidden on small screens", "No structured data for local search", "Mixed content on the footer badge"], "defects": ["MOBILE_CTA_HIDDEN", "MISSING_AI_SCHEMA", "MIXED_CONTENT"]}];
 
-  /* ---------- teasers ---------- */
-  function normTeasers(data) {
-    return (Array.isArray(data.teasers) ? data.teasers : []).map(function (t) {
-      if (t && typeof t === 'object') return { teaser: String(t.teaser || t.text || ''), zone: String(t.zone || ''), locked: Boolean(t.locked) };
-      return { teaser: String(t), zone: '', locked: false };
-    }).filter(function (t) { return t.teaser; });
+  function activeTab(id) {
+    qsa('[data-sample]', tabs).forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-sample') === id ? 'true' : 'false'); });
+    panel.setAttribute('aria-labelledby', 'tab-' + id);
   }
-  function renderTeasers(data) {
-    var list = normTeasers(data);
-    RS.skeleton.clear(el.teaserList); el.teaserList.textContent = '';
-    el.teaserBanner.hidden = false; el.teaserBanner.textContent = '';
-    el.teaserBanner.appendChild(h('strong', { text: 'SAMPLE DATA' }));
-    el.teaserBanner.appendChild(h('span', { text: data.message ? String(data.message) : 'These cards are illustrative teasers, not live leads. Submit a URL for a real audit.' }));
-    if (!list.length) { el.teaserList.appendChild(h('div', { class: 'empty-card' }, h('h3', { text: 'No samples returned' }), h('p', { text: 'Try another niche, or run a live audit above.' }))); return; }
-    list.forEach(function (t) {
-      var top = h('div', { class: 'teaser-top' }, h('span', { class: 'tag tag-warn', text: 'Sample' }),
-        t.locked ? h('span', { class: 'lock-chip' }, RS.kinetic.padlock(), 'LOCKED') : h('span', { class: 'zone', text: t.zone }));
-      el.teaserList.appendChild(h('article', { class: 'panel teaser' + (t.locked ? ' lock-row' : ''), 'data-locked': t.locked ? 'true' : 'false', tabindex: t.locked ? '0' : null },
-        top, h('p', { text: t.teaser }), t.locked && t.zone ? h('span', { class: 'zone', text: t.zone }) : null));
+
+  function animateDossier(d) {
+    var scoreEl = qs('#dossier-score'), barEl = qs('#dossier-bar');
+    if (animRaf) cancelAnimationFrame(animRaf);
+    var target = Math.max(0, Math.min(100, Math.round(Number(d.score) || 0)));
+    var rows = qsa('.rs-leaks li', panel);
+    rows.forEach(function (li) { li.classList.remove('is-in'); li.style.transitionDelay = '0ms'; });
+    if (barEl) barEl.style.transform = 'scaleX(0)';
+    if (RS.reduceMotion.matches) {
+      if (scoreEl) scoreEl.textContent = String(target);
+      if (barEl) barEl.style.transform = 'scaleX(' + (target / 100) + ')';
+      rows.forEach(function (li) { li.classList.add('is-in'); });
+      return;
+    }
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        if (barEl) barEl.style.transform = 'scaleX(' + (target / 100) + ')';
+        rows.forEach(function (li, i) { li.style.transitionDelay = (i * 40) + 'ms'; li.classList.add('is-in'); });
+      });
+      var t0 = performance.now();
+      function frame(now) {
+        var p = Math.min(1, (now - t0) / 280);
+        var eased = 1 - Math.pow(1 - p, 3);
+        if (scoreEl) scoreEl.textContent = String(Math.round(target * eased));
+        if (p < 1) animRaf = requestAnimationFrame(frame); else animRaf = 0;
+      }
+      animRaf = requestAnimationFrame(frame);
     });
   }
-  function loadTeasers(niche) {
-    if (teaserCtl) teaserCtl.abort();
-    var ctl = teaserCtl = new AbortController();
-    el.teaserErr.hidden = true;
-    RS.skeleton.fill(el.teaserList, [128, 128, 128, 128, 128, 128], '');
-    RS.kinetic.busy(el.teaserRefresh, true);
-    var q = {}; if (niche) q.niche = niche;
-    return RS.apiFetch('/api/sandbox', { query: q, signal: ctl.signal }).then(function (r) { renderTeasers(r.data); return r; }).catch(function (err) {
-      if (err && err.name === 'AbortError') return null;
-      RS.skeleton.clear(el.teaserList); el.teaserList.textContent = ''; el.teaserBanner.hidden = true;
-      RS.showError(el.teaserErr, err, { onRetry: function () { loadTeasers(niche); } });
-      return null;
-    }).then(function (r) { if (teaserCtl === ctl) RS.kinetic.busy(el.teaserRefresh, false); return r; });
-  }
-  el.teaserRefresh.addEventListener('click', function () { loadTeasers(el.niche.value.trim()); });
 
-  /* ---------- run audit ---------- */
-  function runAudit(p, spinBtn) {
-    var live = Boolean(p.url);
-    if (inflight) inflight.abort();
-    var ctl = inflight = new AbortController();
-    el.err.hidden = true;
-    if (spinBtn) RS.kinetic.busy(spinBtn, true);
-    watch.start();
-    if (live) { pipelineAll('run', 'RUNNING'); announce('Audit started.'); } else pipelineAll('idle', 'IDLE');
-    if (!live) RS.skeleton.fill(el.teaserList, [128, 128, 128, 128, 128, 128], '');
-    return RS.apiFetch('/api/sandbox', { query: { url: p.url, niche: p.niche, city: p.city, name: p.name, country: p.country }, signal: ctl.signal }).then(function (r) {
-      var total = watch.stop(), data = r.data;
-      if (data.audit && typeof data.audit === 'object') {
-        var a = data.audit, f = a.facts || {};
-        resolvePipeline(a, function () {
-          if (f.fetched === false) {
-            el.result.hidden = true;
-            RS.showError(el.err, RS.ApiError('UNREACHABLE', f.error ? String(f.error) : '', f.http_status || 0, null, null), { onRetry: function () { runAudit(p); } });
-            RS.kinetic.reset(el.run); return;
-          }
-          renderResult(data, p);
-          saveRecent(p.url, num(a.friction_score, 0), num(a.friction_max, 100));
-          RS.kinetic.sent(el.run);
-          RS.toast.show('Audit done in ' + (total / 1000).toFixed(2) + 's, edge latency ' + r.ms + 'ms.', { type: 'ok', title: hostOf(p.url) });
-          el.result.scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
-        });
-      } else { renderTeasers(data); RS.kinetic.sent(el.run); announce('Sample teasers loaded.'); }
-    }).catch(function (err) {
-      if (err && err.name === 'AbortError') return;
-      watch.stop();
-      if (live) pipelineError(err.code); else { RS.skeleton.clear(el.teaserList); el.teaserList.textContent = ''; }
-      RS.showError(el.err, err, { onRetry: function () { runAudit(p); } });
-      RS.kinetic.reset(el.run);
-    }).then(function () { if (spinBtn) RS.kinetic.busy(spinBtn, false); if (inflight === ctl) inflight = null; });
+  function renderDossier(d) {
+    panel.textContent = '';
+    var score = h('div', { class: 'rs-score-row' },
+      h('div', { class: 'rs-score-big' }, h('span', { id: 'dossier-score', text: '0' }), h('small', { text: ' / 100' })),
+      h('div', { class: 'rs-score-label', text: d.label || 'FRICTION SCORE' }));
+    var bar = h('div', { class: 'rs-bar', role: 'img', 'aria-label': 'Friction score ' + d.score + ' of 100' }, h('i', { id: 'dossier-bar' }));
+    var chips = h('div', { class: 'rs-chips-row' });
+    (d.tags || []).forEach(function (t) {
+      chips.appendChild(h('span', { class: 'rs-tag ' + (t.tone || ''), text: t.text }));
+    });
+    var leaks = h('ul', { class: 'rs-leaks' });
+    (d.leaks || []).forEach(function (x) { leaks.appendChild(h('li', { text: x })); });
+    var defects = h('div', { class: 'rs-chips-row' });
+    (d.defects || []).forEach(function (c) { defects.appendChild(h('span', { class: 'rs-tag', text: c })); });
+
+    panel.appendChild(h('h3', { class: 'rs-biz-name', text: d.name }));
+    panel.appendChild(h('p', { class: 'rs-biz-meta', text: d.meta }));
+    panel.appendChild(h('div', { class: 'rs-dossier-block' }, score, bar));
+    panel.appendChild(h('div', { class: 'rs-dossier-block' },
+      h('h3', { text: 'Detected route and stack' }), chips));
+    panel.appendChild(h('div', { class: 'rs-dossier-block' },
+      h('h3', { text: 'Money leaks found' }), leaks));
+    if (defects.children.length) panel.appendChild(h('div', { class: 'rs-dossier-block' }, h('h3', { text: 'Defect codes' }), defects));
+    panel.appendChild(h('p', { class: 'rs-dossier-note', text: d.note }));
+
+    animateDossier(d);
   }
-  el.form.addEventListener('submit', function (e) {
-    e.preventDefault(); urlError('');
-    var n = normalizeUrl(el.url.value);
-    if (n.error) { urlError('Enter a public http or https address, like https://yourprospect.com'); RS.kinetic.reset(el.run); el.url.focus(); RS.audio.play('error'); return; }
-    if (n.url) el.url.value = n.url;
-    runAudit(params(n.url || ''));
+
+  function showSample(id) {
+    var s = SAMPLES.filter(function (x) { return x.id === id; })[0] || SAMPLES[0];
+    activeTab(s.id);
+    pill.textContent = 'SAMPLE PREVIEW';
+    note.textContent = 'Enter any URL to run a live scan.';
+    var tags = [{ text: s.channel, tone: 'rs-tag-ice' }, { text: s.tier, tone: 'rs-tag-pink' }];
+    (s.tech || []).forEach(function (t) { tags.push({ text: t }); });
+    renderDossier({ name: s.name, meta: s.meta, score: s.score, tags: tags, leaks: s.leaks, defects: s.defects, note: 'Illustrative sample dossier. Run a live audit for measured facts on any website.' });
+  }
+
+  tabs.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sample]');
+    if (b) showSample(b.getAttribute('data-sample'));
+  });
+  tabs.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var all = qsa('[data-sample]', tabs), idx = all.indexOf(document.activeElement);
+    if (idx < 0) return;
+    var next = all[(idx + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+    next.focus(); showSample(next.getAttribute('data-sample'));
   });
 
-  /* ---------- chips ---------- */
   qs('#niche-chips').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-niche]'); if (!b) return;
+    var b = e.target.closest('[data-niche]');
+    if (!b) return;
     var on = b.getAttribute('aria-pressed') !== 'true';
     qsa('[data-niche]', e.currentTarget).forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    el.niche.value = on ? b.getAttribute('data-niche') : '';
+    nicheInput.value = on ? b.getAttribute('data-niche') : '';
+    nichePicker.set(nicheInput.value);
+    syncChips();
   });
-  el.niche.addEventListener('input', function () { var v = el.niche.value.trim().toLowerCase(); qsa('[data-niche]').forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-niche').toLowerCase() === v ? 'true' : 'false'); }); });
-  qs('#demo-row').addEventListener('click', function (e) { var b = e.target.closest('[data-demo]'); if (!b) return; el.url.value = b.getAttribute('data-demo'); el.run.click(); });
-  el.url.addEventListener('input', function () { if (!el.urlErr.hidden) urlError(''); });
+  urlInput.addEventListener('input', function () { if (!urlErr.hidden) { urlErr.hidden = true; urlInput.setAttribute('aria-invalid', 'false'); } });
 
-  /* ---------- installer ---------- */
-  var origin = /^https?:$/.test(location.protocol) ? location.origin : 'https://your-domain';
-  qs('#cmd-unix .cmd-text').textContent = 'curl -fsSL ' + origin + '/install.sh | sh';
-  qs('#cmd-win .cmd-text').textContent = 'irm ' + origin + '/install.ps1 | iex';
-  qs('#copy-unix')._rsCopy = function () { return qs('#cmd-unix .cmd-text').textContent; };
-  qs('#copy-win')._rsCopy = function () { return qs('#cmd-win .cmd-text').textContent; };
-  var plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
-  if (/win/i.test(plat) && !/darwin/i.test(plat)) RS.tabs.select(qs('#os-tabs'), 'win');
-  function currentOs() { return qs('#os-tabs .tab[aria-selected="true"]').getAttribute('data-value'); }
+  function normalizeUrl(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return { error: true };
+    if (!/^[a-z][a-z0-9+.\-]*:\/\//i.test(s)) s = 'https://' + s;
+    var u;
+    try { u = new URL(s); } catch (e) { return { error: true }; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: true };
+    if (u.username || u.password || u.hostname.indexOf('.') < 0) return { error: true };
+    return { url: u.href, host: u.hostname.replace(/^www\./, '') };
+  }
 
-  /* ---------- prices from the Worker when present ---------- */
+  function renderLive(audit, host, niche) {
+    var leaks = [];
+    if (Array.isArray(audit.money_leaks) && audit.money_leaks.length) {
+      audit.money_leaks.forEach(function (m) { if (m && (m.impact || m.code)) leaks.push(String(m.impact || m.code)); });
+    }
+    if (!leaks.length && audit.leak_summary) leaks.push(String(audit.leak_summary));
+    if (!leaks.length) leaks.push('No measurable conversion leak was found on this page.');
+    var tags = [];
+    if (audit.primary_channel) tags.push({ text: 'PRIMARY: ' + String(audit.primary_channel), tone: 'rs-tag-ice' });
+    if (audit.capability_tier) tags.push({ text: String(audit.capability_tier), tone: 'rs-tag-pink' });
+    (Array.isArray(audit.tech_stack) ? audit.tech_stack : []).slice(0, 4).forEach(function (t) { tags.push({ text: String(t) }); });
+    if (!tags.length) tags.push({ text: 'No channel detected', tone: 'rs-tag-ice' });
+    var notLive = audit.facts && audit.facts.fetched === false;
+    pill.textContent = 'LIVE SCAN';
+    note.textContent = [niche || 'Live scan', market.city, host].filter(Boolean).join(' | ');
+    var ls = qs('#leak-summary'), dl = qs('#defect-list');
+    if (ls) ls.textContent = String(audit.leak_summary || '');
+    if (dl) { dl.textContent = ''; (Array.isArray(audit.defect_codes) ? audit.defect_codes : []).forEach(function (c) { var li = document.createElement('li'); li.textContent = String(c); dl.appendChild(li); }); }
+    renderDossier({
+      name: host,
+      meta: 'Live edge scan | ' + (audit.leak_count != null ? audit.leak_count : leaks.length) + ' leaks measured',
+      score: Number(audit.friction_score) || 0,
+      label: notLive ? 'SCORE UNAVAILABLE' : 'FRICTION SCORE',
+      tags: tags,
+      leaks: leaks,
+      defects: Array.isArray(audit.defect_codes) ? audit.defect_codes : [],
+      note: notLive ? 'The edge could not reach that address. Check the URL and try again.' : 'Measured now by a live edge fetch. Lower friction is better.'
+    });
+  }
+
+  var runDoneTimer = 0;
+  function finishRun(ok) {
+    runBtn.classList.remove('is-loading'); runBtn.removeAttribute('aria-busy');
+    clearTimeout(runDoneTimer);
+    if (ok) {
+      runBtn.classList.add('is-done');
+      qs('.rs-run-label', runBtn).textContent = 'Audit Complete';
+      runDoneTimer = setTimeout(function () { runBtn.classList.remove('is-done'); qs('.rs-run-label', runBtn).textContent = 'Run Live Audit'; }, 1600);
+    } else {
+      runBtn.classList.remove('is-done');
+      qs('.rs-run-label', runBtn).textContent = 'Run Live Audit';
+    }
+  }
+
+  function runAudit() {
+    var n = normalizeUrl(urlInput.value);
+    if (n.error) {
+      urlErr.textContent = 'Enter a public http or https address, like https://yourprospect.com';
+      urlErr.hidden = false; urlInput.setAttribute('aria-invalid', 'true'); urlInput.focus();
+      return;
+    }
+    urlInput.value = n.url;
+    errBox.hidden = true; errBox.textContent = '';
+    clearTimeout(runDoneTimer); runBtn.classList.remove('is-done');
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
+    runBtn.classList.add('is-loading'); runBtn.setAttribute('aria-busy', 'true');
+    qs('.rs-run-label', runBtn).textContent = 'Scanning...';
+    status.textContent = 'Audit started for ' + n.host + '.';
+    var succeeded = false;
+    RS.apiFetch('/api/sandbox', { query: { url: n.url, niche: nicheInput.value.trim(), country: market.country, city: market.city } }).then(function (r) {
+      var data = r.data || {};
+      if (data.audit && typeof data.audit === 'object') {
+        renderLive(data.audit, n.host, nicheInput.value.trim());
+        status.textContent = 'Audit complete for ' + n.host + '.';
+        RS.toast.show('Live audit done in ' + r.ms + 'ms.', { type: 'ok', title: n.host });
+        audioPing();
+        succeeded = true;
+      } else {
+        RS.showError(errBox, RS.ApiError('UNKNOWN', 'The edge returned no audit payload.', r.status, null, data), { onRetry: runAudit });
+      }
+    }).catch(function (err) {
+      RS.showError(errBox, err, { onRetry: runAudit });
+      status.textContent = 'Audit failed.';
+    }).then(function () { finishRun(succeeded); });
+  }
+  function audioPing() { try { RS.audio.play('ping'); } catch (e) {} }
+  form.addEventListener('submit', function (e) { e.preventDefault(); runAudit(); });
+
+  /* CLI rail */
+  var PROD_ORIGIN = 'https://rentasweep.re-edge.workers.dev';
+  var cmds = { unix: 'curl -fsSL ' + PROD_ORIGIN + '/install.sh | sh', win: 'irm ' + PROD_ORIGIN + '/install.ps1 | iex' };
+  function paintCmd(id) {
+    var el = qs(id === 'unix' ? '#cmd-unix' : '#cmd-win');
+    if (!el) return;
+    el.textContent = '';
+    var parts = cmds[id].split(' ');
+    var bin = document.createElement('span');
+    bin.className = 'rs-cmd-bin'; bin.textContent = parts.shift();
+    el.appendChild(bin);
+    el.appendChild(document.createTextNode(' ' + parts.join(' ')));
+  }
+  paintCmd('unix'); paintCmd('win');
+  qsa('[data-copy-cmd]').forEach(function (b) {
+    b._rsCopy = function () { return cmds[b.getAttribute('data-copy-cmd')]; };
+  });
+  var osTabs = qs('#os-tabs');
+  osTabs.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-os]');
+    if (!b) return;
+    var os = b.getAttribute('data-os');
+    qsa('[data-os]', osTabs).forEach(function (x) { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+    qs('#rail-unix').hidden = os !== 'unix';
+    qs('#rail-win').hidden = os !== 'win';
+  });
+  osTabs.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    var all = qsa('[data-os]', osTabs), idx = all.indexOf(document.activeElement);
+    if (idx < 0) return;
+    all[(idx + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length].click();
+    document.activeElement.focus();
+  });
   RS.config().then(function (cfg) {
     ['FREE', 'PRO', 'AGENCY'].forEach(function (p) {
       var node = qs('[data-price="' + p + '"]'), price = RS.priceOf(cfg, p, null);
       if (node && price != null) node.textContent = '$' + price;
     });
-  });
+  }).catch(function () {});
 
-  /* ---------- palette ---------- */
-  function focusAudit(field) { qs('#audit').scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' }); setTimeout(function () { field.focus(); }, 60); }
-  function jump(sel) { qs(sel).scrollIntoView({ behavior: RS.reduceMotion.matches ? 'auto' : 'smooth' }); }
-  RS.palette.register([
-    { id: 'go.audit', label: 'Run a website audit', hint: 'AUDIT', keywords: 'scan url check', run: function () { focusAudit(el.url); } },
-    { id: 'go.niche', label: 'Search by niche', hint: 'NICHE', run: function () { focusAudit(el.niche); } },
-    { id: 'demo.nossl', label: 'Instant test: No SSL page', hint: 'DEMO', run: function () { el.url.value = 'http://neverssl.com'; el.run.click(); } },
-    { id: 'demo.bare', label: 'Instant test: Bare page', hint: 'DEMO', run: function () { el.url.value = 'https://example.com'; el.run.click(); } },
-    { id: 'demo.large', label: 'Instant test: Large public site', hint: 'DEMO', run: function () { el.url.value = 'https://www.wikipedia.org'; el.run.click(); } },
-    { id: 'go.samples', label: 'Show sample teasers', hint: 'SAMPLE', run: function () { el.url.value = ''; el.run.click(); } },
-    { id: 'go.install', label: 'Jump to CLI install', hint: 'CLI', run: function () { jump('#install'); } },
-    { id: 'cli.copy', label: 'Copy install command', hint: 'COPY', run: function () { qs(currentOs() === 'win' ? '#copy-win' : '#copy-unix').click(); } },
-    { id: 'go.pricing', label: 'Jump to pricing', hint: 'PLANS', run: function () { jump('#pricing'); } },
-    { id: 'go.docs', label: 'Open the docs', hint: 'DOCS', run: function () { location.href = '/docs'; } },
-    { id: 'go.signup', label: 'Start free', hint: 'SIGN UP', run: function () { location.href = '/signup'; } },
-    { id: 'go.workspace', label: 'Open Workspace', hint: 'APP', run: function () { location.href = '/workspace'; } }
-  ]);
-
-  renderRecent();
-  loadTeasers('');
+  showSample('apex');
 });
 </script>
 </body>
