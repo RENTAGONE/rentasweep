@@ -446,7 +446,7 @@ class TestFactSheet(unittest.TestCase):
         self.assertNotIn("estimated leak", text)
         self.assertNotIn("buy my pitch", text)
         self.assertNotIn("prefilled", text)
-        self.assertEqual(sheet["fact_sheet_version"], "7.1.2")
+        self.assertEqual(sheet["fact_sheet_version"], "1.0.0")
         self.assertGreater(sheet["conversion_friction"]["friction_score"], 0)
 
     def test_file_name_is_safe(self):
@@ -464,7 +464,7 @@ class TestConfigAndVersion(unittest.TestCase):
     def test_client_version(self):
         import main
 
-        self.assertEqual(main.VERSION, "7.1.2")
+        self.assertEqual(main.VERSION, "1.0.0")
 
     def test_schema_version_is_8(self):
         import storage
