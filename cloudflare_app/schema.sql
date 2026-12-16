@@ -1,4 +1,4 @@
--- RentaSweep by RENTAGONE v7.1.2 - Cloudflare D1 schema
+-- RentaSweep by RENTAGONE v1.0.0 - Cloudflare D1 schema
 -- Multi-tenant B2B SaaS: users, branches, scoped leads, DNC, jobs.
 -- Every hot read path is indexed so one API invocation stays inside the D1
 -- free plan: 5M rows read/day, 100k rows written/day, 50 queries/invocation.
