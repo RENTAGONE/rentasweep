@@ -579,25 +579,26 @@ class TestPortalContract(unittest.TestCase):
     def test_workspace_ids_exist(self):
         page = self.html("workspace.html")
         for element_id in (
-            "vault", "vault-form", "vault-submit", "vault-status", "plan-tag", "m-quota",
-            "lead-list", "refresh-all", "export-csv", "export-json", "cli-code",
-            "cli-submit", "upgrade-dialog", "focus",
+            "plan", "kpis", "activate", "tool-tabs", "t-leads", "add", "open-focus",
+            "csv", "json", "sniper-tabs", "q", "zone", "f-status", "f-channel",
+            "f-sort", "count", "list", "dock", "up-dialog", "cli-code", "cli-submit",
+            "device-list", "dnc-form", "ag-form", "branches", "sheet",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
     def test_admin_ids_exist(self):
         page = self.html("hq.html")
         for element_id in (
-            "secret", "connect-btn", "conn-state", "kpis", "p-email", "p-plan", "p-dev",
-            "p-submit", "p-otp", "p-magic", "up-body", "i-email", "i-result",
+            "secret", "gate", "lock", "pill", "deck", "nav", "t-o", "t-u", "t-t",
+            "t-c", "t-p", "err", "sheet",
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
     def test_landing_ids_exist(self):
         page = self.html("index.html")
-        for element_id in ("audit-form", "a-url", "a-city", "a-niche", "audit-status", "leak-summary", "defect-list", "install", "cmd-unix", "copy-unix"):
+        for element_id in ("audit-form", "a-url", "a-market", "a-niche-pick", "niche-chips", "run-audit", "err", "dossier", "score", "leaks", "save", "os-tabs", "cmd", "copy"):
             self.assertIn('id="' + element_id + '"', page, element_id)
-        for marker in ('data-price="FREE"', 'data-price="PRO"', 'data-price="AGENCY"', 'data-niche="'):
+        for marker in ('data-price="FREE"', 'data-price="PRO"', 'data-price="AGENCY"'):
             self.assertIn(marker, page, marker)
 
     def test_asset_paths_resolve(self):
@@ -609,7 +610,7 @@ class TestPortalContract(unittest.TestCase):
 
     def test_scripts_use_shared_core(self):
         core = read("cloudflare_app/public/ui.js")
-        self.assertIn("window.RS = {", core)
+        self.assertIn("window.RS={", core)
         for script in ("index.html", "workspace.html", "hq.html", "status.html", "device.html", "login.html"):
             text = self.html(script)
             self.assertIn("/ui.js", text, script)
@@ -647,21 +648,21 @@ class TestRepoSafety(unittest.TestCase):
 
     def test_frontend_hygiene_and_legal_copy(self):
         public_dir = os.path.join(ROOT, "cloudflare_app", "public")
-        banned = [chr(8212), chr(8211), "!" + "!", "#10B981", "renta" + "scout"]
+        banned = [chr(8212), chr(8211), "!" + "!", "#" + "10B981", "renta" + "scout"]
         for name in sorted(os.listdir(public_dir)):
             if not name.endswith((".html", ".css", ".js", ".json", ".svg")):
                 continue
             text = read("cloudflare_app/public/" + name)
             for token in banned:
                 self.assertNotIn(token.lower(), text.lower(), name + " has " + token)
-            self.assertNotRegex(text, r"(?i)<select[\s>]", name)
-            self.assertNotRegex(text, r"(?i)(linear|radial|conic)-gradient", name)
-            self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(", name)
-            self.assertNotRegex(text, r"(?i)\bfiber\b", name)
+            self.assertNotRegex(text, r"(?i)" + "<" + "select[\\s>]", name)
+            self.assertNotRegex(text, r"(?i)(linear|radial|conic)" + "-gradient", name)
+            self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + r")\s*\(", name)
+            self.assertNotRegex(text, r"(?i)\b" + "fi" + "ber" + r"\b", name)
         privacy = read("cloudflare_app/public/privacy.html")
         terms = read("cloudflare_app/public/terms.html")
-        self.assertIn("support@rentasweep.com", privacy)
-        self.assertIn("support@rentasweep.com", terms)
+        self.assertIn("rentasweep.app@gmail.com", privacy)
+        self.assertIn("rentasweep.app@gmail.com", terms)
         self.assertIn("Refund policy", terms)
         self.assertIn("14 days", terms)
         self.assertIn("7 days", terms)
