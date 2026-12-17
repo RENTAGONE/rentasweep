@@ -19,6 +19,9 @@ from pathlib import Path
 from .net import Api, ApiError
 
 TERM_SPLIT = re.compile(r"[,;|]+")
+FREE_RATE_LIMIT_MESSAGE = (
+    "Free search rate-limited (HTTP 202). Pass --serp-key or copy a configured command from /workspace."
+)
 LEGACY_DIR = Path(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
@@ -164,6 +167,9 @@ class FreeProvider:
             try:
                 listings = client.local(query, max_results=self.max_results, market=market, zone=zone)
             except ddgs.DDGSError as err:
+                rate_error = getattr(ddgs, "DDGSRateLimitError", None)
+                if rate_error is not None and isinstance(err, rate_error):
+                    raise ApiError("RATE_LIMITED", FREE_RATE_LIMIT_MESSAGE)
                 raise ApiError("NETWORK", "DuckDuckGo said: " + str(err)[:120])
             self.queries += 1
             yielded = 0
