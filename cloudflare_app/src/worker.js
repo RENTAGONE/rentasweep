@@ -22,8 +22,55 @@
 const PLANS = ["FREE", "PRO", "AGENCY", "OWNER"];
 const FREE_DAILY = 15;
 const PRO_MONTHLY = 1500;
-const MAX_DEVICES = 3 - 1; // two devices, expressed as a cap
+const MAX_DEVICES = 3 - 1; // fallback cap when runtime config is absent
 const SESSION_WINDOW_SECONDS = 900;
+const RUNTIME_KEY = "runtime_config_json";
+const RUNTIME_DEFAULTS = {
+  PUBLIC_SIGNUP_ENABLED: true,
+  PAYMENTS_ENABLED: false,
+  MAINTENANCE_MODE: false,
+  HUNT_OWNER_AGENCY_ENABLED: false,
+  PRICE_PRO: "$29/mo",
+  PRICE_AGENCY: "$79/mo",
+  UPDATE_NOTICE: "",
+  PAY_BKASH_NUMBER: "",
+  PAY_NAGAD_NUMBER: "",
+  PAY_USDT_ADDRESS: "",
+  PAY_USDT_NETWORK: "TRC20",
+  PAY_PAYONEER_EMAIL: "support@rentasweep.com",
+  SUPPORT_EMAIL: "rentasweep.app@gmail.com",
+  PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.",
+  SOCIAL_IG_URL: "",
+  SOCIAL_X_URL: "",
+  SOCIAL_TT_URL: "",
+  SOCIAL_YT_URL: "",
+  FREE_DAILY_CAP: 15,
+  PRO_MONTHLY_CAP: 1500,
+  PRO_GOD_CAP: 30,
+  AGENCY_GOD_CAP: 200,
+  DEFAULT_MAX_DEVICES: 2,
+  REFERRAL_BONUS_UNLOCKS: 50,
+  REFERRAL_CAP: 5,
+};
+const RUNTIME_BOOL_KEYS = [
+  "PUBLIC_SIGNUP_ENABLED", "PAYMENTS_ENABLED", "MAINTENANCE_MODE", "HUNT_OWNER_AGENCY_ENABLED",
+];
+const RUNTIME_INT_KEYS = [
+  "FREE_DAILY_CAP", "PRO_MONTHLY_CAP", "PRO_GOD_CAP", "AGENCY_GOD_CAP",
+  "DEFAULT_MAX_DEVICES", "REFERRAL_BONUS_UNLOCKS", "REFERRAL_CAP",
+];
+const RUNTIME_STRING_KEYS = [
+  "PRICE_PRO", "PRICE_AGENCY", "UPDATE_NOTICE", "PAY_BKASH_NUMBER",
+  "PAY_NAGAD_NUMBER", "PAY_USDT_ADDRESS", "PAY_USDT_NETWORK", "PAY_PAYONEER_EMAIL",
+  "SUPPORT_EMAIL", "PAYMENT_INSTRUCTIONS", "SOCIAL_IG_URL", "SOCIAL_X_URL", "SOCIAL_TT_URL", "SOCIAL_YT_URL",
+];
+const RUNTIME_ALL_KEYS = [
+  ...RUNTIME_BOOL_KEYS, ...RUNTIME_INT_KEYS, ...RUNTIME_STRING_KEYS,
+];
+const FEATURE_OVERRIDE_KEYS = ["hunt_owner", "webhooks", "export", "cli_sync", "proof_branding"];
+let runtimeCache = { db: null, fingerprint: "", at: 0, overrides: {}, value: null };
+const adminLockouts = new Map();
+const adminVaultEpochs = new Map();
 const LEAD_BATCH_LIMIT = 100;
 const SANDBOX_LIMIT_PER_MINUTE = 20;
 const LOCKED_FIELDS = [
@@ -165,17 +212,210 @@ function randomHex(bytes = 16) {
     .join("");
 }
 
-function constantEqual(a, b) {
-  const left = String(a || "");
-  const right = String(b || "");
-  if (left.length !== right.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    diff |= left.charCodeAt(index) ^ right.charCodeAt(index);
+function timingSafeEqual(a, b) {
+  const left = String(a == null ? "" : a);
+  const right = String(b == null ? "" : b);
+  const limit = Math.max(left.length, right.length);
+  let diff = left.length ^ right.length;
+  for (let index = 0; index < limit; index += 1) {
+    diff |= (left.charCodeAt(index) || 0) ^ (right.charCodeAt(index) || 0);
   }
   return diff === 0;
+}
+
+function constantEqual(a, b) {
+  return timingSafeEqual(a, b);
+}
+
+function envBoolean(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const raw = String(value).trim().toLowerCase();
+  if (raw === "true" || raw === "1") return true;
+  if (raw === "false" || raw === "0") return false;
+  return fallback;
+}
+
+function envInt(value, fallback) {
+  const parsed = parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function coerceRuntimeValue(key, value) {
+  if (RUNTIME_BOOL_KEYS.includes(key)) {
+    return typeof value === "boolean" ? { ok: true, value } : { ok: false };
+  }
+  if (RUNTIME_INT_KEYS.includes(key)) {
+    if (typeof value === "number" && Number.isFinite(value) && Math.floor(value) === value) {
+      return { ok: true, value: value };
+    }
+    if (typeof value === "string" && /^-?\d+$/.test(value.trim())) {
+      return { ok: true, value: parseInt(value.trim(), 10) };
+    }
+    return { ok: false };
+  }
+  if (RUNTIME_STRING_KEYS.includes(key)) {
+    return typeof value === "string" ? { ok: true, value: value.slice(0, 500) } : { ok: false };
+  }
+  return { ok: false };
+}
+
+function runtimeFingerprint(env) {
+  return RUNTIME_ALL_KEYS.map((key) => String(env && env[key] != null ? env[key] : "")).join("|");
+}
+
+function invalidateRuntimeConfig(db) {
+  if (!db || runtimeCache.db === db || runtimeCache.db === null) {
+    runtimeCache = { db: null, fingerprint: "", at: 0, overrides: {}, value: null };
+  }
+}
+
+async function readRuntimeOverrides(env) {
+  const db = env && env.DB;
+  if (!db || typeof db.prepare !== "function") return {};
+  try {
+    const row = await db.prepare("SELECT value FROM meta WHERE key = ?").bind(RUNTIME_KEY).first();
+    if (!row || !row.value) return {};
+    const parsed = JSON.parse(row.value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch (err) {
+    return {};
+  }
+}
+
+async function runtimeConfig(env) {
+  const db = env && env.DB;
+  const fingerprint = runtimeFingerprint(env);
+  const now = Date.now();
+  if (
+    runtimeCache.db === db &&
+    runtimeCache.fingerprint === fingerprint &&
+    runtimeCache.value &&
+    now - runtimeCache.at < 2000
+  ) {
+    return runtimeCache.value;
+  }
+  const overrides = await readRuntimeOverrides(env);
+  const value = {};
+  for (const key of RUNTIME_BOOL_KEYS) {
+    let next = envBoolean(env && env[key], RUNTIME_DEFAULTS[key]);
+    if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+      const coerced = coerceRuntimeValue(key, overrides[key]);
+      if (coerced.ok) next = coerced.value;
+    }
+    value[key] = next;
+  }
+  for (const key of RUNTIME_INT_KEYS) {
+    let next = envInt(env && env[key], RUNTIME_DEFAULTS[key]);
+    if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+      const coerced = coerceRuntimeValue(key, overrides[key]);
+      if (coerced.ok) next = coerced.value;
+    }
+    value[key] = next;
+  }
+  for (const key of RUNTIME_STRING_KEYS) {
+    let next = env && env[key] != null && env[key] !== "" ? String(env[key]) : RUNTIME_DEFAULTS[key];
+    if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+      const coerced = coerceRuntimeValue(key, overrides[key]);
+      if (coerced.ok) next = coerced.value;
+    }
+    value[key] = next;
+  }
+  runtimeCache = { db, fingerprint, at: now, overrides, value };
+  return value;
+}
+
+function hasNumericValue(value) {
+  return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
+}
+
+function nullableInt(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) return parseInt(value.trim(), 10);
+  return undefined;
+}
+
+function featureOverridesFor(user) {
+  try {
+    const parsed = JSON.parse(String((user && user.feature_overrides_json) || "{}"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch (err) {}
+  return {};
+}
+
+function featureEnabled(user, key, fallback = true) {
+  const overrides = featureOverridesFor(user);
+  if (Object.prototype.hasOwnProperty.call(overrides, key) && typeof overrides[key] === "boolean") {
+    return overrides[key];
+  }
+  return fallback;
+}
+
+function deviceLimitFor(user, cfg) {
+  if (user && hasNumericValue(user.max_devices) && intOrZero(user.max_devices) > 0) {
+    return Math.max(1, Math.min(50, intOrZero(user.max_devices)));
+  }
+  return Math.max(1, Math.min(50, (cfg && intOrZero(cfg.DEFAULT_MAX_DEVICES)) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES));
+}
+
+function godLimitFor(plan, user, cfg) {
+  let limit;
+  if (plan === "FREE") limit = 0;
+  else if (plan === "PRO") limit = cfg ? intOrZero(cfg.PRO_GOD_CAP) : RUNTIME_DEFAULTS.PRO_GOD_CAP;
+  else if (plan === "AGENCY") limit = cfg ? intOrZero(cfg.AGENCY_GOD_CAP) : RUNTIME_DEFAULTS.AGENCY_GOD_CAP;
+  else limit = -1;
+  if (user && hasNumericValue(user.custom_god_limit)) {
+    limit = Math.max(-1, intOrZero(user.custom_god_limit));
+  }
+  if (limit >= 0) limit += Math.max(0, intOrZero(user && user.god_bonus));
+  return limit;
+}
+
+function isAccountOnHold(user) {
+  return Boolean(user) && String(user.status || "active") === "hold";
+}
+
+function isAccountSuspended(user) {
+  return Boolean(user) && (intOrZero(user.disabled) === 1 || String(user.status || "active") === "suspended");
+}
+
+function accountOnHoldResponse() {
+  return json({ ok: false, code: "ACCOUNT_ON_HOLD", message: "Account is temporarily on hold." }, 403);
+}
+
+function validSocialUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") return "";
+    return parsed.toString();
+  } catch (err) {
+    return "";
+  }
+}
+
+function cfgString(env, cfg, key, fallback) {
+  if (cfg && cfg[key] != null) return String(cfg[key]);
+  if (env && env[key] != null) return String(env[key]);
+  return fallback;
+}
+
+async function logAdminEvent(env, kind, detail, action, meta = {}, userId = null, actor = "admin") {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(
+      userId == null ? null : intOrZero(userId),
+      String(kind || "admin").slice(0, 80),
+      String(detail || "").slice(0, 500),
+      String(actor || "admin").slice(0, 120),
+      String(action || "").slice(0, 120),
+      JSON.stringify(meta || {}),
+      nowIso()
+    ).run();
+  } catch (err) {}
 }
 
 function corsHeaders(env, request) {
@@ -209,7 +449,8 @@ function previewPlanFor(request, user) {
   return PLANS.includes(requested) ? requested : base;
 }
 
-function huntOwnerAgencyEnabled(env) {
+function huntOwnerAgencyEnabled(env, cfg) {
+  if (cfg && typeof cfg.HUNT_OWNER_AGENCY_ENABLED === "boolean") return cfg.HUNT_OWNER_AGENCY_ENABLED;
   return String(env.HUNT_OWNER_AGENCY_ENABLED || "false") === "true";
 }
 
@@ -512,42 +753,50 @@ async function findUser(env, email, licenseKey) {
   return null;
 }
 
-function quotaFor(plan, user) {
+function quotaFor(plan, user, cfg) {
   const today = todayUtc();
   const month = monthUtc();
-  const bonus = Math.max(0, intOrZero(user.bonus_unlocks));
-  let dailyUsed = intOrZero(user.daily_used);
-  let monthlyUsed = intOrZero(user.monthly_used);
-  if (String(user.daily_reset_at || "").slice(0, 10) !== today) {
+  const bonus = Math.max(0, intOrZero(user && user.bonus_unlocks));
+  let dailyUsed = intOrZero(user && user.daily_used);
+  let monthlyUsed = intOrZero(user && user.monthly_used);
+  if (String((user && user.daily_reset_at) || "").slice(0, 10) !== today) {
     dailyUsed = 0;
   }
-  if (String(user.monthly_reset_at || "").slice(0, 7) !== month) {
+  if (String((user && user.monthly_reset_at) || "").slice(0, 7) !== month) {
     monthlyUsed = 0;
   }
   if (plan === "AGENCY" || plan === "OWNER") {
     return { limit: -1, used: dailyUsed, remaining: -1, dailyUsed, monthlyUsed };
   }
+  const proxy = plan === "PRO"
+    ? ((user && hasNumericValue(user.custom_monthly_limit))
+        ? Math.max(0, intOrZero(user.custom_monthly_limit))
+        : Math.max(0, cfg ? intOrZero(cfg.PRO_MONTHLY_CAP) : PRO_MONTHLY))
+    : ((user && hasNumericValue(user.custom_daily_limit))
+        ? Math.max(0, intOrZero(user.custom_daily_limit))
+        : Math.max(0, cfg ? intOrZero(cfg.FREE_DAILY_CAP) : FREE_DAILY));
+  const limit = proxy + bonus;
   if (plan === "PRO") {
-    return { limit: PRO_MONTHLY + bonus, used: monthlyUsed, remaining: Math.max(0, PRO_MONTHLY + bonus - monthlyUsed), dailyUsed, monthlyUsed };
+    return { limit, used: monthlyUsed, remaining: Math.max(0, limit - monthlyUsed), dailyUsed, monthlyUsed };
   }
-  return { limit: FREE_DAILY + bonus, used: dailyUsed, remaining: Math.max(0, FREE_DAILY + bonus - dailyUsed), dailyUsed, monthlyUsed };
+  return { limit, used: dailyUsed, remaining: Math.max(0, limit - dailyUsed), dailyUsed, monthlyUsed };
 }
 
-async function bumpUsage(env, user, plan, unlockedCount) {
+async function bumpUsage(env, user, plan, unlockedCount, godCount = 0) {
   const today = todayUtc();
   const month = monthUtc();
   const quota = quotaFor(plan, user);
   const nextDaily = quota.dailyUsed + Math.max(0, intOrZero(unlockedCount));
   const nextMonthly = quota.monthlyUsed + Math.max(0, intOrZero(unlockedCount));
   await env.DB.prepare(
-    "UPDATE users SET daily_used = ?, daily_reset_at = ?, monthly_used = ?, monthly_reset_at = ? WHERE id = ?"
+    "UPDATE users SET daily_used = ?, daily_reset_at = ?, monthly_used = ?, monthly_reset_at = ?, god_tier_used = god_tier_used + ? WHERE id = ?"
   )
-    .bind(nextDaily, today, nextMonthly, month, user.id)
+    .bind(nextDaily, today, nextMonthly, month, Math.max(0, intOrZero(godCount)), user.id)
     .run();
   return { daily_used: nextDaily, monthly_used: nextMonthly };
 }
 
-async function registerDevice(env, user, deviceHash, deviceName) {
+async function registerDevice(env, user, deviceHash, deviceName, cfg) {
   const existing = await env.DB.prepare(
     "SELECT * FROM devices WHERE device_hash = ?"
   )
@@ -558,6 +807,9 @@ async function registerDevice(env, user, deviceHash, deviceName) {
       // Trial stacking block: one device hash is bound to one account forever.
       return { ok: false, error: "This device is already bound to another account" };
     }
+    if (existing.revoked_at) {
+      return { ok: false, error: "This device was revoked. Ask support to reset a device." };
+    }
     await env.DB.prepare(
       "UPDATE devices SET last_seen_at = ? WHERE device_hash = ?"
     )
@@ -566,11 +818,11 @@ async function registerDevice(env, user, deviceHash, deviceName) {
     return { ok: true, trial_claimed: intOrZero(existing.trial_claimed) };
   }
   const count = await env.DB.prepare(
-    "SELECT COUNT(*) AS total FROM devices WHERE user_id = ?"
+    "SELECT COUNT(*) AS total FROM devices WHERE user_id = ? AND revoked_at IS NULL"
   )
     .bind(user.id)
     .first();
-  if (intOrZero(count && count.total) >= MAX_DEVICES) {
+  if (intOrZero(count && count.total) >= deviceLimitFor(user, cfg)) {
     return { ok: false, error: "Device limit reached. Ask support to reset a device." };
   }
   await env.DB.prepare(
@@ -581,7 +833,7 @@ async function registerDevice(env, user, deviceHash, deviceName) {
   return { ok: true, trial_claimed: 0 };
 }
 
-async function ensureUser(env, payload) {
+async function ensureUser(env, payload, cfg) {
   const mail = String(payload.email || "").trim().toLowerCase();
   if (!mail) {
     return { error: "email is required" };
@@ -591,13 +843,15 @@ async function ensureUser(env, payload) {
     const license = String(payload.license_key || "").trim();
     const referral = String(payload.referral_code || "").trim();
     const ownCode = "RS-REF-" + randomHex(2).toUpperCase();
+    const defaultDevices = cfg ? Math.max(1, Math.min(50, intOrZero(cfg.DEFAULT_MAX_DEVICES) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES)) : RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES;
     await env.DB.prepare(
-      "INSERT INTO users (email, name, plan, license_key, allowed_countries, referral_code, referred_by, created_at) " +
-        "VALUES (?, ?, 'FREE', ?, '', ?, ?, ?)"
+      "INSERT INTO users (email, name, plan, max_devices, license_key, allowed_countries, referral_code, referred_by, created_at) " +
+        "VALUES (?, ?, 'FREE', ?, ?, '', ?, ?, ?)"
     )
       .bind(
         mail,
         String(payload.name || "").slice(0, 80),
+        defaultDevices,
         license || null,
         ownCode,
         String(payload.referred_by || referral || "") || null,
@@ -616,6 +870,7 @@ async function handleSession(env, ctx, request) {
   if (!secret) {
     return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
   }
+  const cfg = await runtimeConfig(env);
   let payload;
   try {
     payload = await request.json();
@@ -650,21 +905,21 @@ async function handleSession(env, ctx, request) {
     return json({ ok: false, error: "nonce replay rejected" }, 401);
   }
 
-  const { user, error } = await ensureUser(env, payload);
+  const { user, error } = await ensureUser(env, payload, cfg);
   if (error) {
     return json({ ok: false, error }, 400);
   }
-  if (intOrZero(user.disabled) === 1) {
+  if (isAccountSuspended(user)) {
     return json({ ok: false, error: "account suspended" }, 403);
   }
 
-  const device = await registerDevice(env, user, deviceHash, payload.device_name);
+  const device = await registerDevice(env, user, deviceHash, payload.device_name, cfg);
   if (!device.ok) {
     return json({ ok: false, error: device.error }, 403);
   }
 
   const plan = normalPlan(user.plan);
-  const quota = quotaFor(plan, user);
+  const quota = quotaFor(plan, user, cfg);
   const allowed = String(user.allowed_countries || "").trim();
   const packs = stampPacks((await allPacks(env, ctx, allowed)).packs, deviceHash);
   const key = await sha256Hex(nonce + ":" + timestamp);
@@ -690,16 +945,16 @@ async function handleSession(env, ctx, request) {
       remaining: quota.remaining,
       daily_used: quota.dailyUsed,
       monthly_used: quota.monthlyUsed,
-      unlocked_per_day: plan === "FREE" ? FREE_DAILY : null,
-      monthly_cap: plan === "PRO" ? PRO_MONTHLY : null,
+      unlocked_per_day: plan === "FREE" ? intOrZero(cfg.FREE_DAILY_CAP) : null,
+      monthly_cap: plan === "PRO" ? intOrZero(cfg.PRO_MONTHLY_CAP) : null,
     },
-    billing_config: billingConfig(env, plan),
+    billing_config: billingConfig(env, plan, cfg),
     devices: {
-      bound: MAX_DEVICES,
+      bound: deviceLimitFor(user, cfg),
       reset_hint: "Ask support to reset a device slot.",
     },
     latest_version: String(env.LATEST_VERSION || "1.0.0"),
-    update_notice: String(env.UPDATE_NOTICE || ""),
+    update_notice: String(cfg.UPDATE_NOTICE || ""),
     issued_at: nowIso(),
     signing_key: key.slice(0, 16),
   };
@@ -724,12 +979,12 @@ async function handleSession(env, ctx, request) {
 
 // Manual payment rails. Prices stay in billing_config; these are the send-to
 // details an owner fills in per deployment. No secret is exposed here.
-function paymentMethods(env) {
+function paymentMethods(env, cfg) {
   return {
-    bkash: { currency: "BDT", label: "bKash Send Money", number: String(env.PAY_BKASH_NUMBER || "") },
-    nagad: { currency: "BDT", label: "Nagad Send Money", number: String(env.PAY_NAGAD_NUMBER || "") },
-    usdt: { currency: "USD", label: "USDT", network: String(env.PAY_USDT_NETWORK || "TRC20"), address: String(env.PAY_USDT_ADDRESS || "") },
-    payoneer: { currency: "USD", label: "Payoneer", email: String(env.PAY_PAYONEER_EMAIL || "") },
+    bkash: { currency: "BDT", label: "bKash Send Money", number: cfgString(env, cfg, "PAY_BKASH_NUMBER", "") },
+    nagad: { currency: "BDT", label: "Nagad Send Money", number: cfgString(env, cfg, "PAY_NAGAD_NUMBER", "") },
+    usdt: { currency: "USD", label: "USDT", network: cfgString(env, cfg, "PAY_USDT_NETWORK", "TRC20"), address: cfgString(env, cfg, "PAY_USDT_ADDRESS", "") },
+    payoneer: { currency: "USD", label: "Payoneer", email: cfgString(env, cfg, "PAY_PAYONEER_EMAIL", "") },
   };
 }
 
@@ -737,9 +992,9 @@ function paymentMethods(env) {
 // and a short note. Owner values come from deployment variables. When a rail
 // number or address is empty, the account stays empty and the note tells the
 // user to contact support, so an email never shows up in a payment field.
-function paymentRails(env) {
-  const m = paymentMethods(env);
-  const support = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
+function paymentRails(env, cfg) {
+  const m = paymentMethods(env, cfg);
+  const support = cfgString(env, cfg, "SUPPORT_EMAIL", "rentasweep.app@gmail.com") || "rentasweep.app@gmail.com";
   const contactNote = "Live number via " + support;
   const rail = (name, account, configuredNote, currency) => {
     const value = String(account || "").trim();
@@ -761,20 +1016,17 @@ function paymentRails(env) {
   ];
 }
 
-function billingConfig(env, plan) {
+function billingConfig(env, plan, cfg) {
   return {
     plans: {
       free: "$0 lifetime",
-      pro: String(env.PRICE_PRO || "$29/mo"),
-      agency: String(env.PRICE_AGENCY || "$79/mo"),
+      pro: cfgString(env, cfg, "PRICE_PRO", "$29/mo"),
+      agency: cfgString(env, cfg, "PRICE_AGENCY", "$79/mo"),
     },
     gateway: String(env.GATEWAY || "lemonsqueezy"),
     checkout_url: String(env.CHECKOUT_URL || ""),
-    payment_instructions: String(
-      env.PAYMENT_INSTRUCTIONS ||
-        "Send bKash or Nagad to the owner number, then submit the TRX ID in Account."
-    ),
-    payment_methods: paymentMethods(env),
+    payment_instructions: cfgString(env, cfg, "PAYMENT_INSTRUCTIONS", "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog."),
+    payment_methods: paymentMethods(env, cfg),
     plan,
   };
 }
@@ -795,7 +1047,7 @@ async function handleScoreAndFilter(env, ctx, request) {
     return json({ ok: false, error: "signature required" }, 401);
   }
   const expected = await hmacHex(secret, canonical(signedBody));
-  if (!constantEqual(expected, signature)) {
+  if (!timingSafeEqual(expected, signature)) {
     return json({ ok: false, error: "signature rejected" }, 401);
   }
   const stamp = Date.parse(String(signedBody.timestamp || ""));
@@ -804,14 +1056,18 @@ async function handleScoreAndFilter(env, ctx, request) {
   }
   const email = String(signedBody.email || "").trim().toLowerCase();
   const user = email ? await findUser(env, email) : null;
-  if (!user || intOrZero(user.disabled) === 1) {
+  if (!user || isAccountSuspended(user)) {
     return json({ ok: false, error: "session not found" }, 403);
   }
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const cfg = await runtimeConfig(env);
   const plan = normalPlan(user.plan);
-  const quota = quotaFor(plan, user);
+  const quota = quotaFor(plan, user, cfg);
   const allowed = String(user.allowed_countries || "").trim();
   const packs = (await allPacks(env, ctx, allowed)).packs;
   const tierOne = new Set(topTierOneZones(packs, 5).map((zone) => zone.name));
+  const godLimit = godLimitFor(plan, user, cfg);
+  let godRemaining = godLimit < 0 ? Infinity : Math.max(0, godLimit - intOrZero(user.god_tier_used));
 
   // Leads come from the signed body, never the unsigned envelope, so a caller
   // cannot swap in different rows after the signature was produced.
@@ -822,20 +1078,23 @@ async function handleScoreAndFilter(env, ctx, request) {
 
   for (const lead of scored) {
     const track = String(lead.track || "Track B");
-    const blockedByPlan = plan === "FREE" && (track === "Track C" || lead.god || lead.tier_label === "GOD-TIER");
-    const blockedByZone = plan === "FREE" && lead.zone && !tierOne.has(lead.zone) && track === "Track B" && lead.god;
-    if (blockedByPlan || blockedByZone) {
+    const leadIsGod = lead.god === true || lead.tier_label === "GOD-TIER";
+    const blockedByPlan = plan === "FREE" && (track === "Track C" || leadIsGod);
+    const blockedByZone = plan === "FREE" && lead.zone && !tierOne.has(lead.zone) && track === "Track B" && leadIsGod;
+    if (blockedByPlan || blockedByZone || (leadIsGod && godRemaining <= 0)) {
       locked.push(redactLead(lead));
       continue;
     }
+    if (leadIsGod) godRemaining -= 1;
     unlocked.push(lead);
   }
 
   const allowedUnlocked = quota.remaining < 0 ? unlocked.length : Math.min(unlocked.length, quota.remaining);
   const payable = unlocked.slice(0, allowedUnlocked);
   const overflow = unlocked.slice(allowedUnlocked).map((lead) => redactLead(lead));
+  const godPayable = payable.filter((lead) => lead.god === true || lead.tier_label === "GOD-TIER").length;
   if (payable.length) {
-    await bumpUsage(env, user, plan, payable.length);
+    await bumpUsage(env, user, plan, payable.length, godPayable);
   }
   return json({
     ok: true,
@@ -868,6 +1127,7 @@ async function dncSets(env, userId) {
 }
 
 async function handleLeadsSync(env, ctx, request) {
+  const cfg = await runtimeConfig(env);
   let payload;
   try {
     payload = await request.json();
@@ -910,6 +1170,13 @@ async function handleLeadsSync(env, ctx, request) {
   const user = email ? await findUser(env, email) : null;
   if (!user) {
     return json({ ok: false, code: "SESSION_MISSING", error: "session not found" }, 403);
+  }
+  if (isAccountSuspended(user)) {
+    return json({ ok: false, code: "SESSION_MISSING", error: "session not found" }, 403);
+  }
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  if (!featureEnabled(user, "cli_sync", true)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "CLI sync is disabled for this account." }, 403);
   }
   const branchId = intOrZero(user.branch_id) || null;
   const leads = safeList(payload.leads).slice(0, LEAD_BATCH_LIMIT);
@@ -1051,15 +1318,15 @@ async function handleLeadsSync(env, ctx, request) {
   if (statements.length) await env.DB.batch(statements);
   // First live sync after device pairing turns a pending referral into credit.
   if (statements.length) {
-    try { await creditReferral(env, user); } catch (err) {}
+    try { await creditReferral(env, user, cfg); } catch (err) {}
   }
 
   // Outbound webhook for AGENCY accounts, wrapped so it never blocks the reply.
-  if (normalPlan(user.plan) === "AGENCY" && String(user.webhook_url || "").trim() && staged.length) {
-    const hook = String(user.webhook_url).trim();
+  if (normalPlan(user.plan) === "AGENCY" && featureEnabled(user, "webhooks", true) && String(user.webhook_url || "").trim() && staged.length) {
+    const hook = webhookTarget(String(user.webhook_url).trim());
     const body = JSON.stringify({ event: "leads.synced", count: staged.length, god_tier: godTagged, domains: staged.map((s) => s.domain).slice(0, 20) });
-    if (ctx && ctx.waitUntil) {
-      ctx.waitUntil(fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {}));
+    if (hook && ctx && ctx.waitUntil) {
+      ctx.waitUntil(fetchWithSsrfGuard(hook, { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {}));
     }
   }
   // Non-critical event write, wrapped in waitUntil.
@@ -1115,27 +1382,30 @@ function followupDueFor(row) {
   return Number.isFinite(stamp) && Date.now() - stamp >= 3 * 86400000;
 }
 
-async function handleLeadsList(env, request) {
-  const url = new URL(request.url);
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  // Browser sessions authenticate by HttpOnly cookie; the CLI by signed query.
-  let user = await sessionUser(env, request);
-  if (!user) {
-    const denied = await verifyQuerySignature(url, secret);
-    if (denied) {
-      return json({ ok: false, error: denied }, 401);
-    }
-    const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
-    user = email ? await findUser(env, email) : null;
-  }
-  if (!user) {
-    return json({ ok: false, error: "session not found" }, 403);
-  }
+const LEAD_SELECT_COLUMNS =
+  "id, branch_id, proof_id, track, tier, capability_tier, business_name, niche, phone, email, zone, country, " +
+  "primary_channel, channels_json, website, normalized_domain, social_url, rating, reviews_count, is_god_tier, " +
+  "friction_score, defect_flags_json, pipeline_status, deal_value, deal_currency, pitched_at, notes, score_delta, " +
+  "leak_summary, status, proof_views, last_viewed_at, phone_type, reception_number, secondary_phone, tech_stack, " +
+  "outreach_url, money_leak_summary, hot_view, next_followup_at, followup_step, owner_name, owner_title, " +
+  "owner_confidence, owner_profiles_json, place_id, payload_json, synced_at";
+
+function leadOrderBy(sort) {
+  const key = String(sort || "").trim().toLowerCase();
+  if (key === "newest") return "synced_at DESC, id DESC";
+  if (key === "views_desc") return "proof_views DESC, last_viewed_at DESC, id DESC";
+  if (key === "followup") return "CASE WHEN next_followup_at IS NULL THEN 1 ELSE 0 END ASC, next_followup_at ASC, pitched_at ASC, id DESC";
+  return "friction_score DESC, synced_at DESC";
+}
+
+function leadFilterFor(url, user) {
   const clauses = ["user_id = ?"];
   const binds = [user.id];
   const track = String(url.searchParams.get("track") || "").trim();
   const zone = String(url.searchParams.get("zone") || "").trim();
   const status = String(url.searchParams.get("status") || "").trim();
+  const channel = String(url.searchParams.get("channel") || "").trim();
+  const hotView = String(url.searchParams.get("hot_view") || "").trim().toLowerCase();
   const search = String(url.searchParams.get("q") || "").trim();
   if (track) {
     clauses.push("track = ?");
@@ -1159,34 +1429,52 @@ async function handleLeadsList(env, request) {
       binds.push(status);
     }
   }
+  if (channel) {
+    clauses.push("primary_channel = ?");
+    binds.push(channel);
+  }
+  if (hotView === "1" || hotView === "true") {
+    clauses.push("hot_view = 1");
+  }
+  const sniper = String(url.searchParams.get("sniper") || "").trim().toUpperCase();
+  if (sniper && SNIPER_CODES.includes(sniper)) {
+    const flagsLike = "UPPER(COALESCE(defect_flags_json, '')) LIKE ?";
+    const payloadLike = "UPPER(COALESCE(payload_json, '')) LIKE ?";
+    if (sniper === "BURNING_AD_SPEND") {
+      clauses.push("(" + flagsLike + " OR LOWER(COALESCE(defect_flags_json, '')) LIKE ? OR " + payloadLike + ")");
+      binds.push("%BURNING_AD_SPEND%", "%wasted_ad_pixel%", "%BURNING_AD_SPEND%");
+    } else if (sniper === "RICH_NO_WEBSITE") {
+      clauses.push("(((website IS NULL OR TRIM(website) = '') AND rating >= 4.3 AND reviews_count >= 30) OR " + flagsLike + " OR " + payloadLike + ")");
+      binds.push("%RICH_NO_WEBSITE%", "%RICH_NO_WEBSITE%");
+    } else if (sniper === "DIRECT_MOBILE") {
+      clauses.push("(UPPER(COALESCE(phone_type, '')) = 'MOBILE' OR " + flagsLike + " OR " + payloadLike + ")");
+      binds.push("%DIRECT_MOBILE%", "%DIRECT_MOBILE%");
+    } else if (sniper === "RECEPTION") {
+      clauses.push("((reception_number IS NOT NULL AND TRIM(reception_number) <> '') OR LOWER(COALESCE(primary_channel, '')) = 'call' OR " + flagsLike + " OR " + payloadLike + ")");
+      binds.push("%RECEPTION%", "%RECEPTION%");
+    }
+  }
+  const followupDue = String(url.searchParams.get("followup_due") || "").trim().toLowerCase();
+  if (followupDue === "1" || followupDue === "true") {
+    const cutoff = new Date(Date.now() - 3 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    clauses.push("pipeline_status = 'Pitched' AND pitched_at IS NOT NULL AND pitched_at <= ?");
+    binds.push(cutoff);
+  }
   if (search) {
-    clauses.push("(business_name LIKE ? OR zone LIKE ?)");
-    binds.push("%" + search + "%", "%" + search + "%");
+    clauses.push("(business_name LIKE ? OR zone LIKE ? OR normalized_domain LIKE ?)");
+    binds.push("%" + search + "%", "%" + search + "%", "%" + search + "%");
   }
   // Branch members read only their own branch scope.
   if (intOrZero(user.branch_id) && !isManager(user)) {
     clauses.push("branch_id = ?");
     binds.push(intOrZero(user.branch_id));
   }
-  const limit = Math.max(1, Math.min(200, intOrZero(url.searchParams.get("limit")) || 50));
-  const offset = Math.max(0, intOrZero(url.searchParams.get("offset")) || 0);
-  const rows = await env.DB.prepare(
-    "SELECT id, branch_id, proof_id, track, tier, capability_tier, business_name, niche, phone, email, zone, country, " +
-      "primary_channel, channels_json, website, normalized_domain, social_url, rating, reviews_count, is_god_tier, " +
-      "friction_score, defect_flags_json, pipeline_status, deal_value, deal_currency, pitched_at, notes, score_delta, " +
-      "leak_summary, status, proof_views, last_viewed_at, phone_type, reception_number, secondary_phone, tech_stack, " +
-      "outreach_url, money_leak_summary, hot_view, next_followup_at, followup_step, owner_name, owner_title, " +
-      "owner_confidence, owner_profiles_json, place_id, payload_json, synced_at FROM leads WHERE " +
-      clauses.join(" AND ") +
-      " ORDER BY friction_score DESC, synced_at DESC LIMIT ? OFFSET ?"
-  )
-    .bind(...binds, limit, offset)
-    .all();
-  const plan = previewPlanFor(request, user);
-  const quota = quotaFor(plan, user);
-  const godLimit = plan === "FREE" ? 0 : plan === "PRO" ? 30 : plan === "AGENCY" ? 200 : -1;
-  let godCount = 0;
-  const leads = (rows.results || []).map((row) => {
+  return { clauses, binds };
+}
+
+function shapeLeadRows(rows, plan, quota, godLimit) {
+  const gods = { count: 0 };
+  return (rows || []).map((row) => {
     let payload = {};
     try {
       payload = JSON.parse(row.payload_json || "{}");
@@ -1194,27 +1482,121 @@ async function handleLeadsList(env, request) {
       payload = {};
     }
     const lead = { ...payload, ...row };
-    // Server-side redaction before serialization: strip identity/contact for
-    // over-quota rows, locked Track C rows on FREE, and GOD-TIER rows over cap.
     const isGod = intOrZero(row.is_god_tier) === 1 || payload.god === true;
     let hide = false;
     if (plan === "FREE" && (String(row.track || "") === "Track C" || isGod)) hide = true;
     if (quota.remaining === 0) hide = true;
     if (isGod) {
-      godCount += 1;
-      if (godLimit >= 0 && godCount > godLimit) hide = true;
+      gods.count += 1;
+      if (godLimit >= 0 && gods.count > godLimit) hide = true;
     }
     const shaped = hide ? redactLead(lead) : lead;
     shaped.sniper_tags = hide ? [] : sniperTagsFor(row, payload);
     shaped.followup_due = hide ? false : followupDueFor(row);
     return shaped;
   });
-  return json({ ok: true, leads, count: leads.length, total: intOrZero(user.monthly_used) });
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined) return "";
+  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+async function handleLeadsList(env, request) {
+  const url = new URL(request.url);
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  // Browser sessions authenticate by HttpOnly cookie; the CLI by signed query.
+  let user = await sessionUser(env, request);
+  if (!user) {
+    const denied = await verifyQuerySignature(url, secret);
+    if (denied) {
+      return json({ ok: false, error: denied }, 401);
+    }
+    const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+    user = email ? await findUser(env, email) : null;
+  }
+  if (!user) {
+    return json({ ok: false, error: "session not found" }, 403);
+  }
+  const cfg = await runtimeConfig(env);
+  const { clauses, binds } = leadFilterFor(url, user);
+  const where = clauses.join(" AND ");
+  const limit = Math.max(1, Math.min(200, intOrZero(url.searchParams.get("limit")) || 50));
+  const offset = Math.max(0, intOrZero(url.searchParams.get("offset")) || 0);
+  const countRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM leads WHERE " + where)
+    .bind(...binds)
+    .first();
+  const rows = await env.DB.prepare(
+    "SELECT " + LEAD_SELECT_COLUMNS + " FROM leads WHERE " + where + " ORDER BY " + leadOrderBy(url.searchParams.get("sort")) + " LIMIT ? OFFSET ?"
+  )
+    .bind(...binds, limit, offset)
+    .all();
+  const plan = previewPlanFor(request, user);
+  const quota = quotaFor(plan, user, cfg);
+  const godLimit = godLimitFor(plan, user, cfg);
+  const leads = shapeLeadRows(rows.results || [], plan, quota, godLimit);
+  return json({
+    ok: true,
+    leads,
+    count: leads.length,
+    total: intOrZero(countRow && countRow.total),
+    monthly_used: quota.monthlyUsed,
+  });
+}
+
+async function handleLeadsExport(env, request) {
+  const url = new URL(request.url);
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  if (!featureEnabled(user, "export", true)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "Export is disabled for this account." }, 403);
+  }
+  const format = String(url.searchParams.get("format") || "json").trim().toLowerCase();
+  if (!["json", "csv"].includes(format)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "format must be csv or json" }, 400);
+  }
+  const cfg = await runtimeConfig(env);
+  const { clauses, binds } = leadFilterFor(url, user);
+  const rows = await env.DB.prepare(
+    "SELECT " + LEAD_SELECT_COLUMNS + " FROM leads WHERE " + clauses.join(" AND ") + " ORDER BY " + leadOrderBy(url.searchParams.get("sort")) + " LIMIT 2000"
+  )
+    .bind(...binds)
+    .all();
+  const plan = previewPlanFor(request, user);
+  const quota = quotaFor(plan, user, cfg);
+  const godLimit = godLimitFor(plan, user, cfg);
+  const shaped = shapeLeadRows(rows.results || [], plan, quota, godLimit);
+  const unlocked = shaped.filter((row) => row.locked !== true);
+  if (format === "csv") {
+    const keys = [];
+    for (const row of unlocked) {
+      for (const key of Object.keys(row)) {
+        if (!keys.includes(key)) keys.push(key);
+      }
+    }
+    const lines = [keys.map(csvCell).join(",")];
+    for (const row of unlocked) {
+      lines.push(keys.map((key) => csvCell(row[key])).join(","));
+    }
+    const body = lines.join("\r\n") + "\r\n";
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "cache-control": "no-store",
+        "content-disposition": 'attachment; filename="rentasweep-leads.csv"',
+      },
+    });
+  }
+  return json({ ok: true, format: "json", count: unlocked.length, leads: unlocked });
 }
 
 // ---------------------------------------------------------------- sandbox
 
 const sandboxHits = new Map();
+const sandboxCache = new Map();
 
 function sandboxLimiter(ip) {
   const now = Date.now();
@@ -1228,22 +1610,113 @@ function sandboxLimiter(ip) {
   return entry.count <= SANDBOX_LIMIT_PER_MINUTE;
 }
 
+function isBlockedIpv4(a, b, c, d) {
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true; // link-local and cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // carrier-grade NAT
+  if (a === 192 && b === 0 && c === 0) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true; // multicast and reserved
+  return false;
+}
+
+function isBlockedIpv6(host) {
+  const raw = String(host || "").split("%")[0].toLowerCase();
+  if (raw === "::" || raw === "::1") return true;
+  if (raw.startsWith("::ffff:")) {
+    const tail = raw.slice(7);
+    const dotted = tail.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (dotted) {
+      return isBlockedIpv4(Number(dotted[1]), Number(dotted[2]), Number(dotted[3]), Number(dotted[4]));
+    }
+    const parts = tail.split(":");
+    if (parts.length === 2) {
+      const hi = parseInt(parts[0], 16);
+      const lo = parseInt(parts[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        return isBlockedIpv4((hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255);
+      }
+    }
+    return true;
+  }
+  const first = raw.split(":")[0] || "";
+  if (first) {
+    const hex = parseInt(first, 16);
+    if (Number.isFinite(hex)) {
+      if ((hex & 0xfe00) === 0xfc00) return true; // unique local fc00::/7
+      if ((hex & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+      if ((hex & 0xff00) === 0xff00) return true; // multicast
+    }
+  }
+  if (raw.startsWith("::")) return true;
+  return false;
+}
+
 function isBlockedHost(hostname) {
-  const host = String(hostname || "").trim().toLowerCase();
+  let host = String(hostname || "").trim().toLowerCase();
   if (!host) return true;
-  if (host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
-  // IPv4 checks
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host === "::1" || host === "::" || host === "0.0.0.0") return true;
+  if (host === "metadata.google.internal" || host === "metadata" || host === "instance-data") return true;
   const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
-    const a = Number(ipv4[1]), b = Number(ipv4[2]);
-    if (a === 127) return true; // loopback
-    if (a === 10) return true; // RFC1918
-    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
-    if (a === 192 && b === 168) return true; // RFC1918
-    if (a === 169 && b === 254) return true; // link-local / metadata
-    if (a === 0) return true;
+    const parts = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+    if (parts.some((n) => n < 0 || n > 255)) return true;
+    return isBlockedIpv4(parts[0], parts[1], parts[2], parts[3]);
   }
+  if (/^\d+$/.test(host)) return true;
+  if (host.includes(":")) return isBlockedIpv6(host);
   return false;
+}
+
+function validatePublicUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { error: "SSRF_BLOCKED: invalid protocol" };
+    }
+    if (parsed.username || parsed.password) {
+      return { error: "SSRF_BLOCKED: credentials in URL" };
+    }
+    if (isBlockedHost(parsed.hostname)) {
+      return { error: "SSRF_BLOCKED: blocked host" };
+    }
+    return { url: parsed.toString(), parsed };
+  } catch (err) {
+    return { error: "SSRF_BLOCKED: invalid URL" };
+  }
+}
+
+async function fetchWithSsrfGuard(rawUrl, options = {}, maxRedirects = 3) {
+  let target = String(rawUrl || "");
+  let opts = { ...(options || {}) };
+  let method = String(opts.method || "GET").toUpperCase();
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const check = validatePublicUrl(target);
+    if (check.error) throw new Error(check.error);
+    const response = await fetch(check.url, { ...opts, method, redirect: "manual" });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    if (hop >= maxRedirects) throw new Error("SSRF_BLOCKED: too many redirects");
+    const location = response.headers.get("location");
+    if (!location) return response;
+    let next = "";
+    try {
+      next = new URL(location, check.url).toString();
+    } catch (err) {
+      throw new Error("SSRF_BLOCKED: invalid redirect");
+    }
+    const nextCheck = validatePublicUrl(next);
+    if (nextCheck.error) throw new Error(nextCheck.error);
+    target = next;
+    if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== "GET" && method !== "HEAD")) {
+      method = "GET";
+      opts = { ...opts, body: undefined };
+    }
+  }
+  throw new Error("SSRF_BLOCKED: too many redirects");
 }
 
 async function auditExternal(url) {
@@ -1280,13 +1753,14 @@ async function auditExternal(url) {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
-    const response = await fetch(target, {
+    const response = await fetchWithSsrfGuard(target, {
       headers: { "user-agent": "RentaSweep-FactAudit/7.1" },
       redirect: "follow",
       signal: controller.signal,
       cf: { cacheTtl: 0 },
     });
     clearTimeout(timer);
+    const finalUrl = response.url || target;
     facts.http_status = response.status;
     facts.load_seconds = Number(((Date.now() - started) / 1000).toFixed(2));
     facts.ttfb_ms = Date.now() - started;
@@ -1324,13 +1798,13 @@ async function auditExternal(url) {
     const html = head + (tail && !head.endsWith(tail) ? tail : "");
     const low = html.toLowerCase();
     facts.channel_links = extractChannelLinks(html);
-    facts.mixed_content = /(?:src|href)=["']http:\/\//i.test(html) && response.url.startsWith("https://");
+    facts.mixed_content = /(?:src|href)=["']http:\/\//i.test(html) && finalUrl.startsWith("https://");
     facts.dead_cta = /href=["']#["']/i.test(html) && !/<form/i.test(html);
     facts.has_localbusiness_jsonld = /"@type"\s*:\s*"(LocalBusiness|Organization|Store|ProfessionalService)"/i.test(html);
     const copyright = html.match(/(?:©|&copy;|copyright)\s*(?:20\d{2})(?:\s*-(20\d{2}))?/i);
     facts.stale_copyright = Boolean(copyright && copyright[2] && intOrZero(copyright[2]) < 2024);
     facts.fetched = Boolean(html);
-    facts.ssl_ok = response.url.startsWith("https://");
+    facts.ssl_ok = finalUrl.startsWith("https://");
     facts.mobile_ready = /<meta[^>]+name=["']viewport["']/i.test(html);
     facts.has_booking_widget = ["calendly", "fresha", "cliniko", "setmore", "booksy"]
       .some((marker) => low.includes(marker));
@@ -1357,12 +1831,12 @@ async function auditExternal(url) {
     // Verify a few same origin links so the live box reports exact dead URLs.
     const hrefs = [];
     try {
-      const baseHost = new URL(response.url).host;
+      const baseHost = new URL(finalUrl).host;
       const hrefRe = /href=["']([^"']+)["']/gi;
       let hrefMatch;
       while ((hrefMatch = hrefRe.exec(html)) && hrefs.length < 6) {
         try {
-          const link = new URL(hrefMatch[1], response.url).toString();
+          const link = new URL(hrefMatch[1], finalUrl).toString();
           if (new URL(link).host === baseHost && !hrefs.includes(link)) hrefs.push(link);
         } catch (err) {}
       }
@@ -1371,7 +1845,7 @@ async function auditExternal(url) {
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 2500);
-          const probe = await fetch(link, { method: "HEAD", redirect: "follow", signal: ctrl.signal });
+          const probe = await fetchWithSsrfGuard(link, { method: "HEAD", signal: ctrl.signal }, 2);
           clearTimeout(timer);
           if (probe.status >= 400) dead.push({ url: link, reason: "http_" + probe.status });
         } catch (err) {
@@ -1391,9 +1865,6 @@ async function auditExternal(url) {
 
 async function handleSandbox(env, request) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  if (!sandboxLimiter(ip)) {
-    return json({ ok: false, code: "RATE_LIMITED", error: "rate limited, try again in a minute" }, 429);
-  }
   const url = new URL(request.url);
   let payload = {};
   if (request.method === "POST") {
@@ -1416,6 +1887,18 @@ async function handleSandbox(env, request) {
   const name = sanitize(pick("name", "Scanned website"), "Scanned website");
 
   if (target) {
+    let cacheKey = target.toLowerCase();
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(target) ? target : "https://" + target);
+      cacheKey = (parsed.hostname + parsed.pathname + parsed.search).toLowerCase();
+    } catch (err) {}
+    const cached = sandboxCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+      return json(cached.body);
+    }
+    if (!sandboxLimiter(ip)) {
+      return json({ ok: false, code: "RATE_LIMITED", error: "rate limited, try again in a minute" }, 429);
+    }
     const { facts, html } = await auditExternal(target);
     const preset = channelsForCountry(countryHint);
     const phoneInfo = classifyPhone(phone, countryHint);
@@ -1434,7 +1917,7 @@ async function handleSandbox(env, request) {
       { ...facts, name, niche, zone: city, country: countryHint, track: "Track B", primary_channel: primary, phone },
       { html, dead_links: facts.dead_links }
     );
-    return json({
+    const body = {
       ok: true,
       live: true,
       sample: false,
@@ -1457,7 +1940,9 @@ async function handleSandbox(env, request) {
         outreach_url: audit.outreach_url,
         facts,
       },
-    });
+    };
+    sandboxCache.set(cacheKey, { at: Date.now(), body });
+    return json(body);
   }
 
   // No URL supplied: return the blind preview cards only, clearly marked as a
@@ -1496,14 +1981,15 @@ function freshLicenseKey() {
   return "RG7-" + randomHex(4).toUpperCase() + "-" + randomHex(4).toUpperCase() + "-" + randomHex(4).toUpperCase();
 }
 
-async function provisionUser(env, email, plan, maxDevices) {
+async function provisionUser(env, email, plan, maxDevices, cfg) {
   if (!env || !env.DB || typeof env.DB.prepare !== "function") {
     return { error: "D1 binding DB is not configured" };
   }
   const mail = String(email || "").trim().toLowerCase();
   if (!mail) return { error: "email is required" };
   const normalPlanValue = normalPlan(plan);
-  const devices = Math.max(1, Math.min(25, intOrZero(maxDevices) || 2));
+  const fallbackDevices = cfg ? (intOrZero(cfg.DEFAULT_MAX_DEVICES) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES) : RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES;
+  const devices = Math.max(1, Math.min(50, intOrZero(maxDevices) || fallbackDevices));
   let user = await findUser(env, mail);
   if (!user) {
     let lastError = null;
@@ -1558,12 +2044,33 @@ async function burnToken(env, userId, codeOrMagic) {
   if (new Date(row.expires_at).getTime() < Date.now()) {
     return { ok: false, code: "SESSION_EXPIRED", error: "code expired" };
   }
-  await env.DB.prepare("UPDATE auth_tokens SET used_at = ? WHERE id = ?").bind(nowIso(), row.id).run();
+  const consumed = await env.DB.prepare("UPDATE auth_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL")
+    .bind(nowIso(), row.id)
+    .run();
+  if (intOrZero(consumed.meta && consumed.meta.changes) !== 1) {
+    return { ok: false, code: "INVALID_CODE", error: "code already used" };
+  }
   return { ok: true };
 }
 
 function setSessionCookie(headers, value) {
   headers.set("set-cookie", value);
+}
+
+function cookieValue(request, name) {
+  const header = request.headers.get("cookie") || "";
+  const parts = header.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(name + "=")) return trimmed.slice(name.length + 1);
+  }
+  return "";
+}
+
+async function sessionCookieFor(secret, user) {
+  const tokenVersion = intOrZero(user.token_version) || 1;
+  const signature = await hmacHex(secret, user.id + ":" + tokenVersion);
+  return "rs_session=" + user.id + "." + signature + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
 }
 
 async function handleAuthVerify(env, request) {
@@ -1586,7 +2093,7 @@ async function handleAuthVerify(env, request) {
       else if (row.user_id) user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.user_id).first();
     }
   }
-  if (!user || String(user.status || "active") !== "active") {
+  if (!user || isAccountSuspended(user)) {
     return json({ ok: false, code: "SESSION_MISSING", message: "account not found or suspended" }, 403);
   }
   const burn = await burnToken(env, user.id, credential);
@@ -1594,9 +2101,7 @@ async function handleAuthVerify(env, request) {
     return json({ ok: false, code: burn.code || "INVALID_CODE", message: burn.error }, 401);
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  const tokenVersion = intOrZero(user.token_version) || 1;
-  const sessionValue = await hmacHex(secret, user.id + ":" + tokenVersion);
-  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
+  const cookie = await sessionCookieFor(secret, user);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan) }), { status: 200, headers });
   response.headers.set("set-cookie", cookie);
@@ -1606,8 +2111,71 @@ async function handleAuthVerify(env, request) {
 async function handleAuthLogout(env, request) {
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const response = new Response(JSON.stringify({ ok: true }), { status: 200, headers });
-  response.headers.set("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+  response.headers.append("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+  response.headers.append("set-cookie", "rs_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
   return response;
+}
+
+async function dispatchSignInEmail(env, cfg, email, code, magicUrl, origin) {
+  const from = String(env.EMAIL_FROM || cfg.SUPPORT_EMAIL || "rentasweep.app@gmail.com").trim();
+  const subject = "Your RentaSweep sign-in code";
+  const body = "Your RentaSweep sign-in code is " + code + ". It expires in 15 minutes.\n\nOr open this magic link: " + magicUrl + "\n";
+  const resend = String(env.RESEND_API_KEY || "").trim();
+  const brevo = String(env.BREVO_API_KEY || "").trim();
+  try {
+    if (resend) {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + resend },
+        body: JSON.stringify({ from, to: [email], subject, text: body }),
+      });
+      return true;
+    }
+    if (brevo) {
+      await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "content-type": "application/json", "api-key": brevo },
+        body: JSON.stringify({
+          sender: { name: "RentaSweep", email: from },
+          to: [{ email }],
+          subject,
+          textContent: body,
+        }),
+      });
+      return true;
+    }
+  } catch (err) {
+    return false;
+  }
+  return false;
+}
+
+async function handleRequestCode(env, request, cfg) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { payload = {}; }
+  const email = String(payload.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "Enter a valid email address." }, 400);
+  }
+  if (!String(env.RESEND_API_KEY || "").trim() && !String(env.BREVO_API_KEY || "").trim()) {
+    return json({ ok: false, code: "EMAIL_NOT_CONFIGURED", message: "Email sign-in is not configured on this deployment." }, 503);
+  }
+  if (!rateLimit("request-code", email, 3, 15 * 60 * 1000)) {
+    return json({ ok: false, code: "RATE_LIMITED", message: "Too many codes requested. Wait 15 minutes, then retry.", retry_after: 900 }, 429);
+  }
+  const generic = { ok: true, sent: true, message: "If an account exists, a sign-in code was sent." };
+  const user = await findUser(env, email);
+  if (!user || isAccountSuspended(user)) return json(generic);
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const magicToken = randomHex(32);
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  await env.DB.prepare(
+    "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(user.id, email, await sha256Hex(otp), await sha256Hex(magicToken), expiresAt, nowIso()).run();
+  const origin = String(env.PUBLIC_ORIGIN || new URL(request.url).origin || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
+  const magicUrl = origin + "/verify?magic=" + magicToken + "&email=" + encodeURIComponent(email);
+  await dispatchSignInEmail(env, cfg, email, otp, magicUrl, origin);
+  return json(generic);
 }
 
 async function handleAuthSignup(env, request) {
@@ -1615,7 +2183,8 @@ async function handleAuthSignup(env, request) {
   try { payload = await request.json(); } catch (err) {
     return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
   }
-  if (String(env.PUBLIC_SIGNUP_ENABLED || "").trim().toLowerCase() === "false") {
+  const cfg = await runtimeConfig(env);
+  if (!cfg.PUBLIC_SIGNUP_ENABLED) {
     return json({ ok: false, code: "SIGNUP_DISABLED", message: "Public signup is disabled on this deployment." }, 403);
   }
   const email = String(payload.email || "").trim().toLowerCase();
@@ -1635,18 +2204,29 @@ async function handleAuthSignup(env, request) {
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
+  const referralInput = String(payload.referral_code || payload.referred_by || "").trim();
+  let referredBy = null;
+  if (referralInput) {
+    try {
+      const referrer = await env.DB.prepare("SELECT referral_code FROM users WHERE referral_code = ? COLLATE NOCASE").bind(referralInput).first();
+      if (referrer && referrer.referral_code) referredBy = String(referrer.referral_code);
+    } catch (err) {}
+  }
+  const defaultDevices = Math.max(1, Math.min(50, intOrZero(cfg.DEFAULT_MAX_DEVICES) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES));
   for (let attempt = 0; attempt < 5 && !user; attempt += 1) {
     try {
       await env.DB.prepare(
-        "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, created_at) VALUES (?, ?, 'FREE', 2, 1, 'active', ?, ?, ?)"
-      ).bind(email, name, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
+        "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, referred_by, created_at) " +
+          "VALUES (?, ?, 'FREE', ?, 1, 'active', ?, ?, ?, ?)"
+      ).bind(
+        email, name, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, nowIso()
+      ).run();
     } catch (err) {}
     user = await findUser(env, email);
   }
   if (!user) return json({ ok: false, error: "INTERNAL_ERROR", detail: "could not create account" }, 500);
   const tokenVersion = intOrZero(user.token_version) || 1;
-  const sessionValue = await hmacHex(secret, user.id + ":" + tokenVersion);
-  const cookie = "rs_session=" + sessionValue + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
+  const cookie = await sessionCookieFor(secret, user);
   return json(
     { ok: true, created: true, email: user.email, name: user.name || "", plan: "FREE", redirect: "/workspace" },
     200,
@@ -1655,41 +2235,33 @@ async function handleAuthSignup(env, request) {
 }
 
 async function handleAuthMe(env, request) {
-  // Read session cookie
-  const cookieHeader = request.headers.get("cookie") || "";
-  const match = cookieHeader.match(/rs_session=([^;]+)/);
-  const token = match ? match[1] : "";
-  if (!token) {
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user && auth.code !== "ACCOUNT_SUSPENDED") {
+    if (auth.code === "TOKEN_ROTATED") {
+      return json({ ok: false, code: "TOKEN_ROTATED", message: "session rotated, please re-authenticate" }, 401);
+    }
     return json({ ok: false, code: "SESSION_MISSING", message: "not authenticated" }, 401);
   }
-  // Find user by verifying token - we need email from query or token
-  const email = String(new URL(request.url).searchParams.get("email") || "").trim().toLowerCase();
-  const user = email ? await findUser(env, email) : null;
-  if (!user) {
-    return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 403);
+  if (auth.code === "ACCOUNT_SUSPENDED") {
+    return json({ ok: false, code: "ACCOUNT_SUSPENDED", message: "Account is suspended." }, 403);
   }
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  const tokenVersion = intOrZero(user.token_version) || 1;
-  const expected = await hmacHex(secret, user.id + ":" + tokenVersion);
-  if (!constantEqual(expected, token)) {
-    return json({ ok: false, code: "TOKEN_ROTATED", message: "session rotated, please re-authenticate" }, 401);
-  }
+  const user = auth.user;
+  const cfg = await runtimeConfig(env);
   const plan = previewPlanFor(request, user);
-  const quota = quotaFor(plan, user);
-  const godLimit = plan === "FREE" ? 0 : plan === "PRO" ? 30 : plan === "AGENCY" ? 200 : -1;
-  // devices list
+  const quota = quotaFor(plan, user, cfg);
+  const godLimit = godLimitFor(plan, user, cfg);
+  const featureOverrides = featureOverridesFor(user);
+  const webhooksEnabled = featureEnabled(user, "webhooks", true);
   let devices = [];
   try {
     const rows = await env.DB.prepare("SELECT device_hash, device_id, device_name, last_seen_at FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).all();
     devices = (rows && rows.results) || [];
   } catch (e) {}
-  // territory stats
   let territoryStats = [];
   try {
     const rows = await env.DB.prepare("SELECT country, zone, COUNT(*) AS c FROM leads WHERE user_id = ? GROUP BY country, zone").bind(user.id).all();
     territoryStats = (rows && rows.results) || [];
   } catch (e) {}
-  // branch info for scoped members
   let branchInfo = null;
   if (intOrZero(user.branch_id)) {
     try {
@@ -1697,16 +2269,17 @@ async function handleAuthMe(env, request) {
       if (branch) branchInfo = { id: branch.id, name: branch.name, region_code: branch.region_code, default_channels: JSON.parse(branch.default_channels_json || "[]"), commission_split_pct: branch.commission_split_pct };
     } catch (e) {}
   }
-  // daily CRM stats
   const today = todayUtc();
   let dailyStats = { pitched_today: 0, replied_today: 0, demos_today: 0, followups_due: 0, proof_views_today: 0 };
+  let pendingUpgradeCount = 0;
   try {
     const rows = await env.DB.batch([
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Pitched' AND substr(pitched_at,1,10) = ?").bind(user.id, today),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Replied'").bind(user.id),
-      env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Demo Sent'").bind(user.id),
+      env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status IN ('Demo', 'Demo Sent')").bind(user.id),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND pipeline_status = 'Pitched' AND next_followup_at IS NOT NULL AND next_followup_at <= ?").bind(user.id, nowIso()),
       env.DB.prepare("SELECT COUNT(*) AS c FROM leads WHERE user_id = ? AND substr(last_viewed_at,1,10) = ?").bind(user.id, today),
+      env.DB.prepare("SELECT COUNT(*) AS c FROM upgrade_requests WHERE user_id = ? AND status = 'PENDING'").bind(user.id),
     ]);
     dailyStats = {
       pitched_today: intOrZero(rows[0].results[0] && rows[0].results[0].c),
@@ -1715,18 +2288,20 @@ async function handleAuthMe(env, request) {
       followups_due: intOrZero(rows[3].results[0] && rows[3].results[0].c),
       proof_views_today: intOrZero(rows[4].results[0] && rows[4].results[0].c),
     };
+    pendingUpgradeCount = intOrZero(rows[5] && rows[5].results[0] && rows[5].results[0].c);
   } catch (e) {}
   const agencyProfile = {
     agency_name: user.agency_name || "",
     agency_contact: user.agency_contact || "",
     booking_url: user.booking_url || "",
-    webhook_url: plan === "AGENCY" || plan === "OWNER" ? (user.webhook_url || "") : "",
+    webhook_url: (plan === "AGENCY" || plan === "OWNER") && webhooksEnabled ? (user.webhook_url || "") : "",
   };
   return json({
     ok: true,
     email: user.email,
     plan: plan,
     role: user.role || "member",
+    status: String(user.status || "active"),
     branch_id: intOrZero(user.branch_id) || null,
     branch_info: branchInfo,
     quota_used: quota.dailyUsed || quota.monthlyUsed || 0,
@@ -1737,21 +2312,28 @@ async function handleAuthMe(env, request) {
     daily_stats: dailyStats,
     agency_profile: agencyProfile,
     devices: devices,
+    feature_overrides: featureOverrides,
+    payout_hold: intOrZero(user.payout_hold),
+    custom_daily_limit: hasNumericValue(user.custom_daily_limit) ? intOrZero(user.custom_daily_limit) : null,
+    custom_monthly_limit: hasNumericValue(user.custom_monthly_limit) ? intOrZero(user.custom_monthly_limit) : null,
+    custom_god_limit: hasNumericValue(user.custom_god_limit) ? intOrZero(user.custom_god_limit) : null,
+    max_devices: deviceLimitFor(user, cfg),
+    pending_upgrade_count: pendingUpgradeCount,
     feature_flags: {
-      PAYMENTS_ENABLED: String(env.PAYMENTS_ENABLED || "false") === "true",
-      PUBLIC_SIGNUP_ENABLED: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
+      PAYMENTS_ENABLED: cfg.PAYMENTS_ENABLED,
+      PUBLIC_SIGNUP_ENABLED: cfg.PUBLIC_SIGNUP_ENABLED,
       EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
-      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env),
+      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     },
     preview_tier: plan,
     territory_stats: territoryStats,
     account: { email: user.email, name: user.name || "", plan, role: user.role || "member", status: user.status || "active" },
     quota: { plan, limit: quota.limit, remaining: quota.remaining, daily_used: quota.dailyUsed, monthly_used: quota.monthlyUsed },
     flags: {
-      payments_enabled: String(env.PAYMENTS_ENABLED || "false") === "true",
-      public_signup_enabled: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
+      payments_enabled: cfg.PAYMENTS_ENABLED,
+      public_signup_enabled: cfg.PUBLIC_SIGNUP_ENABLED,
       email_auth_enabled: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
-      hunt_owner_agency_enabled: huntOwnerAgencyEnabled(env),
+      hunt_owner_agency_enabled: huntOwnerAgencyEnabled(env, cfg),
     },
   });
 }
@@ -1777,6 +2359,12 @@ async function handleDeviceApprove(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const requestUrl = new URL(request.url);
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user || auth.code) {
+    const status = auth.code === "ACCOUNT_SUSPENDED" ? 403 : 401;
+    return json({ ok: false, code: auth.code || "SESSION_MISSING", message: "sign in to approve a device" }, status);
+  }
+  const user = auth.user;
   const rawCode = payload.user_code || payload.code || requestUrl.searchParams.get("code") || requestUrl.searchParams.get("user_code") || "";
   const userCode = String(rawCode).trim().toUpperCase();
   const row = userCode ? await env.DB.prepare("SELECT * FROM device_codes WHERE user_code = ?").bind(userCode).first() : null;
@@ -1784,45 +2372,8 @@ async function handleDeviceApprove(env, request) {
   if (new Date(row.expires_at).getTime() < Date.now()) {
     return json({ ok: false, code: "SESSION_EXPIRED", message: "device code expired" }, 410);
   }
-  // Get user from the email sent by the workspace or from the current session.
-  const cookieHeader = request.headers.get("cookie") || "";
-  const match = cookieHeader.match(/rs_session=([^;]+)/);
-  const token = match ? match[1] : "";
-  const email = String(payload.email || requestUrl.searchParams.get("email") || "").trim().toLowerCase();
-  let user = email ? await findUser(env, email) : null;
-  if (!user) user = await sessionUser(env, request);
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  let issuedCookie = "";
-  // One tap approval: a new email creates a FREE account when public signup is on.
-  if (!user && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true") {
-    for (let attempt = 0; attempt < 4 && !user; attempt += 1) {
-      try {
-        await env.DB.prepare(
-          "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', 'FREE', 2, 1, 'active', ?, ?)"
-        ).bind(email, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
-      } catch (err) {}
-      user = await findUser(env, email);
-    }
-    if (user && secret) {
-      const version = intOrZero(user.token_version) || 1;
-      issuedCookie = "rs_session=" + (await hmacHex(secret, user.id + ":" + version)) + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
-    }
-  }
-  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 403);
-  if (String(user.status || "active") !== "active") {
-    return json({ ok: false, code: "SESSION_MISSING", message: "account suspended" }, 403);
-  }
-  // verify token if cookie present
-  if (token) {
-    const tokenVersion = intOrZero(user.token_version) || 1;
-    const expected = secret ? await hmacHex(secret, user.id + ":" + tokenVersion) : "";
-    if (!constantEqual(expected, token)) {
-      return json({ ok: false, code: "TOKEN_ROTATED", message: "session rotated" }, 401);
-    }
-  }
   await env.DB.prepare("UPDATE device_codes SET approved_user_id = ?, approved_at = ?, status = 'approved' WHERE device_code = ?").bind(user.id, nowIso(), row.device_code).run();
-  const headers = issuedCookie ? { "set-cookie": issuedCookie } : {};
-  return json({ ok: true, approved: true, email: user.email, plan: normalPlan(user.plan), device_code: row.device_code, user_code: row.user_code }, 200, headers);
+  return json({ ok: true, approved: true, email: user.email, plan: normalPlan(user.plan), device_code: row.device_code, user_code: row.user_code });
 }
 
 async function handleDevicePoll(env, request) {
@@ -1838,17 +2389,27 @@ async function handleDevicePoll(env, request) {
   if (!row.approved_user_id) {
     return json({ ok: true, status: "pending" });
   }
+  const cfg = await runtimeConfig(env);
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.approved_user_id).first();
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "user not found" }, 404);
-  // Check max_devices
-  const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ?").bind(user.id).first();
-  if (intOrZero(count && count.total) >= intOrZero(user.max_devices || 2)) {
-    return json({ ok: false, code: "TIER_LOCKED", message: "device limit reached" }, 403);
+  if (isAccountSuspended(user)) {
+    return json({ ok: false, code: "SESSION_MISSING", message: "account suspended" }, 403);
   }
-  // Register device
   const deviceHash = row.device_id;
   const existing = await env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(deviceHash).first();
-  if (!existing) {
+  if (existing) {
+    if (existing.user_id !== user.id) {
+      return json({ ok: false, code: "TIER_LOCKED", message: "device belongs to another account" }, 403);
+    }
+    if (existing.revoked_at) {
+      return json({ ok: false, code: "TIER_LOCKED", message: "device was revoked" }, 403);
+    }
+    await env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE device_hash = ?").bind(nowIso(), deviceHash).run();
+  } else {
+    const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).first();
+    if (intOrZero(count && count.total) >= deviceLimitFor(user, cfg)) {
+      return json({ ok: false, code: "TIER_LOCKED", message: "device limit reached" }, 403);
+    }
     await env.DB.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, ?, 0, ?)").bind(deviceHash, user.id, "cli", nowIso()).run();
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
@@ -1991,23 +2552,127 @@ async function adminGuard(env, request) {
   const secret = String(env.ADMIN_SECRET || "").trim();
   if (!secret) return "ADMIN_SECRET is not configured";
   const provided = String(request.headers.get("x-admin-secret") || "").trim();
-  if (!constantEqual(secret, provided)) return "admin secret rejected";
-  return "";
+  if (provided && timingSafeEqual(secret, provided)) return "";
+  const adminCookie = cookieValue(request, "rs_admin_session");
+  if (adminCookie) {
+    const parts = adminCookie.split(".");
+    if (parts.length === 4) {
+      const id = intOrZero(parts[0]);
+      const expires = intOrZero(parts[1]);
+      const epoch = intOrZero(parts[2]);
+      const provided_sig = parts[3];
+      if (id && expires > Math.floor(Date.now() / 1000) && epoch === (adminVaultEpochs.get(id) || 0)) {
+        const auth = await sessionUserDetailed(env, request);
+        const owner = auth.code === "" ? auth.user : null;
+        if (owner && owner.id === id && normalPlan(owner.plan) === "OWNER") {
+          const version = intOrZero(owner.token_version) || 1;
+          const expected = await hmacHex(secret, "admin:" + owner.id + ":" + version + ":" + epoch + ":" + expires);
+          if (timingSafeEqual(expected, provided_sig)) return "";
+        }
+      }
+    }
+  }
+  return "admin secret rejected";
+}
+
+async function handleAdminUnlock(env, request) {
+  const ip = String(request.headers.get("cf-connecting-ip") || "unknown");
+  const activeLock = adminLockouts.get(ip);
+  if (activeLock && activeLock.blockedUntil && activeLock.blockedUntil > Date.now()) {
+    return json({ ok: false, code: "ADMIN_LOCKED", error: "too many failed admin attempts", retry_after: Math.ceil((activeLock.blockedUntil - Date.now()) / 1000) }, 429);
+  }
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { payload = {}; }
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user || auth.code) {
+    return json({ ok: false, code: auth.code || "SESSION_MISSING", error: "OWNER session required" }, auth.code === "ACCOUNT_SUSPENDED" ? 403 : 401);
+  }
+  if (normalPlan(auth.user.plan) !== "OWNER") {
+    return json({ ok: false, code: "TIER_LOCKED", error: "OWNER session required" }, 403);
+  }
+  const secret = String(env.ADMIN_SECRET || "").trim();
+  if (!secret) return json({ ok: false, code: "ADMIN_NOT_CONFIGURED", error: "ADMIN_SECRET is not configured" }, 503);
+  const provided = String(payload.secret || payload.admin_secret || "").trim();
+  if (!provided || !timingSafeEqual(secret, provided)) {
+    await recordAdminFailure(env, ip, "unlock");
+    return json({ ok: false, code: "ADMIN_SECRET_REJECTED", error: "admin secret rejected" }, 403);
+  }
+  adminLockouts.delete(ip);
+  const expires = Math.floor(Date.now() / 1000) + 7200;
+  const version = intOrZero(auth.user.token_version) || 1;
+  const epoch = Date.now();
+  adminVaultEpochs.set(auth.user.id, epoch);
+  const signature = await hmacHex(secret, "admin:" + auth.user.id + ":" + version + ":" + epoch + ":" + expires);
+  const cookie = "rs_admin_session=" + auth.user.id + "." + expires + "." + epoch + "." + signature + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=7200";
+  await logAdminEvent(env, "admin_unlock", "owner vault unlocked", "admin/unlock", {}, auth.user.id, auth.user.email);
+  return json({ ok: true, unlocked: true, expires_in: 7200 }, 200, { "set-cookie": cookie });
+}
+
+async function handleAdminLock(env, request) {
+  let ownerId = 0;
+  const auth = await sessionUserDetailed(env, request);
+  if (auth.code === "" && auth.user) ownerId = intOrZero(auth.user.id);
+  if (!ownerId) {
+    const adminCookie = cookieValue(request, "rs_admin_session");
+    if (adminCookie) ownerId = intOrZero(adminCookie.split(".")[0]);
+  }
+  if (ownerId) adminVaultEpochs.set(ownerId, Date.now());
+  return json({ ok: true, locked: true }, 200, { "set-cookie": "rs_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
+}
+
+async function recordAdminFailure(env, ip, action) {
+  const now = Date.now();
+  const entry = adminLockouts.get(ip) || { failures: 0, blockedUntil: 0, lockouts: 0 };
+  entry.failures += 1;
+  if (entry.failures >= 5) {
+    entry.lockouts += 1;
+    const duration = 15 * 60 * 1000 * Math.pow(2, Math.min(entry.lockouts - 1, 4));
+    entry.blockedUntil = now + duration;
+    entry.failures = 0;
+  }
+  adminLockouts.set(ip, entry);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (NULL, 'admin_auth_failed', ?, ?, ?, ?, ?)"
+    ).bind(
+      "failed admin secret",
+      String(ip || "unknown").slice(0, 120),
+      String(action || "admin").slice(0, 120),
+      JSON.stringify({ blocked_until: entry.blockedUntil || null, lockouts: entry.lockouts }),
+      nowIso()
+    ).run();
+  } catch (err) {}
+  return entry;
 }
 
 async function handleAdmin(env, request, action) {
+  const url = new URL(request.url);
+  const ip = String(request.headers.get("cf-connecting-ip") || "unknown");
+  const activeLock = adminLockouts.get(ip);
+  if (activeLock && activeLock.blockedUntil && activeLock.blockedUntil > Date.now()) {
+    return json({
+      ok: false,
+      code: "ADMIN_LOCKED",
+      error: "too many failed admin attempts",
+      retry_after: Math.ceil((activeLock.blockedUntil - Date.now()) / 1000),
+    }, 429);
+  }
   const denied = await adminGuard(env, request);
   if (denied) {
+    await recordAdminFailure(env, ip, action);
     return json({ ok: false, error: denied }, 403);
   }
+  if (adminLockouts.has(ip)) adminLockouts.delete(ip);
+  const cfg = await runtimeConfig(env);
   let payload = {};
-  if (request.method === "POST") {
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
     try {
       payload = await request.json();
     } catch (err) {
       payload = {};
     }
   }
+  const param = (key) => String(payload && payload[key] != null ? payload[key] : (url.searchParams.get(key) || "")).trim();
   if (action === "overview") {
     const stats = await env.DB.batch([
       env.DB.prepare("SELECT COUNT(*) AS total FROM users"),
@@ -2032,13 +2697,312 @@ async function handleAdmin(env, request, action) {
       queue: pending.results || [],
     });
   }
+  if (action === "config") {
+    if (request.method === "GET") {
+      const overrides = await readRuntimeOverrides(env);
+      const effective = await runtimeConfig(env);
+      return json({ ok: true, overrides, config: effective });
+    }
+    if (request.method !== "POST") return json({ ok: false, error: "method not allowed" }, 405);
+    const incoming = payload && payload.config && typeof payload.config === "object" && !Array.isArray(payload.config) ? payload.config : payload;
+    if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+      return json({ ok: false, code: "INVALID_INPUT", error: "config object is required" }, 400);
+    }
+    const current = await readRuntimeOverrides(env);
+    const next = { ...current };
+    const changed = [];
+    for (const [key, raw] of Object.entries(incoming)) {
+      if (!Object.prototype.hasOwnProperty.call(RUNTIME_DEFAULTS, key)) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "unknown config key: " + key }, 400);
+      }
+      const coerced = coerceRuntimeValue(key, raw);
+      if (!coerced.ok) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "invalid value type for " + key }, 400);
+      }
+      next[key] = coerced.value;
+      changed.push(key);
+    }
+    if (!changed.length) {
+      return json({ ok: false, code: "INVALID_INPUT", error: "no config keys supplied" }, 400);
+    }
+    await env.DB.prepare(
+      "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).bind(RUNTIME_KEY, JSON.stringify(next), nowIso()).run();
+    invalidateRuntimeConfig(env.DB);
+    const effective = await runtimeConfig(env);
+    await logAdminEvent(env, "admin_config", "updated runtime config", "config.update", { keys: changed }, null, "admin:" + ip);
+    return json({ ok: true, overrides: next, config: effective, changed });
+  }
+  if (action === "users" && request.method === "GET") {
+    const cursor = intOrZero(url.searchParams.get("cursor"));
+    const limit = Math.max(1, Math.min(100, intOrZero(url.searchParams.get("limit")) || 30));
+    const q = String(url.searchParams.get("q") || "").trim();
+    const planFilter = String(url.searchParams.get("plan") || "").trim().toUpperCase();
+    const statusFilter = String(url.searchParams.get("status") || "").trim().toLowerCase();
+    const clauses = ["1 = 1"];
+    const binds = [];
+    if (cursor > 0) {
+      clauses.push("u.id < ?");
+      binds.push(cursor);
+    }
+    if (q) {
+      clauses.push("(u.email LIKE ? OR u.license_key LIKE ?)");
+      binds.push("%" + q + "%", "%" + q + "%");
+    }
+    if (planFilter) {
+      if (!PLANS.includes(planFilter)) return json({ ok: false, code: "INVALID_INPUT", error: "invalid plan filter" }, 400);
+      clauses.push("u.plan = ?");
+      binds.push(planFilter);
+    }
+    if (statusFilter) {
+      if (!["active", "hold", "suspended"].includes(statusFilter)) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "invalid status filter" }, 400);
+      }
+      clauses.push("u.status = ?");
+      binds.push(statusFilter);
+    }
+    const rows = await env.DB.prepare(
+      "SELECT u.*, (SELECT COUNT(*) FROM leads l WHERE l.user_id = u.id) AS leads_count, " +
+        "(SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.revoked_at IS NULL) AS devices_count " +
+        "FROM users u WHERE " + clauses.join(" AND ") + " ORDER BY u.id DESC LIMIT ?"
+    ).bind(...binds, limit + 1).all();
+    const all = rows.results || [];
+    const hasMore = all.length > limit;
+    const users = all.slice(0, limit);
+    return json({
+      ok: true,
+      users,
+      next_cursor: hasMore && users.length ? users[users.length - 1].id : null,
+      has_more: hasMore,
+    });
+  }
+  if (action === "users/detail") {
+    const id = intOrZero(param("id"));
+    const email = param("email").toLowerCase();
+    let user = null;
+    if (id) user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
+    else if (email) user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+    if (!user) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
+    const devices = (await env.DB.prepare("SELECT * FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC").bind(user.id).all()).results || [];
+    const upgradeRequests = (await env.DB.prepare("SELECT * FROM upgrade_requests WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 20").bind(user.id).all()).results || [];
+    const payments = (await env.DB.prepare("SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 20").bind(user.id).all()).results || [];
+    const refCount = await env.DB.prepare("SELECT COUNT(*) AS total FROM referrals WHERE referrer_user_id = ?").bind(user.id).first();
+    return json({
+      ok: true,
+      user,
+      devices,
+      upgrade_requests: upgradeRequests,
+      payments,
+      referrals_count: intOrZero(refCount && refCount.total),
+    });
+  }
+  if (action === "users/update" && request.method === "POST") {
+    const targetId = intOrZero(payload.id);
+    const targetEmail = String(payload.email || "").trim().toLowerCase();
+    let target = null;
+    if (targetId) target = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(targetId).first();
+    else if (targetEmail) target = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(targetEmail).first();
+    if (!target) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
+    const updates = [];
+    const values = [];
+    const changed = [];
+    const setCol = (col, value) => { updates.push(col + " = ?"); values.push(value); changed.push(col); };
+    const has = (key) => Object.prototype.hasOwnProperty.call(payload, key);
+    if (has("plan")) {
+      const value = String(payload.plan || "").trim().toUpperCase();
+      if (!PLANS.includes(value)) return json({ ok: false, code: "INVALID_INPUT", error: "plan must be FREE, PRO, AGENCY or OWNER" }, 400);
+      setCol("plan", value);
+    }
+    if (has("role")) {
+      const value = String(payload.role || "").trim().slice(0, 40);
+      if (!value) return json({ ok: false, code: "INVALID_INPUT", error: "role cannot be empty" }, 400);
+      setCol("role", value);
+    }
+    if (has("status")) {
+      const value = String(payload.status || "").trim().toLowerCase();
+      if (!["active", "hold", "suspended"].includes(value)) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "status must be active, hold or suspended" }, 400);
+      }
+      setCol("status", value);
+      if (value === "suspended") {
+        updates.push("disabled = 1");
+        updates.push("token_version = token_version + 1");
+        changed.push("disabled", "token_version");
+      } else {
+        updates.push("disabled = 0");
+        changed.push("disabled");
+      }
+    }
+    if (has("max_devices")) {
+      const value = intOrZero(payload.max_devices);
+      if (!Number.isFinite(Number(payload.max_devices)) || value < 1 || value > 50) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "max_devices must be between 1 and 50" }, 400);
+      }
+      setCol("max_devices", value);
+    }
+    for (const key of ["custom_daily_limit", "custom_monthly_limit", "custom_god_limit"]) {
+      if (!has(key)) continue;
+      const value = nullableInt(payload[key]);
+      if (value === undefined) return json({ ok: false, code: "INVALID_INPUT", error: key + " must be an integer or null" }, 400);
+      setCol(key, value);
+    }
+    if (has("bonus_unlocks")) {
+      const value = nullableInt(payload.bonus_unlocks);
+      if (value === undefined || value === null || value < 0) return json({ ok: false, code: "INVALID_INPUT", error: "bonus_unlocks must be a non-negative integer" }, 400);
+      setCol("bonus_unlocks", value);
+    }
+    if (has("god_bonus")) {
+      const value = nullableInt(payload.god_bonus);
+      if (value === undefined || value === null || value < 0) return json({ ok: false, code: "INVALID_INPUT", error: "god_bonus must be a non-negative integer" }, 400);
+      setCol("god_bonus", value);
+    }
+    if (has("payout_hold")) {
+      const value = intOrZero(payload.payout_hold);
+      if (![0, 1].includes(value)) return json({ ok: false, code: "INVALID_INPUT", error: "payout_hold must be 0 or 1" }, 400);
+      setCol("payout_hold", value);
+    }
+    if (has("commission_pct")) {
+      const raw = payload.commission_pct;
+      if (raw === null || raw === "") setCol("commission_pct", null);
+      else {
+        const value = Number(raw);
+        if (!Number.isFinite(value)) return json({ ok: false, code: "INVALID_INPUT", error: "commission_pct must be a number or null" }, 400);
+        setCol("commission_pct", value);
+      }
+    }
+    if (has("feature_overrides")) {
+      const incoming = payload.feature_overrides;
+      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "feature_overrides must be an object" }, 400);
+      }
+      const next = { ...featureOverridesFor(target) };
+      for (const [key, value] of Object.entries(incoming)) {
+        if (!FEATURE_OVERRIDE_KEYS.includes(key)) {
+          return json({ ok: false, code: "INVALID_INPUT", error: "unknown feature override: " + key }, 400);
+        }
+        if (typeof value !== "boolean") {
+          return json({ ok: false, code: "INVALID_INPUT", error: "feature override " + key + " must be boolean" }, 400);
+        }
+        next[key] = value;
+      }
+      setCol("feature_overrides_json", JSON.stringify(next));
+    }
+    if (has("admin_notes")) setCol("admin_notes", String(payload.admin_notes == null ? "" : payload.admin_notes).slice(0, 2000));
+    if (!updates.length) return json({ ok: false, code: "INVALID_INPUT", error: "no user fields supplied" }, 400);
+    await env.DB.prepare("UPDATE users SET " + updates.join(", ") + " WHERE id = ?").bind(...values, target.id).run();
+    const updated = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(target.id).first();
+    await logAdminEvent(env, "admin_users_update", "updated " + target.email, "users/update", { changed, fields: changed }, target.id, "admin:" + ip);
+    return json({ ok: true, user: updated, changed, email: updated.email, status: updated.status });
+  }
+  if (action === "users/unsuspend" && request.method === "POST") {
+    const targetId = intOrZero(payload.id);
+    const targetEmail = param("email").toLowerCase();
+    let target = null;
+    if (targetId) target = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(targetId).first();
+    else if (targetEmail) target = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(targetEmail).first();
+    if (!target) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
+    await env.DB.prepare("UPDATE users SET status = 'active', disabled = 0 WHERE id = ?").bind(target.id).run();
+    await logAdminEvent(env, "admin_users_unsuspend", "unsuspended " + target.email, "users/unsuspend", {}, target.id, "admin:" + ip);
+    return json({ ok: true, email: target.email, status: "active" });
+  }
+  if (action === "branches/update" && request.method === "POST") {
+    const branchId = intOrZero(payload.branch_id);
+    const branch = branchId ? await env.DB.prepare("SELECT * FROM branches WHERE id = ?").bind(branchId).first() : null;
+    if (!branch) return json({ ok: false, code: "NOT_FOUND", error: "branch not found" }, 404);
+    const updates = [];
+    const values = [];
+    const changed = [];
+    const setCol = (col, value) => { updates.push(col + " = ?"); values.push(value); changed.push(col); };
+    if (Object.prototype.hasOwnProperty.call(payload, "status")) {
+      const value = String(payload.status || "").trim().toLowerCase();
+      if (!["active", "paused", "suspended"].includes(value)) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "status must be active, paused or suspended" }, 400);
+      }
+      setCol("status", value);
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, "commission_split_pct")) {
+      const value = Number(payload.commission_split_pct);
+      if (!Number.isFinite(value)) return json({ ok: false, code: "INVALID_INPUT", error: "commission_split_pct must be a number" }, 400);
+      setCol("commission_split_pct", Math.max(0, Math.min(100, value)));
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, "monthly_lead_cap")) {
+      const value = intOrZero(payload.monthly_lead_cap);
+      if (!Number.isFinite(Number(payload.monthly_lead_cap)) || value < 0) {
+        return json({ ok: false, code: "INVALID_INPUT", error: "monthly_lead_cap must be a non-negative integer" }, 400);
+      }
+      setCol("monthly_lead_cap", value);
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, "branding_name")) setCol("branding_name", String(payload.branding_name == null ? "" : payload.branding_name).slice(0, 80));
+    if (Object.prototype.hasOwnProperty.call(payload, "booking_url")) setCol("booking_url", String(payload.booking_url == null ? "" : payload.booking_url).slice(0, 300));
+    if (!updates.length) return json({ ok: false, code: "INVALID_INPUT", error: "no branch fields supplied" }, 400);
+    await env.DB.prepare("UPDATE branches SET " + updates.join(", ") + " WHERE id = ?").bind(...values, branch.id).run();
+    const updated = await env.DB.prepare("SELECT * FROM branches WHERE id = ?").bind(branch.id).first();
+    await logAdminEvent(env, "admin_branches_update", "updated branch " + branch.id, "branches/update", { branch_id: branch.id, changed }, null, "admin:" + ip);
+    return json({ ok: true, branch: updated, changed });
+  }
+  if (action === "events" && request.method === "GET") {
+    const cursor = intOrZero(url.searchParams.get("cursor"));
+    const limit = Math.max(1, Math.min(200, intOrZero(url.searchParams.get("limit")) || 50));
+    const kind = String(url.searchParams.get("kind") || "").trim();
+    const clauses = ["1 = 1"];
+    const binds = [];
+    if (cursor > 0) {
+      clauses.push("id < ?");
+      binds.push(cursor);
+    }
+    if (kind) {
+      clauses.push("kind = ?");
+      binds.push(kind);
+    }
+    const rows = await env.DB.prepare(
+      "SELECT id, user_id, kind, detail, actor, action, meta_json, created_at FROM events WHERE " +
+        clauses.join(" AND ") + " ORDER BY id DESC LIMIT ?"
+    ).bind(...binds, limit + 1).all();
+    const all = rows.results || [];
+    const hasMore = all.length > limit;
+    const events = all.slice(0, limit);
+    return json({
+      ok: true,
+      events,
+      next_cursor: hasMore && events.length ? events[events.length - 1].id : null,
+      has_more: hasMore,
+    });
+  }
+  if (action === "packs" && request.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT slug, name, currency, dial_code, pack_json, updated_at FROM country_packs ORDER BY slug"
+    ).all();
+    const packs = (rows.results || []).map((row) => {
+      let zones = [];
+      try { zones = safeList((JSON.parse(row.pack_json || "{}") || {}).zones); } catch (err) { zones = []; }
+      return {
+        slug: row.slug,
+        name: row.name || "",
+        currency: row.currency || "",
+        dial_code: row.dial_code || "",
+        zone_count: zones.length,
+        zones_count: zones.length,
+        updated_at: row.updated_at || "",
+      };
+    });
+    return json({ ok: true, packs });
+  }
+  if (action === "packs/delete" && request.method === "POST") {
+    const slug = String(payload.slug || "").trim();
+    if (!slug) return json({ ok: false, code: "INVALID_INPUT", error: "slug is required" }, 400);
+    const result = await env.DB.prepare("DELETE FROM country_packs WHERE slug = ?").bind(slug).run();
+    await cacheDelete(new Request("https://rentasweep.internal/packs/all", { method: "GET" }));
+    await logAdminEvent(env, "admin_packs_delete", "deleted pack " + slug, "packs/delete", { slug }, null, "admin:" + ip);
+    return json({ ok: true, slug, deleted: intOrZero(result.meta && result.meta.changes) });
+  }
   if (action === "users/provision") {
     const email = String(payload.email || "").trim().toLowerCase();
     const plan = normalPlan(payload.plan || "FREE");
-    const maxDevices = intOrZero(payload.max_devices) || 2;
+    const maxDevices = payload.max_devices != null && payload.max_devices !== "" ? intOrZero(payload.max_devices) : 0;
     if (!email) return json({ ok: false, error: "email is required" }, 400);
-    const result = await provisionUser(env, email, plan, maxDevices);
+    const result = await provisionUser(env, email, plan, maxDevices, cfg);
     if (result.error) return json({ ok: false, error: result.error }, 400);
+    await logAdminEvent(env, "admin_users_provision", "provisioned " + email, "users/provision", { plan }, result.user_id, "admin:" + ip);
     return json({ ok: true, ...result });
   }
   if (action === "upgrade-requests") {
@@ -2051,13 +3015,18 @@ async function handleAdmin(env, request, action) {
     if (!req) return json({ ok: false, error: "request not found" }, 404);
     const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(req.user_id).first();
     if (!user) return json({ ok: false, error: "user not found" }, 404);
-    await env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(normalPlan(req.plan), user.id).run();
-    await env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ? WHERE id = ?").bind(nowIso(), id).run();
-    return json({ ok: true, email: user.email, plan: normalPlan(req.plan) });
+    const note = String(payload.admin_note || "").slice(0, 500);
+    await env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(normalPlan(req.requested_plan || req.plan), user.id).run();
+    await env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id).run();
+    await logAdminEvent(env, "admin_upgrade_approve", "approved upgrade " + id, "upgrade-requests/approve", { id, admin_note: note }, user.id, "admin:" + ip);
+    return json({ ok: true, email: user.email, plan: normalPlan(req.requested_plan || req.plan), admin_note: note });
   }
   if (action === "upgrade-requests/reject") {
-    await env.DB.prepare("UPDATE upgrade_requests SET status = 'REJECTED', reviewed_at = ? WHERE id = ?").bind(nowIso(), intOrZero(payload.id)).run();
-    return json({ ok: true });
+    const id = intOrZero(payload.id);
+    const note = String(payload.admin_note || "").slice(0, 500);
+    await env.DB.prepare("UPDATE upgrade_requests SET status = 'REJECTED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id).run();
+    await logAdminEvent(env, "admin_upgrade_reject", "rejected upgrade " + id, "upgrade-requests/reject", { id, admin_note: note }, null, "admin:" + ip);
+    return json({ ok: true, id, status: "REJECTED", admin_note: note });
   }
   if (action === "users/rotate-sessions") {
     const email = String(payload.email || "").trim().toLowerCase();
@@ -2087,21 +3056,26 @@ async function handleAdmin(env, request, action) {
     if (!user) return json({ ok: false, error: "user not found" }, 404);
     const plan = normalPlan(payment.plan_requested || "PRO");
     const key = await mintLicense(env, user, plan);
+    const note = String(payload.admin_note || "").slice(0, 500);
     await env.DB.prepare(
-      "UPDATE payments SET status = 'APPROVED', reviewed_at = ? WHERE id = ?"
+      "UPDATE payments SET status = 'APPROVED', reviewed_at = ?, note = ? WHERE id = ?"
     )
-      .bind(nowIso(), id)
+      .bind(nowIso(), note, id)
       .run();
     await notifyDiscord(env, "Manual payment approved: " + user.email + " -> " + plan);
-    return json({ ok: true, plan, license_key: key, email: user.email });
+    await logAdminEvent(env, "admin_payment_approve", "approved payment " + id, "payments/approve", { id, plan, admin_note: note }, user.id, "admin:" + ip);
+    return json({ ok: true, plan, license_key: key, email: user.email, admin_note: note });
   }
   if (action === "payments/reject") {
+    const id = intOrZero(payload.id);
+    const note = String(payload.admin_note || "").slice(0, 500);
     await env.DB.prepare(
-      "UPDATE payments SET status = 'REJECTED', reviewed_at = ? WHERE id = ?"
+      "UPDATE payments SET status = 'REJECTED', reviewed_at = ?, note = ? WHERE id = ?"
     )
-      .bind(nowIso(), intOrZero(payload.id))
+      .bind(nowIso(), note, id)
       .run();
-    return json({ ok: true });
+    await logAdminEvent(env, "admin_payment_reject", "rejected payment " + id, "payments/reject", { id, admin_note: note }, null, "admin:" + ip);
+    return json({ ok: true, id, status: "REJECTED", admin_note: note });
   }
   if (action === "keys/mint") {
     const email = String(payload.email || "").trim().toLowerCase();
@@ -2132,6 +3106,7 @@ async function handleAdmin(env, request, action) {
     return json({ ok: true, removed: intOrZero(result.meta && result.meta.changes) });
   }
   if (action === "packs") {
+    if (request.method !== "POST") return json({ ok: false, error: "method not allowed" }, 405);
     const packs = safeList(payload.packs);
     if (!packs.length) {
       return json({ ok: false, error: "packs array is required" }, 400);
@@ -2162,6 +3137,7 @@ async function handleAdmin(env, request, action) {
     }
     await env.DB.batch(statements);
     await cacheDelete(new Request("https://rentasweep.internal/packs/all", { method: "GET" }));
+    await logAdminEvent(env, "admin_packs_upload", "uploaded packs", "packs", { packs: statements.length, zones }, null, "admin:" + ip);
     return json({ ok: true, packs: statements.length, zones });
   }
   if (action === "broadcast") {
@@ -2186,16 +3162,19 @@ async function handleAdmin(env, request, action) {
     const decision = String(payload.decision || payload.status || "APPROVED").toUpperCase();
     const req = await env.DB.prepare("SELECT * FROM upgrade_requests WHERE id = ?").bind(id).first();
     if (!req) return json({ ok: false, code: "NOT_FOUND", message: "request not found" }, 404);
+    const note = String(payload.admin_note || "").slice(0, 500);
     if (decision === "APPROVED") {
       const plan = normalPlan(req.requested_plan || req.plan || "PRO");
       await env.DB.batch([
         env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(plan, req.user_id),
-        env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ? WHERE id = ?").bind(nowIso(), id),
+        env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id),
       ]);
-      return json({ ok: true, id, status: "APPROVED", plan });
+      await logAdminEvent(env, "admin_upgrades_resolve", "approved upgrade " + id, "upgrades/resolve", { id, plan, admin_note: note }, req.user_id, "admin:" + ip);
+      return json({ ok: true, id, status: "APPROVED", plan, admin_note: note });
     }
-    await env.DB.prepare("UPDATE upgrade_requests SET status = 'REJECTED', reviewed_at = ? WHERE id = ?").bind(nowIso(), id).run();
-    return json({ ok: true, id, status: "REJECTED" });
+    await env.DB.prepare("UPDATE upgrade_requests SET status = 'REJECTED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id).run();
+    await logAdminEvent(env, "admin_upgrades_resolve", "rejected upgrade " + id, "upgrades/resolve", { id, admin_note: note }, req.user_id, "admin:" + ip);
+    return json({ ok: true, id, status: "REJECTED", admin_note: note });
   }
   if (action === "qa/cleanup") {
     const like = "qa_%@rentagone.test";
@@ -2292,19 +3271,33 @@ function extractChannelLinks(html) {
 
 // ---------------------------------------------------------------- session helper
 
-async function sessionUser(env, request) {
-  const cookieHeader = request.headers.get("cookie") || "";
-  const match = cookieHeader.match(/rs_session=([^;]+)/);
-  const token = match ? match[1] : "";
-  const email = String(new URL(request.url).searchParams.get("email") || "").trim().toLowerCase();
-  if (!token || !email) return null;
-  const user = await findUser(env, email);
-  if (!user || String(user.status || "active") !== "active") return null;
+async function sessionUserDetailed(env, request) {
+  const token = cookieValue(request, "rs_session");
+  if (!token) return { code: "SESSION_MISSING", user: null };
+  const dot = token.indexOf(".");
+  if (dot <= 0) return { code: "SESSION_MISSING", user: null };
+  const id = intOrZero(token.slice(0, dot));
+  const provided = token.slice(dot + 1);
+  if (!id || !provided) return { code: "SESSION_MISSING", user: null };
+  let user = null;
+  try {
+    user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
+  } catch (err) {
+    user = null;
+  }
+  if (!user) return { code: "SESSION_MISSING", user: null };
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  if (!secret) return { code: "SESSION_MISSING", user: null };
   const tokenVersion = intOrZero(user.token_version) || 1;
   const expected = await hmacHex(secret, user.id + ":" + tokenVersion);
-  if (!constantEqual(expected, token)) return null;
-  return user;
+  if (!timingSafeEqual(expected, provided)) return { code: "TOKEN_ROTATED", user: null };
+  if (isAccountSuspended(user)) return { code: "ACCOUNT_SUSPENDED", user };
+  return { code: "", user };
+}
+
+async function sessionUser(env, request) {
+  const detail = await sessionUserDetailed(env, request);
+  return detail.code === "" ? detail.user : null;
 }
 
 function isManager(user) {
@@ -2457,11 +3450,7 @@ async function handleDncList(env, request) {
 async function handleLeadsBulk(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
-  let user = await sessionUser(env, request);
-  if (!user) {
-    const email = String(payload.email || "").trim().toLowerCase();
-    user = email ? await findUser(env, email) : null;
-  }
+  const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const ids = safeList(payload.ids).map((id) => intOrZero(id)).filter((id) => id > 0);
   const status = String(payload.status || "").trim();
@@ -2548,12 +3537,16 @@ async function handleAgencyProfile(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const plan = normalPlan(user.plan);
+  const webhooksEnabled = featureEnabled(user, "webhooks", true);
   const agencyName = String(payload.agency_name || user.agency_name || "").slice(0, 80);
   const agencyContact = String(payload.agency_contact || user.agency_contact || "").slice(0, 120);
   const bookingUrl = String(payload.booking_url || user.booking_url || "").slice(0, 300);
-  let webhookUrl = String(user.webhook_url || "");
+  let webhookUrl = webhooksEnabled ? String(user.webhook_url || "") : "";
   let apiKey = "";
   if (plan === "AGENCY" || plan === "OWNER") {
+    if (payload.webhook_url !== undefined && !webhooksEnabled) {
+      return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
+    }
     if (payload.webhook_url !== undefined) webhookUrl = String(payload.webhook_url || "").slice(0, 300);
     if (payload.rotate_api_key) {
       apiKey = "rk_" + randomHex(16);
@@ -2636,10 +3629,10 @@ async function handleProofCard(env, ctx, request, proofId) {
     return new Response(missingHtml, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
   }
   const owner = demoProof
-    ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com" }
-    : await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email FROM users WHERE id = ?").bind(lead.user_id).first();
+    ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com", feature_overrides_json: "{}" }
+    : await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email, feature_overrides_json FROM users WHERE id = ?").bind(lead.user_id).first();
   const plan = planOverride || normalPlan(owner && owner.plan);
-  const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
+  const paid = (plan === "PRO" || plan === "AGENCY" || plan === "OWNER") && featureEnabled(owner, "proof_branding", true);
   const suspended = String((owner && owner.status) || "active") !== "active";
   let flags = [];
   try { flags = JSON.parse(lead.defect_flags_json || "[]"); } catch (e) { flags = []; }
@@ -2704,21 +3697,13 @@ async function handleProofCard(env, ctx, request, proofId) {
 async function handleUpgradeRequest(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
-  const email = String(payload.email || "").trim().toLowerCase();
-  let user = email ? await findUser(env, email) : await sessionUser(env, request);
-  if (!user && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    try {
-      await env.DB.prepare(
-        "INSERT INTO users (email, name, plan, max_devices, token_version, status, referral_code, created_at) VALUES (?, '', 'FREE', 1, 1, 'active', ?, ?)"
-      ).bind(email, "RS-REF-" + randomHex(2).toUpperCase(), nowIso()).run();
-    } catch (err) {}
-    user = await findUser(env, email);
-  }
-  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "account not found" }, 404);
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "sign in to request an upgrade" }, 401);
   const plan = normalPlan(payload.plan || payload.requested_plan || "PRO");
   const method = String(payload.method || "").trim().toLowerCase().slice(0, 20);
   const transactionId = String(payload.transaction_id || payload.trx_id || "").trim().slice(0, 120);
-  const methods = paymentMethods(env);
+  const cfg = await runtimeConfig(env);
+  const methods = paymentMethods(env, cfg);
   if (transactionId) {
     const duplicate = await env.DB.prepare(
       "SELECT id FROM payments WHERE provider = ? AND trx_id = ?"
@@ -2748,6 +3733,7 @@ function webhookTarget(url) {
   try {
     const parsed = new URL(String(url || "").trim());
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (parsed.username || parsed.password) return "";
     if (isBlockedHost(parsed.hostname)) return "";
     return parsed.toString();
   } catch (err) {
@@ -2759,7 +3745,7 @@ function fireWebhook(ctx, url, payload) {
   const target = webhookTarget(url);
   if (!target || !ctx || !ctx.waitUntil) return false;
   ctx.waitUntil(
-    fetch(target, {
+    fetchWithSsrfGuard(target, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
@@ -2770,13 +3756,15 @@ function fireWebhook(ctx, url, payload) {
 
 // A referral pays out once, after the new user paired a device and completed a
 // first live sync. The cap is five credited referrals per account.
-async function creditReferral(env, user) {
+async function creditReferral(env, user, cfg) {
   if (!user || intOrZero(user.referral_credited) === 1) return false;
   const code = String(user.referred_by || "").trim();
   if (!code) return false;
   const referrer = await env.DB.prepare("SELECT * FROM users WHERE referral_code = ?").bind(code).first();
   if (!referrer || referrer.id === user.id) return false;
-  if (intOrZero(referrer.referrals_count) >= 5) return false;
+  const cap = Math.max(0, cfg ? intOrZero(cfg.REFERRAL_CAP) : RUNTIME_DEFAULTS.REFERRAL_CAP);
+  const bonus = Math.max(0, cfg ? intOrZero(cfg.REFERRAL_BONUS_UNLOCKS) : RUNTIME_DEFAULTS.REFERRAL_BONUS_UNLOCKS);
+  if (intOrZero(referrer.referrals_count) >= cap) return false;
   let devices = 0;
   try {
     const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ?").bind(user.id).first();
@@ -2792,11 +3780,11 @@ async function creditReferral(env, user) {
       env.DB.prepare(
         god
           ? "UPDATE users SET referrals_count = referrals_count + 1, god_bonus = god_bonus + 3 WHERE id = ?"
-          : "UPDATE users SET referrals_count = referrals_count + 1, bonus_unlocks = bonus_unlocks + 50 WHERE id = ?"
-      ).bind(referrer.id),
+          : "UPDATE users SET referrals_count = referrals_count + 1, bonus_unlocks = bonus_unlocks + ? WHERE id = ?"
+      ).bind(...(god ? [referrer.id] : [bonus, referrer.id])),
       env.DB.prepare(
         "INSERT OR IGNORE INTO referrals (referrer_user_id, referred_user_id, credit_kind, credit_amount, created_at) VALUES (?, ?, ?, ?, ?)"
-      ).bind(referrer.id, user.id, god ? "god_unlocks" : "unlocks", god ? 3 : 50, nowIso()),
+      ).bind(referrer.id, user.id, god ? "god_unlocks" : "unlocks", god ? 3 : bonus, nowIso()),
     ]);
   } catch (err) {
     return false;
@@ -2816,7 +3804,7 @@ async function fetchPageHtml(url) {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
-    const response = await fetch(target, {
+    const response = await fetchWithSsrfGuard(target, {
       headers: { "user-agent": "RentaSweep-OwnerHunt/7.2" },
       redirect: "follow",
       signal: controller.signal,
@@ -2833,8 +3821,12 @@ async function fetchPageHtml(url) {
 async function handleHuntOwner(env, ctx, request) {
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const cfg = await runtimeConfig(env);
   const plan = previewPlanFor(request, user);
-  const allowed = plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env));
+  if (!featureEnabled(user, "hunt_owner", true)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "Owner hunter is disabled for this account." }, 403);
+  }
+  const allowed = plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env, cfg));
   if (!allowed) return json({ ok: false, code: "TIER_LOCKED", message: "owner hunter is OWNER only" }, 403);
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
@@ -2898,6 +3890,9 @@ async function handleHuntOwner(env, ctx, request) {
 async function handlePushWebhook(env, ctx, request) {
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (!featureEnabled(user, "webhooks", true)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
+  }
   const plan = previewPlanFor(request, user);
   if (plan !== "AGENCY" && plan !== "OWNER") {
     return json({ ok: false, code: "TIER_LOCKED", message: "webhook push requires AGENCY or OWNER" }, 403);
@@ -2941,14 +3936,230 @@ async function handleReferrals(env, request) {
   } catch (err) {
     credits = [];
   }
+  const cfg = await runtimeConfig(env);
   return json({
     ok: true,
     code: String(user.referral_code || ""),
     count: intOrZero(user.referrals_count),
-    cap: 5,
+    cap: Math.max(0, intOrZero(cfg.REFERRAL_CAP)),
     credited: intOrZero(user.referrals_count) > 0,
     credits,
   });
+}
+
+// ---------------------------------------------------------------- user tools
+
+async function handleLeadsAddManual(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const cfg = await runtimeConfig(env);
+  const plan = previewPlanFor(request, user);
+  const quota = quotaFor(plan, user, cfg);
+  if (quota.remaining === 0) {
+    return json({ ok: false, code: "QUOTA_EXCEEDED", message: "Your quota is used up. Upgrade to unlock more leads." }, 403);
+  }
+  const rawUrl = String(payload.url || "").trim().slice(0, 500);
+  const targetUrl = rawUrl ? publicUrl(rawUrl) : "";
+  const businessName = String(payload.business_name || payload.name || "").trim().slice(0, 160) || (targetUrl ? normalizedDomain(targetUrl) : "");
+  if (!targetUrl && !businessName) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "url or business_name is required" }, 400);
+  }
+  const city = String(payload.city || payload.zone || "").trim().slice(0, 80);
+  const country = String(payload.country || "").trim().slice(0, 80);
+  const niche = String(payload.niche || "").trim().slice(0, 80);
+  const phone = String(payload.phone || "").trim().slice(0, 40);
+  const manualEmail = String(payload.email || "").trim().slice(0, 160);
+  let facts = {
+    site_url: "", fetched: false, http_status: null, ssl_ok: false, mobile_ready: false,
+    load_seconds: 0, conversion_path: "none", ad_pixels: [], schema_types: [], missing_ai_schema: true,
+  };
+  let html = "";
+  if (targetUrl) {
+    const live = await auditExternal(targetUrl);
+    facts = live.facts || facts;
+    html = live.html || "";
+    if (String(facts.error || "").startsWith("SSRF_BLOCKED")) {
+      return json({ ok: false, code: "INVALID_INPUT", message: "URL is not allowed" }, 400);
+    }
+  }
+  const preset = channelsForCountry(country);
+  const phoneInfo = classifyPhone(phone, country);
+  const phoneValue = phoneInfo.e164 || phone;
+  const links = facts.channel_links || {};
+  const primary = pickPrimaryChannel(links, preset, phoneInfo.type);
+  const verified = Object.keys(links);
+  const channels = Array.from(new Set([...verified, ...preset])).slice(0, 8);
+  const reception = isMobileType(phoneInfo.type) ? "" : phoneInfo.e164;
+  const secondary = String(payload.secondary_phone || "").trim().slice(0, 40);
+  const scored = scoreLead({
+    ...facts, name: businessName, business_name: businessName, niche, zone: city, country,
+    track: "Track B", primary_channel: primary, phone: phoneValue,
+  });
+  const audit = auditLead(
+    { ...facts, name: businessName, niche, zone: city, country, track: "Track B", primary_channel: primary, phone: phoneValue },
+    { html, dead_links: facts.dead_links }
+  );
+  const leadIsGod = scored.god === true || scored.tier_label === "GOD-TIER";
+  if (leadIsGod) {
+    const godLimit = godLimitFor(plan, user, cfg);
+    if (godLimit >= 0 && intOrZero(user.god_tier_used) >= godLimit) {
+      return json({ ok: false, code: "GOD_TIER_LIMIT", message: "GOD-TIER limit reached." }, 403);
+    }
+  }
+  const placeKey = String(payload.place_id || targetUrl || (businessName + "|" + city + "|" + phone).toLowerCase());
+  const placeHash = await sha256Hex(placeKey);
+  const proofId = "pf_" + placeHash.slice(0, 16);
+  const defects = defectList(scored).map((item) => ({ code: item[0], label: item[1] }));
+  for (const tag of audit.defects || []) {
+    if (!defects.some((d) => d.code === tag.code)) {
+      defects.push({ code: tag.code, label: String(tag.code || "").replace(/_/g, " ").toLowerCase() });
+    }
+  }
+  const branchId = intOrZero(user.branch_id) || null;
+  const now = nowIso();
+  const domain = normalizedDomain(targetUrl || facts.site_url || "");
+  const rating = parseFloat(facts.rating || payload.rating || 0) || 0;
+  const reviews = intOrZero(payload.reviews || payload.reviews_count || facts.reviews_count);
+  const columns = [
+    "user_id", "branch_id", "place_hash", "proof_id", "business_name", "niche", "country", "zone", "track",
+    "is_god_tier", "website", "normalized_domain", "phone", "primary_channel", "channels_json", "email", "rating",
+    "reviews_count", "friction_score", "defect_flags_json", "score_breakdown_json", "ttfb_ms", "tier", "capability_tier",
+    "leak_summary", "phone_type", "reception_number", "secondary_phone", "tech_stack", "outreach_url", "money_leak_summary",
+    "place_id", "status", "payload_json", "first_seen_at", "last_audited_at", "score_delta", "synced_at",
+  ];
+  const values = [
+    user.id, branchId, placeHash, proofId, businessName, niche, country, city, "Track B",
+    leadIsGod ? 1 : 0, String(facts.site_url || targetUrl || "").slice(0, 300), domain, String(phoneValue || "").slice(0, 40),
+    primary, JSON.stringify(channels), manualEmail, rating, reviews, intOrZero(scored.friction_score),
+    JSON.stringify(defects), JSON.stringify({ weights: DEFECT_WEIGHTS, audit_tags: audit.defect_codes || [], dead_links: audit.dead_links || [], tech_stack: audit.tech_stack || "" }),
+    intOrZero(facts.ttfb_ms), String(payload.tier || scored.tier || ""), String(scored.capability_tier || ""),
+    String(audit.money_leak_summary || scored.leak_summary || ""), String(phoneInfo.type || "UNKNOWN"), reception, secondary,
+    audit.tech_stack || "", audit.outreach_url || "", String(audit.money_leak_summary || ""), String(payload.place_id || placeHash).slice(0, 200),
+    "LOCKED", JSON.stringify({ ...scored, audit, manual: true }), now, now, 0, now,
+  ];
+  const updateColumns = columns.slice(1).map((col) => col + " = excluded." + col).join(", ");
+  await env.DB.prepare(
+    "INSERT INTO leads (" + columns.join(", ") + ") VALUES (" + columns.map(() => "?").join(", ") + ") " +
+      "ON CONFLICT(user_id, place_hash) DO UPDATE SET " + updateColumns
+  ).bind(...values).run();
+  await bumpUsage(env, user, plan, 1, leadIsGod ? 1 : 0);
+  const row = await env.DB.prepare("SELECT " + LEAD_SELECT_COLUMNS + " FROM leads WHERE user_id = ? AND place_hash = ?")
+    .bind(user.id, placeHash)
+    .first();
+  return json({
+    ok: true,
+    lead: row,
+    id: row ? row.id : null,
+    proof_id: proofId,
+    friction_score: intOrZero(scored.friction_score),
+    audit: {
+      friction_score: intOrZero(scored.friction_score),
+      leak_summary: audit.money_leak_summary || scored.leak_summary || "",
+      defect_codes: audit.defect_codes || [],
+      money_leaks: (audit.defects || []).map((d) => ({ code: d.code, impact: d.impact })),
+    },
+    quota: { plan, remaining: quota.remaining < 0 ? -1 : Math.max(0, quota.remaining - 1) },
+  });
+}
+
+async function handleLeadsDelete(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (!Array.isArray(payload.ids)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "ids array is required" }, 400);
+  }
+  if (payload.ids.length > 100) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "ids supports at most 100 items" }, 400);
+  }
+  const ids = Array.from(new Set(payload.ids.map((id) => intOrZero(id)).filter((id) => id > 0)));
+  if (!ids.length) return json({ ok: true, deleted: 0 });
+  const statements = ids.map((id) => env.DB.prepare("DELETE FROM leads WHERE id = ? AND user_id = ?").bind(id, user.id));
+  const results = await env.DB.batch(statements);
+  let deleted = 0;
+  for (const result of results || []) deleted += intOrZero(result.meta && result.meta.changes);
+  return json({ ok: true, deleted });
+}
+
+async function handleUpgradesMine(env, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const upgradeRequests = (await env.DB.prepare(
+    "SELECT * FROM upgrade_requests WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100"
+  ).bind(user.id).all()).results || [];
+  const payments = (await env.DB.prepare(
+    "SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100"
+  ).bind(user.id).all()).results || [];
+  return json({ ok: true, upgrade_requests: upgradeRequests, payments });
+}
+
+async function handleDeviceRevoke(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const deviceHash = String(payload.device_hash || payload.device_id || "").trim();
+  if (!deviceHash) return json({ ok: false, code: "INVALID_INPUT", message: "device_hash is required" }, 400);
+  const result = await env.DB.prepare(
+    "UPDATE devices SET revoked_at = ? WHERE user_id = ? AND (device_hash = ? OR device_id = ?) AND revoked_at IS NULL"
+  ).bind(nowIso(), user.id, deviceHash, deviceHash).run();
+  return json({ ok: true, revoked: intOrZero(result.meta && result.meta.changes) });
+}
+
+async function handleAuthProfile(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const name = String(payload.name || "").trim().slice(0, 80);
+  if (!name) return json({ ok: false, code: "INVALID_INPUT", message: "name is required" }, 400);
+  await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?").bind(name, user.id).run();
+  return json({ ok: true, email: user.email, name });
+}
+
+async function handleTestWebhook(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (!featureEnabled(user, "webhooks", true)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
+  }
+  const plan = previewPlanFor(request, user);
+  if (plan !== "AGENCY" && plan !== "OWNER") {
+    return json({ ok: false, code: "TIER_LOCKED", message: "webhook test requires AGENCY or OWNER" }, 403);
+  }
+  const target = webhookTarget(String(payload.url || user.webhook_url || "").trim());
+  if (!target) return json({ ok: false, code: "INVALID_INPUT", message: "a safe http or https webhook_url is required" }, 400);
+  const ping = { event: "webhook.test", timestamp: nowIso() };
+  try {
+    const response = await fetchWithSsrfGuard(target, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(ping),
+    });
+    return json({ ok: true, sent: true, status: response.status, ping });
+  } catch (err) {
+    const message = String(err && err.message ? err.message : err);
+    if (message.startsWith("SSRF_BLOCKED")) {
+      return json({ ok: false, code: "INVALID_INPUT", message: "blocked webhook host" }, 400);
+    }
+    return json({ ok: false, code: "WEBHOOK_FAILED", message: "webhook ping failed" }, 502);
+  }
 }
 
 // ---------------------------------------------------------------- router
@@ -2968,7 +4179,7 @@ function rateLimit(ip, key, limit, windowMs) {
   return entry.count <= limit;
 }
 
-import { indexHtml, workspaceHtml, hqHtml, notFoundHtml, pageHtml } from "./html_assets.js";
+import { indexHtml, workspaceHtml, hqHtml, notFoundHtml, pageHtml, staticAssets } from "./html_assets.js";
 import { installerSh as installerShAsset, installerPs1 as installerPs1Asset } from "./installer_assets.js";
 import {
   auditLead,
@@ -2987,35 +4198,109 @@ import {
   MONEY_LEAK_TEXT,
 } from "./audit_engine.js";
 
+async function enforceCsrf(env, request, path) {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) return null;
+  const cookie = request.headers.get("cookie") || "";
+  if (!/(?:^|;\s*)rs_session=/.test(cookie)) return null;
+  const secret = String(env.ADMIN_SECRET || "").trim();
+  const adminHeader = String(request.headers.get("x-admin-secret") || "").trim();
+  if (secret && adminHeader && timingSafeEqual(secret, adminHeader)) return null;
+  const url = new URL(request.url);
+  const signedRoutes = ["/api/leads/sync", "/api/ingest", "/api/leads/sync", "/api/dnc", "/api/session", "/api/score-and-filter"];
+  if (signedRoutes.includes(path)) {
+    if (String(url.searchParams.get("signature") || "").trim()) return null;
+    try {
+      const copy = request.clone();
+      const body = await copy.json();
+      if (body && String(body.signature || "").trim()) return null;
+    } catch (err) {}
+  }
+  const allowed = new Set();
+  try { allowed.add(new URL(request.url).origin); } catch (err) {}
+  if (env.PUBLIC_ORIGIN) {
+    try { allowed.add(new URL(String(env.PUBLIC_ORIGIN)).origin); } catch (err) {}
+  }
+  const reject = () => json({ ok: false, code: "CSRF_REJECTED", message: "Cross-site request rejected." }, 403);
+  const originHeader = String(request.headers.get("origin") || "").trim();
+  const refererHeader = String(request.headers.get("referer") || "").trim();
+  let source = "";
+  if (originHeader) {
+    try { source = new URL(originHeader).origin; } catch (err) { return reject(); }
+  } else if (refererHeader) {
+    try { source = new URL(refererHeader).origin; } catch (err) { return reject(); }
+  }
+  if (!source || !allowed.has(source)) return reject();
+  if (originHeader && refererHeader) {
+    try {
+      if (!allowed.has(new URL(refererHeader).origin)) return reject();
+    } catch (err) {
+      return reject();
+    }
+  }
+  return null;
+}
+
+async function applyApiBodyLimit(request, path) {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) return { request };
+  const maxBytes = path === "/api/admin/packs" ? 5 * 1024 * 1024 : 256 * 1024;
+  const declared = parseInt(request.headers.get("content-length") || "", 10);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return { response: json({ ok: false, code: "PAYLOAD_TOO_LARGE", message: "Request body too large." }, 413) };
+  }
+  let buffer = new ArrayBuffer(0);
+  try {
+    buffer = await request.arrayBuffer();
+  } catch (err) {
+    buffer = new ArrayBuffer(0);
+  }
+  if (buffer.byteLength > maxBytes) {
+    return { response: json({ ok: false, code: "PAYLOAD_TOO_LARGE", message: "Request body too large." }, 413) };
+  }
+  const init = { method: request.method, headers: request.headers };
+  if (buffer.byteLength > 0) init.body = buffer;
+  return { request: new Request(request.url, init) };
+}
+
 async function handleApi(env, ctx, request) {
   const url = new URL(request.url);
   const path = url.pathname;
+  const cfg = await runtimeConfig(env);
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method) && !path.startsWith("/api/admin") && cfg.MAINTENANCE_MODE) {
+    return json({ ok: false, code: "MAINTENANCE_MODE", message: "Service is under maintenance. Try again shortly." }, 503);
+  }
+  const csrfBlocked = await enforceCsrf(env, request, path);
+  if (csrfBlocked) return csrfBlocked;
 
   if (request.method === "GET" && path === "/api/health") {
-    return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "1.0.0") });
+    return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "1.1.0"), sandbox: "ok" });
   }
   if (request.method === "GET" && path === "/api/config") {
-    const proPrice = String(env.PRICE_PRO || "$29/mo");
-    const agencyPrice = String(env.PRICE_AGENCY || "$79/mo");
+    const proPrice = String(cfg.PRICE_PRO || "$29/mo");
+    const agencyPrice = String(cfg.PRICE_AGENCY || "$79/mo");
     const flags = {
-      PAYMENTS_ENABLED: String(env.PAYMENTS_ENABLED || "false") === "true",
-      PUBLIC_SIGNUP_ENABLED: String(env.PUBLIC_SIGNUP_ENABLED || "false") === "true",
+      PAYMENTS_ENABLED: cfg.PAYMENTS_ENABLED,
+      PUBLIC_SIGNUP_ENABLED: cfg.PUBLIC_SIGNUP_ENABLED,
       EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
-      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env),
+      HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     };
     return json({
       ok: true,
       brand: brandName(env),
-      latest_version: String(env.LATEST_VERSION || "1.0.0"),
-      support_email: String(env.SUPPORT_EMAIL || "support@rentasweep.com"),
-      payment_instructions: String(
-        env.PAYMENT_INSTRUCTIONS ||
-          "Send bKash or Nagad to the owner number, then submit the TRX ID in the portal Account panel."
-      ),
-      payment_methods: paymentMethods(env),
-      payment_rails: paymentRails(env),
+      latest_version: String(env.LATEST_VERSION || "1.1.0"),
+      support_email: String(cfg.SUPPORT_EMAIL || "rentasweep.app@gmail.com"),
+      payment_instructions: String(cfg.PAYMENT_INSTRUCTIONS || "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog."),
+      socials: {
+        ig: validSocialUrl(cfg.SOCIAL_IG_URL),
+        x: validSocialUrl(cfg.SOCIAL_X_URL),
+        tt: validSocialUrl(cfg.SOCIAL_TT_URL),
+        yt: validSocialUrl(cfg.SOCIAL_YT_URL),
+      },
+      payment_methods: paymentMethods(env, cfg),
+      payment_rails: paymentRails(env, cfg),
       checkout_url: String(env.CHECKOUT_URL || ""),
-      payments_enabled: String(env.PAYMENTS_ENABLED || "false") === "true",
+      payments_enabled: cfg.PAYMENTS_ENABLED,
+      maintenance_mode: cfg.MAINTENANCE_MODE,
+      update_notice: String(cfg.UPDATE_NOTICE || ""),
       // The v2 portal reads uppercase plan keys through RS.priceOf(). Lowercase
       // keys stay for older clients and billing config parity.
       prices: { FREE: "$0", PRO: proPrice, AGENCY: agencyPrice, pro: proPrice, agency: agencyPrice },
@@ -3046,7 +4331,7 @@ async function handleApi(env, ctx, request) {
       return handleSession(env, ctx, new Request(request.url, { method: "POST", body: JSON.stringify(body), headers: request.headers }));
     }
     if (action === "billing") {
-      return json({ ok: true, billing_config: billingConfig(env, "FREE") });
+      return json({ ok: true, billing_config: billingConfig(env, "FREE", cfg) });
     }
     if (action === "register" || action === "status") {
       const user = await findUser(env, body.email, body.license);
@@ -3069,12 +4354,12 @@ async function handleApi(env, ctx, request) {
       if (!user) return json({ ok: false, error: "user not found" }, 404);
       const plan = normalPlan(user.plan);
       const usage = await bumpUsage(env, user, plan, intOrZero(body.leads_used));
-      const quota = quotaFor(plan, { ...user, ...usage });
+      const quota = quotaFor(plan, { ...user, ...usage }, cfg);
       return json({
         ok: true,
         leads_used: usage.daily_used,
         sweeps_today: 0,
-        bound_devices: MAX_DEVICES,
+        bound_devices: deviceLimitFor(user, cfg),
         quota: { limit: quota.limit, remaining: quota.remaining },
       });
     }
@@ -3107,6 +4392,18 @@ async function handleApi(env, ctx, request) {
   if (request.method === "POST" && path === "/api/leads/push-webhook") {
     return handlePushWebhook(env, ctx, request);
   }
+  if (request.method === "POST" && path === "/api/leads/test-webhook") {
+    return handleTestWebhook(env, request);
+  }
+  if (request.method === "POST" && path === "/api/leads/add-manual") {
+    return handleLeadsAddManual(env, request);
+  }
+  if (request.method === "POST" && path === "/api/leads/delete") {
+    return handleLeadsDelete(env, request);
+  }
+  if (request.method === "GET" && path === "/api/leads/export") {
+    return handleLeadsExport(env, request);
+  }
   if (request.method === "GET" && path === "/api/referrals") {
     return handleReferrals(env, request);
   }
@@ -3118,6 +4415,9 @@ async function handleApi(env, ctx, request) {
   }
   if (request.method === "GET" && path === "/api/leads") {
     return handleLeadsList(env, request);
+  }
+  if (request.method === "GET" && path === "/api/upgrades/mine") {
+    return handleUpgradesMine(env, request);
   }
   if (request.method === "POST" && path === "/api/branches/mint") {
     return handleBranchMint(env, request);
@@ -3143,10 +4443,8 @@ async function handleApi(env, ctx, request) {
   if (request.method === "POST" && path === "/api/leads/status") {
     let payload = {};
     try { payload = await request.json(); } catch (e) { payload = {}; }
-    const email = String(payload.email || "").trim().toLowerCase();
-    let user = email ? await findUser(env, email) : null;
-    if (!user) user = await sessionUser(env, request);
-    if (!user) return json({ ok: false, error: "session not found" }, 403);
+    const user = await sessionUser(env, request);
+    if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
     const placeHash = String(payload.place_hash || "").trim();
     const proofId = String(payload.proof_id || "").trim();
     const status = String(payload.status || "").trim();
@@ -3194,6 +4492,9 @@ async function handleApi(env, ctx, request) {
     return handleSandbox(env, request);
   }
   // Auth routes
+  if (request.method === "POST" && path === "/api/auth/request-code") {
+    return handleRequestCode(env, request, cfg);
+  }
   if (request.method === "POST" && path === "/api/auth/signup") {
     return handleAuthSignup(env, request);
   }
@@ -3215,11 +4516,23 @@ async function handleApi(env, ctx, request) {
   if (request.method === "POST" && path === "/api/auth/device/poll") {
     return handleDevicePoll(env, request);
   }
+  if (request.method === "POST" && path === "/api/auth/device/revoke") {
+    return handleDeviceRevoke(env, request);
+  }
+  if (request.method === "POST" && path === "/api/auth/profile") {
+    return handleAuthProfile(env, request);
+  }
   if (request.method === "POST" && path === "/api/payments/submit") {
     return handlePaymentSubmit(env, request);
   }
   if (request.method === "POST" && path === "/api/webhooks/lemonsqueezy") {
     return handleLemonWebhook(env, request);
+  }
+  if (request.method === "POST" && path === "/api/admin/unlock") {
+    return handleAdminUnlock(env, request);
+  }
+  if (request.method === "POST" && path === "/api/admin/lock") {
+    return handleAdminLock(env, request);
   }
   if (path.startsWith("/api/admin/")) {
     const action = path.replace("/api/admin/", "");
@@ -3252,6 +4565,11 @@ export const __test = {
   normalizedDomain,
   extractChannelLinks,
   compilePitch,
+  timingSafeEqual,
+  featureEnabled,
+  godLimitFor,
+  deviceLimitFor,
+  isBlockedHost,
 };
 
 // Isolate-level memoized schema promise. It runs once per cold start and per
@@ -3260,7 +4578,7 @@ let schemaReadyPromise = null;
 let schemaReadyDb = null;
 
 const SCHEMA_STATEMENTS = [
-  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, revoked_at TEXT)",
   "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
@@ -3273,7 +4591,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS auth_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, email TEXT, code_hash TEXT NOT NULL, magic_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS device_codes (device_code TEXT PRIMARY KEY, code TEXT, user_code TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT, user_id INTEGER, approved_user_id INTEGER, approved_at TEXT, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT NOT NULL, created_at TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS upgrade_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, email TEXT, plan TEXT NOT NULL, requested_plan TEXT, contact_handle TEXT, note TEXT, transaction_id TEXT, method TEXT, status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT NOT NULL, reviewed_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS upgrade_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, email TEXT, plan TEXT NOT NULL, requested_plan TEXT, contact_handle TEXT, note TEXT, transaction_id TEXT, method TEXT, status TEXT NOT NULL DEFAULT 'PENDING', admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, reviewed_at TEXT)",
   "CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain)",
   "CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at)",
   "CREATE INDEX IF NOT EXISTS idx_leads_territory ON leads(user_id, branch_id, country, zone)",
@@ -3362,6 +4680,14 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE users ADD COLUMN monthly_used INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE users ADD COLUMN monthly_reset_at TEXT",
   "ALTER TABLE users ADD COLUMN allowed_countries TEXT DEFAULT ''",
+  "ALTER TABLE users ADD COLUMN custom_daily_limit INTEGER",
+  "ALTER TABLE users ADD COLUMN custom_monthly_limit INTEGER",
+  "ALTER TABLE users ADD COLUMN custom_god_limit INTEGER",
+  "ALTER TABLE users ADD COLUMN feature_overrides_json TEXT DEFAULT '{}'",
+  "ALTER TABLE users ADD COLUMN payout_hold INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN commission_pct REAL",
+  "ALTER TABLE users ADD COLUMN admin_notes TEXT DEFAULT ''",
+  "ALTER TABLE upgrade_requests ADD COLUMN admin_note TEXT DEFAULT ''",
   "ALTER TABLE leads ADD COLUMN status TEXT DEFAULT 'LOCKED'",
   "ALTER TABLE leads ADD COLUMN payload_json TEXT",
   "ALTER TABLE leads ADD COLUMN pipeline_status TEXT DEFAULT 'New'",
@@ -3469,8 +4795,16 @@ async function handleFetch(request, env, ctx) {
     if (request.method === "GET" && path === "/workspace/device") {
       return new Response(pageHtml["/device"], { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     }
-    if (path === "/admin.html" || path === "/admin") {
-      return Response.redirect(new URL("/hq", url).toString(), 301);
+    if (request.method === "GET" && (path === "/hq" || path === "/hq.html" || path === "/admin" || path === "/admin.html")) {
+      const vault = await sessionUserDetailed(env, request);
+      if (!vault.user || vault.code || normalPlan(vault.user.plan) !== "OWNER") {
+        const brand = brandName(env);
+        const cloaked = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
+        return new Response(cloaked, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (path === "/admin" || path === "/admin.html") {
+        return Response.redirect(new URL("/hq", url).toString(), 301);
+      }
     }
 
     if (request.method === "GET" && path.startsWith("/p/")) {
@@ -3512,7 +4846,8 @@ async function handleFetch(request, env, ctx) {
           return new Response(JSON.stringify({ ok: false, code: "RATE_LIMITED", message: "too many requests", retry_after: 60 }), { status: 429, headers });
         }
       }
-      const response = await handleApi(env, ctx, request);
+      const limited = await applyApiBodyLimit(request, path);
+      const response = limited.response || await handleApi(env, ctx, limited.request);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(corsHeaders(env, request))) {
         headers.set(key, value);
@@ -3531,10 +4866,14 @@ async function handleFetch(request, env, ctx) {
     let html = null;
     if (path === "/" || path === "") html = indexHtml;
     else if (path === "/workspace") html = workspaceHtml;
-    else if (path === "/hq") html = hqHtml;
+    else if (path === "/hq" || path === "/hq.html") html = hqHtml;
     else if (request.method === "GET" && pageHtml && Object.prototype.hasOwnProperty.call(pageHtml, path)) html = pageHtml[path];
     if (html !== null) {
       return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (request.method === "GET" && staticAssets && Object.prototype.hasOwnProperty.call(staticAssets, path)) {
+      const asset = staticAssets[path];
+      return new Response(asset.body, { status: 200, headers: { "content-type": asset.type, "cache-control": "no-store" } });
     }
     // Static assets via ASSETS binding.
     if (env.ASSETS) {
