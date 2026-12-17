@@ -1,144 +1,21 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>(function(){try{var d=document.documentElement,s=localStorage,t=s.getItem('rs_theme')||s.getItem('rs_theme_base');if(t!=='dark')t='light';d.setAttribute('data-theme',t);d.setAttribute('data-base',t);d.style.colorScheme=t;d.style.backgroundColor=t==='dark'?'#09090B':'#EEF1F6';}catch(e){var r=document.documentElement;r.setAttribute('data-theme','light');r.setAttribute('data-base','light');r.style.backgroundColor='#EEF1F6';}})();</script>
-<title>Privacy | RentaSweep</title>
-<meta name="description" content="How RentaSweep by RENTAGONE handles account data, public business data, cookies, Do Not Contact requests and deletion.">
-<meta name="robots" content="index, follow">
-<meta name="theme-color" content="#EEF1F6">
-<meta name="color-scheme" content="light dark">
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy | RentaSweep</title>
 <style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
+<script>try{var t=localStorage.getItem('rs_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
-</head><body class="has-dock">
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="rs-top">
-  <div class="rs-top-in">
-    <a class="rs-brand" href="/" aria-label="RentaSweep home">
-      <img class="brand-logo" src="/logo.svg" alt="RentaSweep" width="28" height="28">
-      <span class="rs-brand-name" data-brand>RentaSweep</span>
-      <span class="rs-vpill">v1.0.0</span>
-    </a>
-    <nav class="rs-links" aria-label="Primary">
-      <a href="/#audit">Live Audit</a>
-      <a href="/#cli">CLI</a>
-      <a href="/#pricing">Pricing</a>
-      <a href="/docs">Docs</a>
-    </nav>
-    <div class="rs-actions">
-      <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
-      <a class="rs-signin" href="/login">Sign in</a>
-      <a class="rs-cta" href="/signup">Start Free</a>
-      <button class="rs-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    </div>
-  </div>
-</header>
-<dialog class="rs-drawer" id="menu-dlg" aria-labelledby="menu-title">
-  <div class="rs-drawer-in">
-    <div class="rs-drawer-head">
-      <a class="rs-brand" href="/" aria-label="RentaSweep home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="rs-brand-name" data-brand>RentaSweep</span></a>
-      <button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button>
-    </div>
-    <a class="rs-drawer-link" href="/#audit">Live Audit</a>
-    <a class="rs-drawer-link" href="/#cli">CLI Installer</a>
-    <a class="rs-drawer-link" href="/#pricing">Pricing</a>
-    <a class="rs-drawer-link" href="/docs">Docs</a>
-    <a class="rs-drawer-link" href="/status">Status</a>
-    <a class="rs-drawer-link" href="/changelog">Changelog</a>
-    <div class="rs-theme-row"><span>Appearance</span><button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button></div>
-    <div class="rs-drawer-row">
-      <a class="rs-cta rs-cta-ghost" href="/login">Sign in</a>
-      <a class="rs-cta" href="/workspace">Workspace</a>
-    </div>
-  </div>
-</dialog>
-<main id="main">
-<div class="rs-shell">
-  <div class="rs-doc-grid" style="grid-template-columns:1fr">
-    <div class="rs-editorial" style="width:100%"><article class="rs-prose">
-<p class="eyebrow">Legal</p>
+<link rel="icon" href="/icon.svg">
+</head>
+<body>
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><nav class="row"><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><button class="btn" id="theme" type="button">Theme</button></nav></header>
+<main class="rs-main">
 <h1>Privacy policy</h1>
-<p class="lede">RentaSweep is operated by RENTAGONE. This page explains what the service stores, why, and how businesses and users can ask for changes. It is written in plain language and applies to the website, the workspace and the command line client.</p>
-
-<h2 id="scope">What this service does</h2>
-<p>RentaSweep helps agencies find local businesses and check their public websites. It works on public business information: names, listed phone numbers, public website addresses, ratings, and technical facts about a website such as speed, security and contact options. It does not read private messages or private accounts.</p>
-
-<h2 id="collect">What we store</h2>
-<h3>Account data</h3>
-<ul>
-  <li>Your email address, plan, device identifiers and the time a device was last seen.</li>
-  <li>Usage counters for your quota, and the settings you save such as agency name, contact and booking link.</li>
-  <li>Upgrade requests: plan, payment method and the transaction id you enter. We do not receive card numbers.</li>
-</ul>
-<h3>Lead data</h3>
-<ul>
-  <li>Public business details that your scans find, the audit results, and the notes, status and deal value you add yourself.</li>
-  <li>Proof card views: a count and the time of the last view. Visitor addresses are not shown to you.</li>
-</ul>
-<h3>On your device</h3>
-<ul>
-  <li>A sign in cookie named <code>rs_session</code>, so the workspace knows you are signed in.</li>
-  <li>Browser storage for your email, theme, accent, sound setting, recent audits and a saved lead. You can clear it from the <a href="/logout">sign out page</a>.</li>
-  <li>The command line client keeps an account file and a local outbox on your machine.</li>
-</ul>
-<p>This site sets no advertising cookies. Fonts are loaded from Google Fonts, which receives your browser's request for them.</p>
-
-<h2 id="use">How we use it</h2>
-<ul>
-  <li>To run the service, apply plan limits, and keep sessions secure.</li>
-  <li>To verify manual payments and activate plans.</li>
-  <li>To prevent abuse, including rate limiting and blocking unsafe audit targets.</li>
-  <li>To send you codes, magic links and service messages. We do not sell personal data.</li>
-</ul>
-
-<h2 id="share">Who sees it</h2>
-<p>Your leads and notes are visible to you and to the team members and branches you invite. If you set a webhook, synced leads are sent to the address you chose. Infrastructure providers process data on our behalf to host the service. We disclose data when the law requires it.</p>
-
-<h2 id="dnc">Do Not Contact and business opt out</h2>
-<p>A business listed in RentaSweep can ask to be left alone. When an agency or RENTAGONE receives such a request, the domain and phone are added to a Do Not Contact list. Suppressed entries are skipped at every later sync, in every workspace that uses the shared list, and cannot be pitched through the service. To ask for suppression, tell the agency that contacted you, or email <a href="mailto:support@rentasweep.com">support@rentasweep.com</a> with the business name, website and phone number. Agencies using the service must honour these requests and the rules that apply to their own outreach.</p>
-
-<h2 id="retention">Keeping and deleting data</h2>
-<p>Account and lead data is kept while the account is active. You can ask for your account and leads to be deleted, and for a copy of your data in a standard file. The workspace export buttons give you your leads as CSV or JSON at any time. Send deletion or access requests to <a href="mailto:support@rentasweep.com">support@rentasweep.com</a> from the email address on the account. We answer within 30 days.</p>
-
-<h2 id="security">Security</h2>
-<p>Requests from the command line client are signed and checked for replay. Sign in codes and magic links expire after 15 minutes and work once. No system is perfectly secure, so keep your devices and secrets safe and tell us if you suspect a problem.</p>
-
-<h2 id="changes">Changes</h2>
-<p>When this policy changes, the new version appears on this page and the <a href="/changelog">changelog</a> notes it. Questions about privacy or this policy can be sent to <a href="mailto:support@rentasweep.com">support@rentasweep.com</a>.</p>
-</article></div>
-  </div>
-</div>
+<h2>What this service does</h2><p>RentaSweep audits public business websites and helps you track outreach.</p><h2>What we store</h2><p>Account data: email, name, plan and paired devices. Lead data: business details, audit findings, your statuses, notes and deal values. On your device: your email, theme, a pending audit and any discovery API key you save.</p><h2>How we use it</h2><p>To run your workspace, enforce plan limits, secure accounts and handle payments.</p><h2>Who sees it</h2><p>You and the service operator. Anyone with a Proof Card link can view that card. Data goes to a webhook only if you set one up. Our hosting and payment providers process data to run the service.</p><h2>Do Not Contact and business opt out</h2><p>A business can ask to be removed by emailing <a href="mailto:rentasweep.app@gmail.com" data-support-email>rentasweep.app@gmail.com</a>.</p><h2>Keeping and deleting data</h2><p>You can delete leads in your workspace. To delete your account, email <a href="mailto:rentasweep.app@gmail.com" data-support-email>rentasweep.app@gmail.com</a>.</p><h2>Security</h2><p>Sessions use secure, HTTP-only cookies. No system is risk free.</p><h2>Changes</h2><p>We post updates on this page. We give 14 days notice before material terms changes take effect.</p>
 </main>
-<footer class="rs-footer">
-  <div class="rs-shell">
-    <div class="rs-foot-grid">
-      <div>
-        <a class="rs-foot-brand" href="/"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="rs-brand-name" data-brand>RentaSweep</span></a>
-        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
-      </div>
-      <div><h3>Product</h3><ul><li><a href="/#audit">Live Audit</a></li><li><a href="/#cli">CLI Installer</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs">Docs</a></li></ul></div>
-      <div><h3>Resources</h3><ul><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li><li><a href="/workspace">Workspace</a></li><li><a href="/device">Approve a device</a></li></ul></div>
-      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></li></ul></div>
-    </div>
-    <p class="rs-foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
-  </div>
-</footer>
-<nav class="rs-dock" aria-label="Quick navigation">
-  <a href="/#audit"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Audit</span></a>
-  <a href="/#cli"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>CLI</span></a>
-  <a href="/#pricing"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h16v12H4zM4 11h16M8 7V5h8v2"/></svg><span>Plans</span></a>
-  <a href="/workspace"><svg height="18" width="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg><span>Workspace</span></a>
-</nav>
-<noscript><p class="rs-notice">JavaScript is required for this page.</p></noscript>
+<footer class="rs-foot"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:rentasweep.app@gmail.com" data-support-email>rentasweep.app@gmail.com</a><span data-socials hidden><a href="https://instagram.com/" data-social="ig" hidden rel="noopener">Instagram</a> <a href="https://x.com/" data-social="x" hidden rel="noopener">X</a> <a href="https://tiktok.com/" data-social="tt" hidden rel="noopener">TikTok</a> <a href="https://youtube.com/" data-social="yt" hidden rel="noopener">YouTube</a></span></footer>
 <script src="/ui.js"></script>
-
 </body>
 </html>
