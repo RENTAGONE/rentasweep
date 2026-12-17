@@ -16,6 +16,17 @@ PAGES = {
 }
 NAMED = [("index.html", "indexHtml"), ("workspace.html", "workspaceHtml"),
          ("hq.html", "hqHtml"), ("404.html", "notFoundHtml")]
+STATIC = {
+    "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
+    "/lists.js": ("lists.js", "text/javascript; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/logo-lockup.svg": ("logo-lockup.svg", "image/svg+xml"),
+    "/og-card.svg": ("og-card.svg", "image/svg+xml"),
+}
 BASE = "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download"
 
 
@@ -31,6 +42,11 @@ def main():
     lines.append("export const pageHtml = {")
     for path, filename in PAGES.items():
         lines.append("  %s: %s," % (json.dumps(path), json.dumps(read(os.path.join(PUB, filename)), ensure_ascii=False)))
+    lines.append("};")
+    lines.append("export const staticAssets = {")
+    for path, (filename, ctype) in STATIC.items():
+        lines.append("  %s: { type: %s, body: %s }," % (
+            json.dumps(path), json.dumps(ctype), json.dumps(read(os.path.join(PUB, filename)), ensure_ascii=False)))
     lines.append("};")
     with open(os.path.join(SRC, "html_assets.js"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
