@@ -93,7 +93,7 @@ const TYPES = {
   ".xml": "application/xml; charset=utf-8",
 };
 
-const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/workspace/device"]);
+const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/workspace/device", "/hq", "/hq.html", "/admin", "/admin.html"]);
 
 function isWorkerPath(pathname) {
   return pathname.startsWith("/api/") || pathname.startsWith("/p/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
@@ -133,7 +133,7 @@ const server = createServer(async (req, res) => {
       });
       const response = await worker.fetch(request, env, { waitUntil() {} });
       // If worker returns 404 for clean routes that map to static files, fall back
-      if (response.status === 404 && (url.pathname === "/" || url.pathname === "/workspace" || url.pathname === "/hq")) {
+      if (response.status === 404 && (url.pathname === "/" || url.pathname === "/workspace")) {
         const file = staticFile(url.pathname);
         if (file) {
           const data = readFileSync(file);
