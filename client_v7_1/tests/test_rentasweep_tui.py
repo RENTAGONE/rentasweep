@@ -636,12 +636,13 @@ class WiredFrontendTests(unittest.TestCase):
         terms = self.read("public/terms.html")
         docs = self.read("public/docs.html")
         workspace = self.read("public/workspace.html")
-        self.assertIn("support@rentasweep.com", privacy)
-        self.assertIn("support@rentasweep.com", terms)
+        self.assertIn("rentasweep.app@gmail.com", privacy)
+        self.assertIn("rentasweep.app@gmail.com", terms)
         self.assertIn("Refund policy", terms)
-        for text in (docs, workspace):
-            self.assertIn("~/.rentasweep/venv", text)
-            self.assertIn("~/.local/bin/rentasweep", text)
+        self.assertIn("--city", docs)
+        self.assertIn("CLI Command Builder", docs)
+        self.assertIn("/lists.js", workspace)
+        self.assertIn("cli-code", workspace)
 
     def test_tui_signing_matches_worker_inputs(self):
         worker = self.read("src/worker.js")
