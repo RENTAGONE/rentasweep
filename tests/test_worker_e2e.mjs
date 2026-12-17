@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../cloudflare_app/src/worker.js";
 import { auditLead, classifyPhone, extractOwnerCandidates, hasPackPreset, rankChannels } from "../cloudflare_app/src/audit_engine.js";
-import { workspaceHtml, hqHtml, pageHtml } from "../cloudflare_app/src/html_assets.js";
+import { indexHtml, workspaceHtml, hqHtml, pageHtml } from "../cloudflare_app/src/html_assets.js";
 import { makeD1, openDatabase, seedPacks } from "./lib/d1_sqlite.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -70,10 +70,14 @@ async function signed(body) {
 async function request(env, path, options = {}) {
   const url = HOST + path;
   const pending = [];
+  const headers = { ...(options.headers || {}) };
+  if (!options.noOrigin && !Object.prototype.hasOwnProperty.call(headers, "origin")) {
+    headers.origin = HOST;
+  }
   const response = await worker.fetch(
     new Request(url, {
       method: options.method || "GET",
-      headers: options.headers || {},
+      headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     }),
     env,
@@ -586,7 +590,7 @@ async function score(leads) {
 
 async function cookieFor(email) {
   const u = db.prepare("SELECT id, token_version FROM users WHERE email = ?").get(email);
-  return "rs_session=" + (await __test.hmacHex(SECRET, u.id + ":" + (u.token_version || 1)));
+  return "rs_session=" + u.id + "." + (await __test.hmacHex(SECRET, u.id + ":" + (u.token_version || 1)));
 }
 
 {
@@ -703,7 +707,7 @@ async function cookieFor(email) {
   // Upgrades request path.
   const up = await request(env, "/api/upgrades/request", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: ownerCookie },
     body: { email: ownerEmail, plan: "AGENCY" },
   });
   check("upgrade request stored", up.status === 200, String(up.status));
@@ -772,14 +776,14 @@ async function cookieFor(email) {
 
   const pitched = await request(env, "/api/leads/status", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-preview-tier": "FREE" },
+    headers: { "content-type": "application/json", cookie: v72Cookie, "x-preview-tier": "FREE" },
     body: { email: v72Email, place_hash: placeHash, status: "Pitched" },
   });
   const pitchedData = await pitched.json();
   check("pitch schedules Day 2 follow up", pitched.status === 200 && pitchedData.followup_step === 1 && Boolean(pitchedData.next_followup_at), JSON.stringify(pitchedData));
   const step2 = await request(env, "/api/leads/status", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: v72Cookie },
     body: { email: v72Email, place_hash: placeHash, status: "Pitched", advance_followup: true },
   });
   const step2Data = await step2.json();
@@ -801,7 +805,7 @@ async function cookieFor(email) {
 
   const upg = await request(env, "/api/upgrades/request", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: v72Cookie },
     body: { email: v72Email, plan: "PRO", method: "bkash", transaction_id: "TXN-V72" },
   });
   const upgData = await upg.json();
@@ -950,7 +954,7 @@ async function cookieFor(email) {
     check("ui.js shares sniper labels", ui.includes("'AD BURN'") && ui.includes("'RICH NO SITE'") && ui.includes("'DIRECT MOBILE'") && ui.includes("'RECEPTION'"));
     const ws = readFileSync(join(publicDir, "workspace.html"), "utf8");
     check("workspace pre-fills the pair code", ws.includes("state.pendingCode") && ws.includes("openCliPairing") && ws.includes("RS-[A-Z0-9]{3,8}"));
-    check("workspace focuses Approve after the code arrives", ws.includes("qs('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
+    check("workspace focuses Approve after the code arrives", ws.includes("$('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
     check("workspace calls the real device approval endpoint", ws.includes("/api/auth/device/approve"));
     check("workspace renders config payment rails", ws.includes("up-pay") && ws.includes("RS.config()") && ws.includes("RS.paymentRails"));
   }
@@ -1064,7 +1068,7 @@ async function cookieFor(email) {
   check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
   check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
   const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
-  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && String(r.note).includes("Live number via support@rentasweep.com")), JSON.stringify(emptyRails));
+  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && String(r.note).includes("Live number via rentasweep.app@gmail.com")), JSON.stringify(emptyRails));
   const railEnv = { ...env, PAY_BKASH_NUMBER: "", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
   const railRes = await request(railEnv, "/api/config");
   const railData = await railRes.json();
@@ -1109,14 +1113,14 @@ async function cookieFor(email) {
     headers: { "content-type": "application/json" },
     body: { user_code: startBData.user_code, email: v2Email },
   });
-  check("device approve works right after inline sign in", approveB.status === 200 && (await approveB.json()).approved === true);
+  check("device approve without a session is rejected", approveB.status === 401 && (await approveB.json()).ok === false);
 
   // Clean HTML routes resolve to the server-rendered template snapshots and
   // unknown paths get the branded 404.
   const cleanRoutes = {
     "/login": pageHtml["/login"], "/signup": pageHtml["/signup"], "/verify": pageHtml["/verify"],
     "/logout": pageHtml["/logout"], "/device": pageHtml["/device"], "/workspace": workspaceHtml,
-    "/hq": hqHtml, "/docs": pageHtml["/docs"], "/changelog": pageHtml["/changelog"],
+    "/docs": pageHtml["/docs"], "/changelog": pageHtml["/changelog"],
     "/status": pageHtml["/status"], "/privacy": pageHtml["/privacy"], "/terms": pageHtml["/terms"],
   };
   let cleanOk = true;
@@ -1128,7 +1132,7 @@ async function cookieFor(email) {
       console.log("route mismatch", cleanPath, res.status);
     }
   }
-  check("all twelve clean HTML paths serve their matching template", cleanOk);
+  check("all eleven public clean HTML paths serve their matching template", cleanOk);
   const missing = await request(env, "/this-route-does-not-exist");
   const missingBody = await missing.text();
   check("unknown route serves the branded 404 page", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep"), missingBody.slice(0, 120));
@@ -1155,8 +1159,8 @@ async function cookieFor(email) {
   // Legal copy carries a real support email and explicit refund terms.
   const privacy = pageHtml["/privacy"];
   const terms = pageHtml["/terms"];
-  check("privacy lists the support email", privacy.includes("support@rentasweep.com"));
-  check("terms lists the support email", terms.includes("support@rentasweep.com"));
+  check("privacy lists the support email", privacy.includes("rentasweep.app@gmail.com") && privacy.includes("data-support-email"));
+  check("terms lists the support email", terms.includes("rentasweep.app@gmail.com") && terms.includes("data-support-email"));
   check("terms carry an explicit refund policy", terms.includes("Refund policy") && terms.includes("14 days") && terms.includes("7 days") && terms.includes("10 business days"));
 
   // Source hygiene checks need the v2 frontend files. They run in the full
@@ -1167,18 +1171,20 @@ async function cookieFor(email) {
     for (const name of publicFiles) {
       const text = readFileSync(join(publicDir, name), "utf8");
       if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
-      if (/linear-gradient|radial-gradient|conic-gradient/i.test(text)) { clean = false; console.log("gradient", name); }
-      if (/#10b981/i.test(text)) { clean = false; console.log("old green", name); }
-      if (/<select[\s>]/i.test(text)) { clean = false; console.log("native select", name); }
-      if (/(^|[^A-Za-z0-9_$])(alert|confirm|prompt)\s*\(/i.test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
-      if (text.toLowerCase().includes("renta" + "scout") || /\bfiber\b/i.test(text)) { clean = false; console.log("banned word", name); }
+      if (new RegExp("linear" + "-gradient|radial" + "-gradient|conic" + "-gradient", "i").test(text)) { clean = false; console.log("gradient", name); }
+      if (new RegExp("#" + "10b981", "i").test(text)) { clean = false; console.log("old green", name); }
+      if (new RegExp("<" + "select[\\s>]", "i").test(text)) { clean = false; console.log("native select", name); }
+      if (new RegExp("(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + ")\\s*\\(", "i").test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
+      if (text.toLowerCase().includes("renta" + "scout") || new RegExp("\\b" + "fi" + "ber" + "\\b", "i").test(text)) { clean = false; console.log("banned word", name); }
     }
     check("v2 frontend is free of banned markup, dashes and old brand", clean);
     const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
     check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
     const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
     check("device page calls the same approval endpoint", devicePage.includes("/api/auth/device/approve"));
-    check("ui.js sends the session email on every API call", uiSource.includes("url.pathname.indexOf('/api/') === 0"));
+    check("ui.js relies on the session cookie and never appends email", uiSource.includes("credentials:'same-origin'") && !uiSource.includes("searchParams.set('email'"));
+    const listsSource = readFileSync(join(publicDir, "lists.js"), "utf8");
+    check("lists.js exports 46 market hubs", (listsSource.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 46);
   } else {
     console.log("note: cloudflare_app/public not present, frontend source checks skipped");
   }
@@ -1317,7 +1323,7 @@ async function cookieFor(email) {
   const envOpen = { ...env, PUBLIC_SIGNUP_ENABLED: "true" };
   const devPage = await request(env, "/workspace/device?code=RS-1234");
   const devHtml = await devPage.text();
-  check("/workspace/device?code=RS-1234 serves HTTP 200", devPage.status === 200 && devHtml.includes("Approve a device") && devHtml.includes("device-form"), String(devPage.status));
+  check("/workspace/device?code=RS-1234 serves HTTP 200", devPage.status === 200 && devHtml.includes("Approve a device") && devHtml.includes("code-readout"), String(devPage.status));
   const startRes = await request(env, "/api/auth/device/start", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.50" },
@@ -1331,19 +1337,30 @@ async function cookieFor(email) {
     body: { user_code: startData.user_code, email: oneEmail },
   });
   const approveData = await approveRes.json();
-  const approveCookie = String(approveRes.headers.get("set-cookie") || "");
   check(
-    "one tap device approve creates a FREE account and session cookie",
-    approveRes.status === 200 && approveData.ok === true && approveData.approved === true && approveData.email === oneEmail && approveData.plan === "FREE" && approveCookie.includes("rs_session="),
+    "unauthenticated body.email cannot approve a device or create an account",
+    approveRes.status === 401 && approveData.ok === false && !db.prepare("SELECT id FROM users WHERE email = ?").get(oneEmail),
     JSON.stringify(approveData)
   );
+  const oneSignup = await request(envOpen, "/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.53" },
+    body: { email: oneEmail },
+  });
+  const oneCookie = String(oneSignup.headers.get("set-cookie") || "").split(";")[0];
+  const approveAuth = await request(envOpen, "/api/auth/device/approve", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: oneCookie, "cf-connecting-ip": "198.51.100.51" },
+    body: { user_code: startData.user_code },
+  });
+  check("signed-in session approves a device", approveAuth.status === 200 && (await approveAuth.json()).approved === true, String(approveAuth.status));
   const pollRes = await request(envOpen, "/api/auth/device/poll", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.52" },
     body: { device_code: startData.device_code },
   });
   const pollData = await pollRes.json();
-  check("one tap approve wakes the CLI poll", pollRes.status === 200 && pollData.status === "approved" && pollData.email === oneEmail && pollData.plan === "FREE", JSON.stringify(pollData));
+  check("approved device wakes the CLI poll", pollRes.status === 200 && pollData.status === "approved" && pollData.email === oneEmail && pollData.plan === "FREE", JSON.stringify(pollData));
 }
 
 {
@@ -1356,6 +1373,740 @@ async function cookieFor(email) {
   check("branch summary authenticates with x-admin-secret", adminSummary.status === 200 && adminSumData.ok === true && Array.isArray(adminSumData.branches), JSON.stringify(adminSumData).slice(0, 140));
   const noAuthSummary = await request(env, "/api/branches/summary");
   check("branch summary without auth stays 401", noAuthSummary.status === 401, String(noAuthSummary.status));
+}
+
+// -------------------------------------- v1.1.0 backend control plane
+
+{
+  // Runtime config overrides, validation and public read paths.
+  const cfgIp = "203.0.113.201";
+  const adminCfgHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": cfgIp };
+  const badType = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: { FREE_DAILY_CAP: "abc" },
+  });
+  check("admin config rejects wrong type", badType.status === 400 && (await badType.json()).code === "INVALID_INPUT");
+  const unknownCfg = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: { NOT_A_CONFIG_KEY: true },
+  });
+  check("admin config rejects unknown key", unknownCfg.status === 400 && (await unknownCfg.json()).code === "INVALID_INPUT");
+  const setCfg = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: {
+      FREE_DAILY_CAP: 2,
+      PRICE_PRO: "$39/mo",
+      PRICE_AGENCY: "$99/mo",
+      PAYMENTS_ENABLED: true,
+      PAY_BKASH_NUMBER: "01700000000",
+      UPDATE_NOTICE: "Config notice",
+      DEFAULT_MAX_DEVICES: 4,
+      PRO_GOD_CAP: 5,
+      AGENCY_GOD_CAP: 7,
+      REFERRAL_CAP: 3,
+      REFERRAL_BONUS_UNLOCKS: 25,
+    },
+  });
+  const setCfgData = await setCfg.json();
+  check("admin config accepts typed overrides", setCfg.status === 200 && setCfgData.ok === true && setCfgData.overrides.FREE_DAILY_CAP === 2 && Array.isArray(setCfgData.changed), JSON.stringify(setCfgData).slice(0, 180));
+  const getCfg = await request(env, "/api/admin/config", { headers: { "x-admin-secret": ADMIN, "cf-connecting-ip": cfgIp } });
+  const getCfgData = await getCfg.json();
+  check("GET admin config returns overrides and effective config", getCfg.status === 200 && getCfgData.overrides.PRICE_PRO === "$39/mo" && getCfgData.config.MAINTENANCE_MODE === false, JSON.stringify(getCfgData).slice(0, 180));
+  const pubCfg = await request(env, "/api/config");
+  const pubCfgData = await pubCfg.json();
+  check("public config reads live runtime price and payment rail", pubCfgData.prices.PRO === "$39/mo" && pubCfgData.prices.AGENCY === "$99/mo" && pubCfgData.payment_methods.bkash.number === "01700000000" && pubCfgData.payments_enabled === true && pubCfgData.update_notice === "Config notice", JSON.stringify({ prices: pubCfgData.prices, bkash: pubCfgData.payment_methods.bkash }));
+  const cfgEmail = "cfg_" + Date.now() + "@rentagone.test";
+  const cfgProv = await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: { email: cfgEmail, plan: "FREE" },
+  });
+  const cfgProvData = await cfgProv.json();
+  check("DEFAULT_MAX_DEVICES runtime override applies to new provision", cfgProv.status === 200 && cfgProvData.max_devices === 4, JSON.stringify(cfgProvData).slice(0, 180));
+  const cfgCookie = await cookieFor(cfgEmail);
+  const cfgMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(cfgEmail), { headers: { cookie: cfgCookie } });
+  const cfgMeData = await cfgMe.json();
+  check("FREE_DAILY_CAP runtime override changes quota limit", cfgMe.status === 200 && cfgMeData.quota.limit === 2 && cfgMeData.quota_limit === 2 && cfgMeData.max_devices === 4, JSON.stringify({ quota: cfgMeData.quota, max: cfgMeData.max_devices }));
+
+  const maintOn = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: { MAINTENANCE_MODE: true },
+  });
+  check("MAINTENANCE_MODE can be enabled live", maintOn.status === 200 && (await maintOn.json()).config.MAINTENANCE_MODE === true);
+  const maintSignup = await request(env, "/api/auth/signup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.202" },
+    body: { email: "maint_" + Date.now() + "@rentagone.test" },
+  });
+  const maintSignupData = await maintSignup.json();
+  check("MAINTENANCE_MODE blocks non-admin writes with 503", maintSignup.status === 503 && maintSignupData.code === "MAINTENANCE_MODE", JSON.stringify(maintSignupData));
+  const maintAdmin = await request(env, "/api/admin/config", { headers: { "x-admin-secret": ADMIN, "cf-connecting-ip": cfgIp } });
+  check("admin config stays readable during maintenance", maintAdmin.status === 200, String(maintAdmin.status));
+  const restoreCfg = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: adminCfgHeaders,
+    body: {
+      MAINTENANCE_MODE: false,
+      FREE_DAILY_CAP: 15,
+      PRICE_PRO: "$29/mo",
+      PRICE_AGENCY: "$79/mo",
+      PAYMENTS_ENABLED: false,
+      PAY_BKASH_NUMBER: "",
+      UPDATE_NOTICE: "",
+      DEFAULT_MAX_DEVICES: 2,
+      PRO_GOD_CAP: 30,
+      AGENCY_GOD_CAP: 200,
+      REFERRAL_CAP: 5,
+      REFERRAL_BONUS_UNLOCKS: 50,
+    },
+  });
+  check("runtime config restores cleanly", restoreCfg.status === 200 && (await restoreCfg.json()).config.MAINTENANCE_MODE === false);
+  const restoredCfg = await request(env, "/api/config");
+  const restoredData = await restoredCfg.json();
+  check("public config reflects restored pricing", restoredData.prices.PRO === "$29/mo" && restoredData.maintenance_mode === false, JSON.stringify(restoredData.prices));
+}
+
+{
+  // Cursor pagination on GET /api/admin/users with counts and filters.
+  const prefix = "cursor_" + Date.now() + "_";
+  const javaStamp = "cursor_" + Date.now();
+  const insertCursor = db.prepare("INSERT INTO users (email, plan, status, created_at) VALUES (?, ?, ?, ?)");
+  for (let i = 0; i < 5; i += 1) {
+    insertCursor.run(prefix + i + "@rentagone.test", i === 4 ? "PRO" : "FREE", i === 4 ? "hold" : "active", timestamp());
+  }
+  const cursorIp = "203.0.113.203";
+  const adminCursorHeaders = { "x-admin-secret": ADMIN, "cf-connecting-ip": cursorIp };
+  const q = encodeURIComponent(prefix);
+  const page1Res = await request(env, "/api/admin/users?limit=2&q=" + q, { headers: adminCursorHeaders });
+  const page1 = await page1Res.json();
+  check("admin users first cursor page returns two rows", page1Res.status === 200 && page1.ok === true && page1.users.length === 2 && page1.has_more === true && page1.next_cursor === page1.users[1].id, JSON.stringify(page1).slice(0, 180));
+  check("admin users rows include lead and device counts", page1.users.every((u) => typeof u.leads_count === "number" && typeof u.devices_count === "number"), JSON.stringify(page1.users[0] && { leads: page1.users[0].leads_count, devices: page1.users[0].devices_count }));
+  const page2Res = await request(env, "/api/admin/users?limit=2&q=" + q + "&cursor=" + page1.next_cursor, { headers: adminCursorHeaders });
+  const page2 = await page2Res.json();
+  check("admin users second cursor page moves below the cursor", page2Res.status === 200 && page2.users.length === 2 && page2.users.every((u) => Number(u.id) < Number(page1.next_cursor)) && page2.has_more === true, JSON.stringify(page2).slice(0, 180));
+  const page3Res = await request(env, "/api/admin/users?limit=2&q=" + q + "&cursor=" + page2.next_cursor, { headers: adminCursorHeaders });
+  const page3 = await page3Res.json();
+  check("admin users final cursor page has one row and no next cursor", page3Res.status === 200 && page3.users.length === 1 && page3.has_more === false && page3.next_cursor === null, JSON.stringify(page3).slice(0, 180));
+  const filterRes = await request(env, "/api/admin/users?q=" + q + "&plan=PRO&status=hold", { headers: adminCursorHeaders });
+  const filtered = await filterRes.json();
+  check("admin users filters by plan and status", filterRes.status === 200 && filtered.users.length === 1 && filtered.users[0].plan === "PRO" && filtered.users[0].status === "hold", JSON.stringify(filtered).slice(0, 180));
+}
+
+{
+  // Per-user hold, unsuspend, custom limits and feature overrides.
+  const holdEmail = "hold_" + Date.now() + "@rentagone.test";
+  const adminUsersHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.204" };
+  const prov = await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: { email: holdEmail, plan: "PRO", max_devices: 2 },
+  });
+  check("hold fixture user provisioned", prov.status === 200, String(prov.status));
+  const holdRow = db.prepare("SELECT id, token_version FROM users WHERE email = ?").get(holdEmail);
+  const holdUpdate = await request(env, "/api/admin/users/update", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: {
+      id: holdRow.id,
+      status: "hold",
+      custom_daily_limit: 3,
+      custom_monthly_limit: 4,
+      custom_god_limit: 1,
+      max_devices: 3,
+      god_bonus: 2,
+      payout_hold: 1,
+      commission_pct: 12.5,
+      feature_overrides: { export: false, cli_sync: false, webhooks: false },
+      admin_notes: "hold check",
+    },
+  });
+  const holdUpdateData = await holdUpdate.json();
+  check("admin users/update stores hold, custom limits and features", holdUpdate.status === 200 && holdUpdateData.user.status === "hold" && holdUpdateData.user.disabled === 0 && holdUpdateData.user.custom_daily_limit === 3 && holdUpdateData.user.custom_monthly_limit === 4 && holdUpdateData.user.custom_god_limit === 1 && holdUpdateData.user.payout_hold === 1 && holdUpdateData.user.commission_pct === 12.5 && holdUpdateData.user.max_devices === 3, JSON.stringify(holdUpdateData).slice(0, 220));
+  const holdStored = db.prepare("SELECT feature_overrides_json, payout_hold, commission_pct, admin_notes FROM users WHERE id = ?").get(holdRow.id);
+  const holdFeatures = JSON.parse(holdStored.feature_overrides_json || "{}");
+  check("admin users/update persists feature_overrides_json and notes", holdFeatures.export === false && holdFeatures.cli_sync === false && holdFeatures.webhooks === false && holdStored.payout_hold === 1 && holdStored.admin_notes === "hold check", JSON.stringify(holdStored));
+  const holdCookie = await cookieFor(holdEmail);
+  const holdMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(holdEmail), { headers: { cookie: holdCookie } });
+  const holdMeData = await holdMe.json();
+  check("auth/me exposes hold fields and custom limits", holdMe.status === 200 && holdMeData.status === "hold" && holdMeData.payout_hold === 1 && holdMeData.custom_daily_limit === 3 && holdMeData.custom_monthly_limit === 4 && holdMeData.custom_god_limit === 1 && holdMeData.max_devices === 3 && holdMeData.quota_limit === 4 && holdMeData.god_tier_limit === 3 && holdMeData.feature_overrides.export === false, JSON.stringify({ status: holdMeData.status, quota: holdMeData.quota_limit, god: holdMeData.god_tier_limit, features: holdMeData.feature_overrides }));
+  const holdAdd = await request(env, "/api/leads/add-manual?email=" + encodeURIComponent(holdEmail), {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: holdCookie },
+    body: { business_name: "Hold Manual", city: "Banani" },
+  });
+  check("hold blocks manual add with ACCOUNT_ON_HOLD", holdAdd.status === 403 && (await holdAdd.json()).code === "ACCOUNT_ON_HOLD");
+  const holdExport = await request(env, "/api/leads/export?email=" + encodeURIComponent(holdEmail), { headers: { cookie: holdCookie } });
+  const holdExportData = await holdExport.json();
+  check("hold blocks export with ACCOUNT_ON_HOLD", holdExport.status === 403 && holdExportData.code === "ACCOUNT_ON_HOLD" && holdExportData.message === "Account is temporarily on hold.");
+  const holdSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(holdEmail, [lead({ place_id: "ChIJholdsync" })]),
+  });
+  check("hold blocks sync with ACCOUNT_ON_HOLD", holdSync.status === 403 && (await holdSync.json()).code === "ACCOUNT_ON_HOLD");
+  const holdScoreBody = {
+    payload: {
+      email: holdEmail, plan: "FREE", device_id: "hold-device", timestamp: timestamp(), nonce: nonce(),
+      leads: [lead({ place_id: "ChIJholdscore" })],
+    },
+  };
+  holdScoreBody.signature = await __test.hmacHex(SECRET, __test.canonical(holdScoreBody.payload));
+  const holdScore = await request(env, "/api/score-and-filter", { method: "POST", headers: { "content-type": "application/json" }, body: holdScoreBody });
+  check("hold blocks unlocks with ACCOUNT_ON_HOLD", holdScore.status === 403 && (await holdScore.json()).code === "ACCOUNT_ON_HOLD");
+
+  const unsuspend = await request(env, "/api/admin/users/unsuspend", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: { email: holdEmail },
+  });
+  check("admin users/unsuspend reactivates the account", unsuspend.status === 200 && (await unsuspend.json()).status === "active" && db.prepare("SELECT status, disabled FROM users WHERE id = ?").get(holdRow.id).disabled === 0);
+  const activeMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(holdEmail), { headers: { cookie: holdCookie } });
+  check("auth/me reports active after unsuspend", activeMe.status === 200 && (await activeMe.json()).status === "active");
+  const featureSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(holdEmail, [lead({ place_id: "ChIJfblock" + Date.now() })]),
+  });
+  check("cli_sync feature override blocks sync", featureSync.status === 403 && (await featureSync.json()).code === "FEATURE_DISABLED");
+  const featureExport = await request(env, "/api/leads/export?email=" + encodeURIComponent(holdEmail), { headers: { cookie: holdCookie } });
+  check("export feature override blocks export", featureExport.status === 403 && (await featureExport.json()).code === "FEATURE_DISABLED");
+  const enableFeatures = await request(env, "/api/admin/users/update", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: { id: holdRow.id, feature_overrides: { export: true, cli_sync: true, webhooks: true } },
+  });
+  check("admin users/update merges feature overrides", enableFeatures.status === 200 && JSON.parse(db.prepare("SELECT feature_overrides_json FROM users WHERE id = ?").get(holdRow.id).feature_overrides_json).cli_sync === true);
+  const enabledSync = await request(env, "/api/leads/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: await signedSync(holdEmail, [lead({ place_id: "ChIJfreenow" + Date.now() })]),
+  });
+  check("enabled cli_sync override allows sync again", enabledSync.status === 200, String(enabledSync.status));
+  const suspendUpdate = await request(env, "/api/admin/users/update", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: { id: holdRow.id, status: "suspended" },
+  });
+  const suspendData = await suspendUpdate.json();
+  const afterSuspend = db.prepare("SELECT status, disabled, token_version FROM users WHERE id = ?").get(holdRow.id);
+  check("suspended update sets disabled and rotates sessions", suspendUpdate.status === 200 && suspendData.user.status === "suspended" && afterSuspend.disabled === 1 && Number(afterSuspend.token_version) === Number(holdRow.token_version) + 1, JSON.stringify(afterSuspend));
+  const oldCookieMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(holdEmail), { headers: { cookie: holdCookie } });
+  check("old session cookie is rejected after suspension rotation", oldCookieMe.status === 401 && (await oldCookieMe.json()).code === "TOKEN_ROTATED", String(oldCookieMe.status));
+  const unsuspend2 = await request(env, "/api/admin/users/unsuspend", {
+    method: "POST",
+    headers: adminUsersHeaders,
+    body: { email: holdEmail },
+  });
+  check("unsuspend clears suspended state", unsuspend2.status === 200 && db.prepare("SELECT status, disabled FROM users WHERE id = ?").get(holdRow.id).disabled === 0);
+}
+
+{
+  // User tools: manual add, filters, export, delete, upgrades history, device revoke, profile and webhook.
+  const toolsEmail = "tools_" + Date.now() + "@rentagone.test";
+  const toolsAdminHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.207" };
+  const toolsProv = await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: toolsAdminHeaders,
+    body: { email: toolsEmail, plan: "AGENCY", max_devices: 2 },
+  });
+  check("tools fixture user provisioned as AGENCY", toolsProv.status === 200 && (await toolsProv.json()).plan === "AGENCY");
+  const toolsRow = db.prepare("SELECT id FROM users WHERE email = ?").get(toolsEmail);
+  const toolsCookie = await cookieFor(toolsEmail);
+  const tq = "?email=" + encodeURIComponent(toolsEmail);
+
+  db.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, 'tools-device', 0, ?)").run("tools-device-hash", toolsRow.id, timestamp());
+  const revoke = await request(env, "/api/auth/device/revoke" + tq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie, "cf-connecting-ip": "203.0.113.207" },
+    body: { device_hash: "tools-device-hash" },
+  });
+  const revokeData = await revoke.json();
+  const deviceAfterRevoke = db.prepare("SELECT revoked_at FROM devices WHERE device_hash = ?").get("tools-device-hash");
+  check("POST /api/auth/device/revoke revokes an owned device", revoke.status === 200 && revokeData.revoked === 1 && Boolean(deviceAfterRevoke.revoked_at), JSON.stringify(revokeData));
+  const profile = await request(env, "/api/auth/profile" + tq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie, "cf-connecting-ip": "203.0.113.208" },
+    body: { name: "Tools User" },
+  });
+  check("POST /api/auth/profile updates display name", profile.status === 200 && db.prepare("SELECT name FROM users WHERE id = ?").get(toolsRow.id).name === "Tools User");
+
+  const mineTrx = "MINE-" + Date.now();
+  const upgradeReq = await request(env, "/api/upgrades/request", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie },
+    body: { email: toolsEmail, plan: "PRO", method: "bkash", transaction_id: mineTrx },
+  });
+  check("upgrade request fixture accepted", upgradeReq.status === 200, String(upgradeReq.status));
+  const mine = await request(env, "/api/upgrades/mine" + tq, { headers: { cookie: toolsCookie } });
+  const mineData = await mine.json();
+  check("GET /api/upgrades/mine returns own requests and payments", mine.status === 200 && mineData.upgrade_requests.some((r) => r.transaction_id === mineTrx) && mineData.payments.some((p) => p.trx_id === mineTrx), JSON.stringify(mineData).slice(0, 200));
+
+  const realFetch = globalThis.fetch;
+  let fetchCalls = [];
+  globalThis.fetch = async (target) => {
+    fetchCalls.push(String(target));
+    return new Response("<!doctype html><html><head><meta name='viewport' content='width=device-width'><title>Manual</title></head><body><form></form><a href='tel:+8801712345678'>call</a></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+  };
+  try {
+    const addOne = await request(env, "/api/leads/add-manual" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie },
+      body: { url: "https://manual-one.example", business_name: "Manual Dental One", city: "Banani", country: "BD", niche: "dental", phone: "+8801712345678", email: "one@manual.example" },
+    });
+    const addOneData = await addOne.json();
+    check("POST /api/leads/add-manual audits and saves a lead", addOne.status === 200 && addOneData.ok === true && addOneData.id > 0 && addOneData.proof_id && typeof addOneData.friction_score === "number" && fetchCalls.length >= 1, JSON.stringify(addOneData).slice(0, 220));
+    const addTwo = await request(env, "/api/leads/add-manual" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie },
+      body: { url: "https://manual-two.example", business_name: "Manual Dental Two", city: "Banani", country: "BD", niche: "dental", phone: "+8801712345679" },
+    });
+    const addTwoData = await addTwo.json();
+    check("second manual lead saved", addTwo.status === 200 && addTwoData.ok === true && addTwoData.id > 0);
+    const rowsAfterAdd = db.prepare("SELECT id, primary_channel FROM leads WHERE user_id = ? ORDER BY id").all(toolsRow.id);
+    check("manual leads stored in leads table", rowsAfterAdd.length === 2, String(rowsAfterAdd.length));
+    const channelValue = rowsAfterAdd[0].primary_channel || "whatsapp";
+    db.prepare("UPDATE leads SET hot_view = 1 WHERE id = ?").run(addOneData.id);
+
+    const filtered = await request(env, "/api/leads" + tq + "&q=Manual%20Dental%20One", { headers: { cookie: toolsCookie } });
+    const filteredData = await filtered.json();
+    check("GET /api/leads total is filtered count and monthly_used is separate", filtered.status === 200 && filteredData.total === 1 && filteredData.count === 1 && typeof filteredData.monthly_used === "number" && filteredData.monthly_used >= 2, JSON.stringify({ total: filteredData.total, count: filteredData.count, monthly_used: filteredData.monthly_used }));
+    const hotList = await request(env, "/api/leads" + tq + "&hot_view=1", { headers: { cookie: toolsCookie } });
+    const hotData = await hotList.json();
+    check("GET /api/leads hot_view=1 filters hot rows", hotList.status === 200 && hotData.total === 1 && hotData.leads.length === 1 && Number(hotData.leads[0].hot_view) === 1, JSON.stringify(hotData).slice(0, 160));
+    const channelList = await request(env, "/api/leads" + tq + "&channel=" + encodeURIComponent(channelValue), { headers: { cookie: toolsCookie } });
+    const channelData = await channelList.json();
+    check("GET /api/leads channel filter works", channelList.status === 200 && channelData.total >= 1 && channelData.leads.every((l) => l.primary_channel === channelValue), JSON.stringify({ channel: channelValue, total: channelData.total }));
+    for (const sort of ["newest", "friction_desc", "views_desc", "followup"]) {
+      const sorted = await request(env, "/api/leads" + tq + "&sort=" + sort, { headers: { cookie: toolsCookie } });
+      check("GET /api/leads accepts sort=" + sort, sorted.status === 200 && (await sorted.json()).ok === true);
+    }
+
+    const expJson = await request(env, "/api/leads/export" + tq + "&format=json", { headers: { cookie: toolsCookie } });
+    const expJsonData = await expJson.json();
+    check("GET /api/leads/export json returns all unlocked rows", expJson.status === 200 && expJsonData.ok === true && expJsonData.count === 2 && expJsonData.leads.every((l) => l.locked !== true), JSON.stringify(expJsonData).slice(0, 180));
+    const expCsv = await request(env, "/api/leads/export" + tq + "&format=csv", { headers: { cookie: toolsCookie } });
+    const expCsvText = await expCsv.text();
+    check("GET /api/leads/export csv returns a text/csv attachment", expCsv.status === 200 && String(expCsv.headers.get("content-type")).includes("text/csv") && expCsvText.includes("Manual Dental One") && String(expCsv.headers.get("content-disposition")).includes("attachment"), expCsvText.slice(0, 80));
+
+    const del = await request(env, "/api/leads/delete" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie },
+      body: { ids: [addOneData.id] },
+    });
+    check("POST /api/leads/delete removes owned lead", del.status === 200 && (await del.json()).deleted === 1 && !db.prepare("SELECT id FROM leads WHERE id = ?").get(addOneData.id));
+    const tooManyIds = Array.from({ length: 101 }, (_, i) => i + 1);
+    const delTooMany = await request(env, "/api/leads/delete" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie },
+      body: { ids: tooManyIds },
+    });
+    check("POST /api/leads/delete rejects more than 100 ids", delTooMany.status === 400);
+
+    let webhookCalls = [];
+    globalThis.fetch = async (target, options = {}) => {
+      webhookCalls.push({ url: String(target), options });
+      return new Response("ok", { status: 200 });
+    };
+    const hookTest = await request(env, "/api/leads/test-webhook" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie, "cf-connecting-ip": "203.0.113.209" },
+      body: { url: "https://hooks.example/ping" },
+    });
+    const hookData = await hookTest.json();
+    let pingBody = {};
+    try { pingBody = JSON.parse(webhookCalls[0].options.body); } catch (err) { pingBody = {}; }
+    check("POST /api/leads/test-webhook sends webhook.test ping", hookTest.status === 200 && hookData.sent === true && webhookCalls.length === 1 && pingBody.event === "webhook.test" && typeof pingBody.timestamp === "string", JSON.stringify(hookData));
+    const hookBlocked = await request(env, "/api/leads/test-webhook" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie, "cf-connecting-ip": "203.0.113.209" },
+      body: { url: "http://169.254.169.254/latest/meta-data" },
+    });
+    check("POST /api/leads/test-webhook blocks metadata host", hookBlocked.status === 400 && (await hookBlocked.json()).code === "INVALID_INPUT" && webhookCalls.length === 1);
+    const hookIpv6 = await request(env, "/api/leads/test-webhook" + tq, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: toolsCookie },
+      body: { url: "http://[fc00::1]/hook" },
+    });
+    check("POST /api/leads/test-webhook blocks IPv6 unique local host", hookIpv6.status === 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  const disableHooks = await request(env, "/api/admin/users/update", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.210" },
+    body: { id: toolsRow.id, feature_overrides: { webhooks: false } },
+  });
+  check("webhooks feature override stored", disableHooks.status === 200);
+  const hookDisabled = await request(env, "/api/leads/test-webhook" + tq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie },
+    body: { url: "https://hooks.example/ping" },
+  });
+  check("webhooks feature override blocks test-webhook", hookDisabled.status === 403 && (await hookDisabled.json()).code === "FEATURE_DISABLED");
+
+  const csrfHeaders = { "content-type": "application/json", cookie: toolsCookie, origin: "https://evil.example", "cf-connecting-ip": "203.0.113.211" };
+  const csrfBad = await request(env, "/api/auth/profile" + tq, {
+    method: "POST",
+    headers: csrfHeaders,
+    body: { name: "Evil Name" },
+  });
+  check("CSRF rejects cross-origin cookie write", csrfBad.status === 403 && (await csrfBad.json()).code === "CSRF_REJECTED" && db.prepare("SELECT name FROM users WHERE id = ?").get(toolsRow.id).name === "Tools User", String(csrfBad.status));
+  const csrfMissing = await request(env, "/api/auth/profile" + tq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie, "cf-connecting-ip": "203.0.113.211" },
+    body: { name: "No Origin Name" },
+    noOrigin: true,
+  });
+  check("CSRF rejects cookie write without Origin or Referer", csrfMissing.status === 403 && (await csrfMissing.json()).code === "CSRF_REJECTED");
+  const csrfGood = await request(env, "/api/auth/profile" + tq, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: toolsCookie, referer: HOST + "/workspace", "cf-connecting-ip": "203.0.113.211" },
+    body: { name: "Tools User" },
+    noOrigin: true,
+  });
+  check("CSRF accepts same-origin Referer", csrfGood.status === 200, String(csrfGood.status));
+}
+
+{
+  // Complete admin views: detail, events, branch update and pack list/delete.
+  const adminIp = "203.0.113.213";
+  const adminHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": adminIp };
+  const toolsEmail = db.prepare("SELECT email FROM users WHERE email LIKE 'tools_%' ORDER BY id DESC LIMIT 1").get().email;
+  const toolsRow = db.prepare("SELECT id FROM users WHERE email = ?").get(toolsEmail);
+  const detail = await request(env, "/api/admin/users/detail?email=" + encodeURIComponent(toolsEmail), { headers: adminHeaders });
+  const detailData = await detail.json();
+  check("GET /api/admin/users/detail returns user, devices, upgrades, payments and referrals", detail.status === 200 && detailData.user.email === toolsEmail && Array.isArray(detailData.devices) && Array.isArray(detailData.upgrade_requests) && Array.isArray(detailData.payments) && typeof detailData.referrals_count === "number", JSON.stringify(detailData).slice(0, 180));
+  const eventsRes = await request(env, "/api/admin/events?limit=5&kind=admin_config", { headers: adminHeaders });
+  const eventsData = await eventsRes.json();
+  check("GET /api/admin/events returns cursor-paginated audit feed", eventsRes.status === 200 && Array.isArray(eventsData.events) && eventsData.events.length >= 1 && eventsData.events.every((e) => e.kind === "admin_config") && typeof eventsData.has_more === "boolean", JSON.stringify(eventsData).slice(0, 180));
+  const branchInsert = db.prepare("INSERT INTO branches (owner_user_id, name, status, created_at) VALUES (?, ?, 'active', ?)").run(toolsRow.id, "Admin Branch", timestamp());
+  const branchId = Number(branchInsert.lastInsertRowid);
+  const branchUpdate = await request(env, "/api/admin/branches/update", {
+    method: "POST",
+    headers: adminHeaders,
+    body: { branch_id: branchId, status: "paused", commission_split_pct: 15.5, monthly_lead_cap: 75, branding_name: "Tools Brand", booking_url: "https://cal.example/tools" },
+  });
+  const branchData = await branchUpdate.json();
+  check("POST /api/admin/branches/update updates branch fields", branchUpdate.status === 200 && branchData.branch.status === "paused" && branchData.branch.commission_split_pct === 15.5 && branchData.branch.monthly_lead_cap === 75 && branchData.branch.branding_name === "Tools Brand" && branchData.branch.booking_url === "https://cal.example/tools", JSON.stringify(branchData).slice(0, 200));
+  const packsRes = await request(env, "/api/admin/packs", { headers: { "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.214" } });
+  const packsData = await packsRes.json();
+  const dhaka = (packsData.packs || []).find((p) => p.slug === "dhaka_bd") || {};
+  check("GET /api/admin/packs lists packs with zone counts", packsRes.status === 200 && dhaka.zone_count === 2 && dhaka.zones_count === 2, JSON.stringify(dhaka));
+  const packDelete = await request(env, "/api/admin/packs/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.214" },
+    body: { slug: "us_general" },
+  });
+  const packDeleteData = await packDelete.json();
+  check("POST /api/admin/packs/delete deletes a pack by slug", packDelete.status === 200 && packDeleteData.deleted === 1 && !db.prepare("SELECT slug FROM country_packs WHERE slug = 'us_general'").get());
+}
+
+{
+  // Constant-time compare, admin brute-force lockout and OTP single use.
+  check("timingSafeEqual accepts equal strings and rejects differences", __test.timingSafeEqual("alpha", "alpha") === true && __test.timingSafeEqual("alpha", "beta") === false && __test.timingSafeEqual("short", "longer") === false);
+  const lockIp = "203.0.113.250";
+  for (let i = 0; i < 5; i += 1) {
+    const bad = await request(env, "/api/admin/overview", { headers: { "x-admin-secret": "wrong-secret-" + i, "cf-connecting-ip": lockIp } });
+    if (i === 0) check("wrong admin secret still returns 403", bad.status === 403, String(bad.status));
+  }
+  const locked = await request(env, "/api/admin/overview", { headers: { "x-admin-secret": ADMIN, "cf-connecting-ip": lockIp } });
+  const lockedData = await locked.json();
+  check("five failed admin attempts trigger a 429 lockout", locked.status === 429 && lockedData.code === "ADMIN_LOCKED" && lockedData.retry_after > 0, JSON.stringify(lockedData));
+  const failedEvents = db.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'admin_auth_failed' AND actor = ?").get(lockIp);
+  check("failed admin attempts are logged to events", Number(failedEvents.c) >= 5, String(failedEvents.c));
+
+  const otpEmail = "otp_" + Date.now() + "@rentagone.test";
+  const otpProv = await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.251" },
+    body: { email: otpEmail, plan: "PRO" },
+  });
+  const otpProvData = await otpProv.json();
+  const verifyHeaders = { "content-type": "application/json", "cf-connecting-ip": "203.0.113.252" };
+  const firstVerify = await request(env, "/api/auth/verify", { method: "POST", headers: verifyHeaders, body: { email: otpEmail, code: otpProvData.code } });
+  const secondVerify = await request(env, "/api/auth/verify", { method: "POST", headers: verifyHeaders, body: { email: otpEmail, code: otpProvData.code } });
+  const secondVerifyData = await secondVerify.json();
+  const otpRow = db.prepare("SELECT used_at FROM auth_tokens WHERE email = ? ORDER BY id DESC LIMIT 1").get(otpEmail);
+  check("OTP verifies once and rejects reuse", firstVerify.status === 200 && secondVerify.status === 401 && secondVerifyData.code === "INVALID_CODE" && Boolean(otpRow.used_at), JSON.stringify(secondVerifyData));
+}
+
+// -------------------------------------- v1.1.0 final merge: cloaking, vault, OTP, filters
+
+{
+  const health = await request(env, "/api/health");
+  const healthData = await health.json();
+  check("GET /api/health reports sandbox ok", health.status === 200 && healthData.sandbox === "ok", JSON.stringify(healthData));
+
+  const hqOwnerEmail = "hqowner_" + Date.now() + "@rentagone.test";
+  const hqAdminHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.220" };
+  const provOwner = await request(env, "/api/admin/users/provision", { method: "POST", headers: hqAdminHeaders, body: { email: hqOwnerEmail, plan: "OWNER" } });
+  check("HQ OWNER fixture provisioned", provOwner.status === 200);
+  const ownerCookie = await cookieFor(hqOwnerEmail);
+  const guestHq = await request(env, "/hq");
+  const guestHqBody = await guestHq.text();
+  check("GET /hq cloaks as 404 for guests", guestHq.status === 404 && guestHqBody.includes("404") && !guestHqBody.includes("Owner unlock") && !guestHqBody.includes("rs_admin_session"), String(guestHq.status));
+  const guestAdmin = await request(env, "/admin");
+  check("GET /admin cloaks as 404 for guests", guestAdmin.status === 404, String(guestAdmin.status));
+  const guestHqHtml = await request(env, "/hq.html");
+  check("GET /hq.html cloaks as 404 for guests", guestHqHtml.status === 404, String(guestHqHtml.status));
+  for (const plan of ["FREE", "PRO", "AGENCY"]) {
+    const planEmail = "hq" + plan.toLowerCase() + "_" + Date.now() + "@rentagone.test";
+    await request(env, "/api/admin/users/provision", { method: "POST", headers: hqAdminHeaders, body: { email: planEmail, plan } });
+    const planCookie = await cookieFor(planEmail);
+    const res = await request(env, "/hq", { headers: { cookie: planCookie } });
+    check("GET /hq returns 404 for " + plan + " session", res.status === 404 && !(await res.text()).includes("Owner unlock"), String(res.status));
+  }
+  const ownerHq = await request(env, "/hq", { headers: { cookie: ownerCookie } });
+  const ownerHqBody = await ownerHq.text();
+  check("GET /hq returns 200 for an active OWNER session", ownerHq.status === 200 && ownerHqBody === hqHtml, String(ownerHq.status));
+  const ownerAdmin = await request(env, "/admin", { headers: { cookie: ownerCookie } });
+  check("GET /admin redirects an OWNER session to /hq", ownerAdmin.status === 301 && String(ownerAdmin.headers.get("location") || "").endsWith("/hq"), String(ownerAdmin.status));
+
+  const unlockBad = await request(env, "/api/admin/unlock", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ownerCookie, "cf-connecting-ip": "203.0.113.221" },
+    body: { secret: "wrong-vault-secret" },
+  });
+  check("POST /api/admin/unlock rejects a wrong secret", unlockBad.status === 403, String(unlockBad.status));
+  const unlockOk = await request(env, "/api/admin/unlock", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ownerCookie, "cf-connecting-ip": "203.0.113.222" },
+    body: { secret: ADMIN },
+  });
+  const unlockData = await unlockOk.json();
+  const unlockCookieHeader = String(unlockOk.headers.get("set-cookie") || "");
+  const adminPair = unlockCookieHeader.split(";")[0];
+  check("POST /api/admin/unlock sets a signed rs_admin_session cookie",
+    unlockOk.status === 200 && unlockData.ok === true && unlockData.unlocked === true && unlockData.expires_in === 7200 &&
+    unlockCookieHeader.includes("rs_admin_session=") && unlockCookieHeader.includes("HttpOnly") && unlockCookieHeader.includes("SameSite=Strict") && unlockCookieHeader.includes("Max-Age=7200"),
+    unlockCookieHeader.slice(0, 140));
+  const bothCookies = ownerCookie + "; " + adminPair;
+  const vaultOverview = await request(env, "/api/admin/overview", { headers: { cookie: bothCookies, "cf-connecting-ip": "203.0.113.223" } });
+  check("rs_admin_session unlocks /api/admin/overview without x-admin-secret", vaultOverview.status === 200 && (await vaultOverview.json()).ok === true, String(vaultOverview.status));
+  const vaultSummary = await request(env, "/api/branches/summary", { headers: { cookie: bothCookies, "cf-connecting-ip": "203.0.113.224" } });
+  check("rs_admin_session unlocks /api/branches/summary for HQ", vaultSummary.status === 200 && (await vaultSummary.json()).ok === true, String(vaultSummary.status));
+  const adminOnly = await request(env, "/api/admin/overview", { headers: { cookie: adminPair, "cf-connecting-ip": "203.0.113.225" } });
+  check("rs_admin_session without OWNER rs_session is rejected", adminOnly.status === 403, String(adminOnly.status));
+  const vaultEvents = db.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'admin_unlock'").get();
+  check("owner vault unlock is written to events", Number(vaultEvents.c) >= 1, String(vaultEvents.c));
+  const lockRes = await request(env, "/api/admin/lock", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: bothCookies, "cf-connecting-ip": "203.0.113.226" },
+    body: {},
+  });
+  const lockData = await lockRes.json();
+  check("POST /api/admin/lock clears rs_admin_session", lockRes.status === 200 && lockData.ok === true && lockData.locked === true && String(lockRes.headers.get("set-cookie") || "").includes("Max-Age=0"), JSON.stringify(lockData));
+  const afterLock = await request(env, "/api/admin/overview", { headers: { cookie: bothCookies, "cf-connecting-ip": "203.0.113.227" } });
+  check("POST /api/admin/lock revokes the old admin session", afterLock.status === 403, String(afterLock.status));
+}
+
+{
+  // Session-only identity: no body.email or ?email= fallback anywhere.
+  const idEmail = "identity_" + Date.now() + "@rentagone.test";
+  const idHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.230" };
+  await request(env, "/api/admin/users/provision", { method: "POST", headers: idHeaders, body: { email: idEmail, plan: "PRO" } });
+  const idCookie = await cookieFor(idEmail);
+  const otherEmail = "other_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", { method: "POST", headers: idHeaders, body: { email: otherEmail, plan: "FREE" } });
+  const idRow = db.prepare("SELECT id FROM users WHERE email = ?").get(idEmail);
+  db.prepare("INSERT INTO leads (user_id, place_hash, proof_id, business_name, status, synced_at) VALUES (?, 'identityhash', 'pf_identity', 'Identity Lead', 'LOCKED', ?)").run(idRow.id, timestamp());
+  const noCookieBulk = await request(env, "/api/leads/bulk", { method: "POST", headers: { "content-type": "application/json" }, body: { email: idEmail, ids: [1], status: "Pitched" } });
+  check("POST /api/leads/bulk rejects body.email without a session", noCookieBulk.status === 401, String(noCookieBulk.status));
+  const noCookieStatus = await request(env, "/api/leads/status", { method: "POST", headers: { "content-type": "application/json" }, body: { email: idEmail, place_hash: "identityhash", status: "Pitched" } });
+  check("POST /api/leads/status rejects body.email without a session", noCookieStatus.status === 401, String(noCookieStatus.status));
+  const noCookieExport = await request(env, "/api/leads/export?format=json&email=" + encodeURIComponent(idEmail));
+  check("GET /api/leads/export rejects ?email= without a session", noCookieExport.status === 401, String(noCookieExport.status));
+  const noCookieMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(idEmail));
+  check("GET /api/auth/me rejects ?email= without a session", noCookieMe.status === 401, String(noCookieMe.status));
+  const noCookieApprove = await request(env, "/api/auth/device/approve", { method: "POST", headers: { "content-type": "application/json" }, body: { user_code: "RS-NONE", email: idEmail } });
+  check("POST /api/auth/device/approve rejects body.email without a session", noCookieApprove.status === 401, String(noCookieApprove.status));
+  const noCookieDnc = await request(env, "/api/dnc?email=" + encodeURIComponent(idEmail));
+  check("GET /api/dnc rejects ?email= without a session", noCookieDnc.status === 401, String(noCookieDnc.status));
+  const noCookieAgency = await request(env, "/api/agency/profile", { method: "POST", headers: { "content-type": "application/json" }, body: { email: idEmail, agency_name: "Spoof" } });
+  check("POST /api/agency/profile rejects body.email without a session", noCookieAgency.status === 401, String(noCookieAgency.status));
+  const noCookieRefs = await request(env, "/api/referrals?email=" + encodeURIComponent(idEmail));
+  check("GET /api/referrals rejects ?email= without a session", noCookieRefs.status === 401, String(noCookieRefs.status));
+  const noCookieMine = await request(env, "/api/upgrades/mine?email=" + encodeURIComponent(idEmail));
+  check("GET /api/upgrades/mine rejects ?email= without a session", noCookieMine.status === 401, String(noCookieMine.status));
+  const noCookieRevoke = await request(env, "/api/auth/device/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: { email: idEmail, device_hash: "x" } });
+  check("POST /api/auth/device/revoke rejects body.email without a session", noCookieRevoke.status === 401, String(noCookieRevoke.status));
+  const noCookieProfile = await request(env, "/api/auth/profile", { method: "POST", headers: { "content-type": "application/json" }, body: { email: idEmail, name: "Spoof" } });
+  check("POST /api/auth/profile rejects body.email without a session", noCookieProfile.status === 401, String(noCookieProfile.status));
+  const switchMe = await request(env, "/api/auth/me?email=" + encodeURIComponent(otherEmail), { headers: { cookie: idCookie } });
+  const switchData = await switchMe.json();
+  check("a valid cookie cannot be switched with ?email= to another account", switchMe.status === 200 && switchData.email === idEmail && switchData.email !== otherEmail, JSON.stringify({ got: switchData.email }));
+  const ownExport = await request(env, "/api/leads/export?format=json", { headers: { cookie: idCookie } });
+  const ownExportData = await ownExport.json();
+  check("GET /api/leads/export works with the session cookie only", ownExport.status === 200 && ownExportData.ok === true && ownExportData.leads.some((l) => l.business_name === "Identity Lead"), JSON.stringify(ownExportData).slice(0, 140));
+}
+
+{
+  // Self-serve email OTP: unconfigured, Resend, Brevo and rate limiting.
+  const otpUserEmail = "emailotp_" + Date.now() + "@rentagone.test";
+  const otpAdminHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.231" };
+  await request(env, "/api/admin/users/provision", { method: "POST", headers: otpAdminHeaders, body: { email: otpUserEmail, plan: "FREE" } });
+  const envNone = { ...env, RESEND_API_KEY: "", BREVO_API_KEY: "" };
+  const notCfg = await request(envNone, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.232" }, body: { email: otpUserEmail } });
+  const notCfgData = await notCfg.json();
+  check("POST /api/auth/request-code answers 503 EMAIL_NOT_CONFIGURED with no provider", notCfg.status === 503 && notCfgData.code === "EMAIL_NOT_CONFIGURED", JSON.stringify(notCfgData));
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (target, init) => {
+    calls.push({ url: String(target), init: init || {} });
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const envResend = { ...env, RESEND_API_KEY: "re_test_key", BREVO_API_KEY: "" };
+    const resendRes = await request(envResend, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.233" }, body: { email: otpUserEmail } });
+    const resendData = await resendRes.json();
+    const resendCall = calls.find((c) => c.url.includes("api.resend.com"));
+    const resendPayload = resendCall ? JSON.parse(resendCall.init.body) : {};
+    const tokenRow = db.prepare("SELECT code_hash, expires_at, used_at FROM auth_tokens WHERE email = ? ORDER BY id DESC LIMIT 1").get(otpUserEmail);
+    check("POST /api/auth/request-code dispatches through Resend",
+      resendRes.status === 200 && resendData.ok === true && resendData.sent === true && resendData.message === "If an account exists, a sign-in code was sent." &&
+      Boolean(resendCall) && String(resendCall.init.headers.authorization || "").includes("Bearer re_test_key") &&
+      Array.isArray(resendPayload.to) && resendPayload.to[0] === otpUserEmail && resendPayload.from === "rentasweep.app@gmail.com" && /\d{6}/.test(resendPayload.text || ""), JSON.stringify(resendData));
+    check("request-code stores a 15 minute one time auth token", Boolean(tokenRow) && tokenRow.used_at === null && Date.parse(tokenRow.expires_at) - Date.now() > 10 * 60 * 1000, JSON.stringify(tokenRow));
+    calls.length = 0;
+    const envBrevo = { ...env, RESEND_API_KEY: "", BREVO_API_KEY: "brevo_test_key" };
+    const brevoRes = await request(envBrevo, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.234" }, body: { email: otpUserEmail } });
+    const brevoCall = calls.find((c) => c.url.includes("api.brevo.com"));
+    const brevoPayload = brevoCall ? JSON.parse(brevoCall.init.body) : {};
+    check("POST /api/auth/request-code dispatches through Brevo",
+      brevoRes.status === 200 && Boolean(brevoCall) && String(brevoCall.init.headers["api-key"] || "") === "brevo_test_key" &&
+      brevoPayload.sender && brevoPayload.sender.name === "RentaSweep" && brevoPayload.sender.email === "rentasweep.app@gmail.com" &&
+      Array.isArray(brevoPayload.to) && brevoPayload.to[0].email === otpUserEmail && /\d{6}/.test(brevoPayload.textContent || ""), JSON.stringify(brevoPayload).slice(0, 160));
+    const unknownRes = await request(envResend, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.235" }, body: { email: "nobody_" + Date.now() + "@example.org" } });
+    const unknownData = await unknownRes.json();
+    check("request-code returns the generic message for unknown emails", unknownRes.status === 200 && unknownData.ok === true && unknownData.message === "If an account exists, a sign-in code was sent." && unknownData.sent === true, JSON.stringify(unknownData));
+    const rlEmail = "ratelimit_" + Date.now() + "@example.org";
+    let rlFourth = null;
+    for (let i = 0; i < 4; i += 1) {
+      const res = await request(envResend, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.236" }, body: { email: rlEmail } });
+      if (i === 3) rlFourth = res;
+      else if (res.status !== 200) check("request-code first three calls pass", false, String(res.status));
+    }
+    const rlData = await rlFourth.json();
+    check("request-code rate limits to 3 per email per 15 minutes", rlFourth.status === 429 && rlData.code === "RATE_LIMITED", JSON.stringify(rlData));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+{
+  // Server-side sniper and follow-up filters.
+  const filterEmail = "filters_" + Date.now() + "@rentagone.test";
+  const filterAdminHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.237" };
+  await request(env, "/api/admin/users/provision", { method: "POST", headers: filterAdminHeaders, body: { email: filterEmail, plan: "PRO" } });
+  const filterCookie = await cookieFor(filterEmail);
+  const filterRow = db.prepare("SELECT id FROM users WHERE email = ?").get(filterEmail);
+  const ins = db.prepare("INSERT INTO leads (user_id, place_hash, proof_id, business_name, status, synced_at, defect_flags_json, phone_type, reception_number, primary_channel, website, rating, reviews_count, pipeline_status, pitched_at, friction_score) VALUES (?, ?, ?, ?, 'LOCKED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50)");
+  ins.run(filterRow.id, "fburn", "pf_fburn", "Filter Ad Burn", timestamp(), JSON.stringify(["BURNING_AD_SPEND"]), "UNKNOWN", "", "whatsapp", "https://burn.example", 4.0, 10, "New", null);
+  ins.run(filterRow.id, "frich", "pf_frich", "Filter Rich No Site", timestamp(), "[]", "UNKNOWN", "", "whatsapp", "", 4.8, 80, "New", null);
+  ins.run(filterRow.id, "fmobile", "pf_fmobile", "Filter Mobile", timestamp(), "[]", "MOBILE", "", "whatsapp", "https://mobile.example", 4.0, 10, "New", null);
+  ins.run(filterRow.id, "frecep", "pf_frecep", "Filter Reception", timestamp(), "[]", "FIXED_LINE", "+8801712000001", "call", "https://recep.example", 4.0, 10, "New", null);
+  ins.run(filterRow.id, "fdue", "pf_fdue", "Filter Due Old", timestamp(), "[]", "UNKNOWN", "", "whatsapp", "https://due.example", 4.0, 10, "Pitched", new Date(Date.now() - 4 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z"));
+  ins.run(filterRow.id, "ffresh", "pf_ffresh", "Filter Fresh Pitch", timestamp(), "[]", "UNKNOWN", "", "whatsapp", "https://fresh.example", 4.0, 10, "Pitched", timestamp());
+  for (const [sniper, name] of [["BURNING_AD_SPEND", "Filter Ad Burn"], ["RICH_NO_WEBSITE", "Filter Rich No Site"], ["DIRECT_MOBILE", "Filter Mobile"], ["RECEPTION", "Filter Reception"]]) {
+    const res = await request(env, "/api/leads?sniper=" + sniper + "&limit=50", { headers: { cookie: filterCookie } });
+    const data = await res.json();
+    check("GET /api/leads?sniper=" + sniper + " filters in SQL and updates total", res.status === 200 && data.total === 1 && data.count === 1 && data.leads[0].business_name === name, JSON.stringify({ total: data.total, names: (data.leads || []).map((l) => l.business_name) }));
+  }
+  const dueRes = await request(env, "/api/leads?followup_due=1&limit=50", { headers: { cookie: filterCookie } });
+  const dueData = await dueRes.json();
+  check("GET /api/leads?followup_due=1 filters in SQL and updates total", dueRes.status === 200 && dueData.total === 1 && dueData.count === 1 && dueData.leads[0].business_name === "Filter Due Old" && dueData.leads[0].followup_due === true, JSON.stringify({ total: dueData.total, names: (dueData.leads || []).map((l) => l.business_name) }));
+}
+
+{
+  // Live SUPPORT_EMAIL and SOCIAL_* overrides through /api/admin/config.
+  const socialIp = "203.0.113.238";
+  const socialHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": socialIp };
+  const setSocial = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: socialHeaders,
+    body: { SUPPORT_EMAIL: "help@example.org", PAYMENT_INSTRUCTIONS: "Pay, then send the transaction ID.", SOCIAL_IG_URL: "https://instagram.com/rentasweep", SOCIAL_X_URL: "javascript:void(0)", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "https://youtube.com/@rentasweep" },
+  });
+  const setSocialData = await setSocial.json();
+  check("admin config accepts live string keys for support and socials", setSocial.status === 200 && setSocialData.config.SUPPORT_EMAIL === "help@example.org" && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
+  const cfgRes = await request(env, "/api/config");
+  const cfgData = await cfgRes.json();
+  check("GET /api/config exposes live support_email and valid https socials only",
+    cfgData.support_email === "help@example.org" && cfgData.payment_instructions === "Pay, then send the transaction ID." &&
+    cfgData.socials.ig === "https://instagram.com/rentasweep" && cfgData.socials.x === "" && cfgData.socials.tt === "" && cfgData.socials.yt === "https://youtube.com/@rentasweep",
+    JSON.stringify({ support: cfgData.support_email, socials: cfgData.socials }));
+  const restoreSocial = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: socialHeaders,
+    body: { SUPPORT_EMAIL: "rentasweep.app@gmail.com", PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.", SOCIAL_IG_URL: "", SOCIAL_X_URL: "", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "" },
+  });
+  check("support and social config restores cleanly", restoreSocial.status === 200);
+}
+
+{
+  // Sandbox live results cache per URL for 5 minutes.
+  const realFetch = globalThis.fetch;
+  let sandboxCalls = 0;
+  globalThis.fetch = async () => {
+    sandboxCalls += 1;
+    return new Response("<!doctype html><html><head><meta name='viewport' content='width=device-width'><title>Cache Test</title></head><body><h1>Cache Test</h1><a href='tel:+8801712000002'>call</a></body></html>", { status: 200, headers: { "content-type": "text/html" } });
+  };
+  try {
+    const sandboxHeaders = { "content-type": "application/json", "cf-connecting-ip": "203.0.113.239" };
+    const first = await request(env, "/api/sandbox", { method: "POST", headers: sandboxHeaders, body: { url: "https://cache-test.example", niche: "dental", city: "Austin", country: "US" } });
+    const firstData = await first.json();
+    const afterFirst = sandboxCalls;
+    const second = await request(env, "/api/sandbox", { method: "POST", headers: sandboxHeaders, body: { url: "https://cache-test.example", niche: "dental", city: "Austin", country: "US" } });
+    const secondData = await second.json();
+    check("POST /api/sandbox caches live results per URL for 5 minutes",
+      first.status === 200 && firstData.ok === true && firstData.live === true && second.status === 200 && secondData.ok === true && afterFirst >= 1 && sandboxCalls === afterFirst && firstData.audit.friction_score === secondData.audit.friction_score,
+      JSON.stringify({ afterFirst, sandboxCalls, first: first.status, second: second.status }));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+{
+  // Static assets and Claude frontend reconciliation.
+  const listsRes = await request(env, "/lists.js");
+  const listsBody = await listsRes.text();
+  check("worker serves /lists.js with all 46 market hubs", listsRes.status === 200 && String(listsRes.headers.get("content-type")).includes("javascript") && listsBody.includes("window.RS_MARKETS") && listsBody.includes("San Francisco, CA") && (listsBody.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 46, String(listsRes.status));
+  const uiRes = await request(env, "/ui.js");
+  const uiBody = await uiRes.text();
+  check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and config hydration", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("data-support-email") && uiBody.includes("data-social"), String(uiRes.status));
+  const cssRes = await request(env, "/styles.css");
+  const cssBody = await cssRes.text();
+  check("worker serves /styles.css with small radii and two column mobile footer", cssRes.status === 200 && cssBody.includes("--r-lg:6px") && cssBody.includes("grid-template-columns:repeat(2,minmax(0,1fr))") && !/border-radius:\s*(1[0-9]|[2-9][0-9])px/.test(cssBody), String(cssRes.status));
+  const swRes = await request(env, "/sw.js");
+  const manifestRes = await request(env, "/manifest.json");
+  check("worker serves /sw.js and /manifest.json", swRes.status === 200 && manifestRes.status === 200 && String(manifestRes.headers.get("content-type")).includes("manifest"), String(swRes.status) + "/" + String(manifestRes.status));
+  check("landing page uses Claude labels and lists.js", indexHtml.includes("Best for solo closers") && !indexHtml.includes("MOST POPULAR") && indexHtml.includes("/lists.js") && indexHtml.includes("data-support-email"));
+  check("hq.html uses user detail field names and admin branch summary", hqHtml.includes("feature_overrides") && hqHtml.includes("device_hash") && hqHtml.includes("/api/branches/summary") && hqHtml.includes("/api/admin/unlock") && hqHtml.includes("/api/admin/lock") && !hqHtml.includes("x-admin-secret") && !hqHtml.includes("localStorage.setItem"));
+  check("workspace.html uses server filters, session export and lists.js", workspaceHtml.includes("/lists.js") && workspaceHtml.includes("followup_due") && workspaceHtml.includes("state.f.sniper") && !workspaceHtml.includes("p.set('email'") && workspaceHtml.includes("RS.note"));
+  check("login and verify pages have the email sign-in code button", pageHtml["/login"].includes("/api/auth/request-code") && pageHtml["/login"].includes("Email me a sign-in code") && pageHtml["/verify"].includes("/api/auth/request-code") && pageHtml["/verify"].includes("Email me a sign-in code"));
+  check("signup page has the paid upgrade request step", pageHtml["/signup"].includes("/api/upgrades/request") && pageHtml["/signup"].includes("RS.paymentRails") && pageHtml["/signup"].includes("referral_code") && pageHtml["/signup"].includes("AGENCY"));
+  check("docs page covers --city, Free Mode fallback and Command Builder", pageHtml["/docs"].includes("--city") && pageHtml["/docs"].includes("Free Mode") && pageHtml["/docs"].includes("HTTP 202") && pageHtml["/docs"].includes("CLI Command Builder"));
+  check("changelog page lists the v1.1.0 release", pageHtml["/changelog"].includes("v1.1.0") && pageHtml["/changelog"].includes("Runtime Control Plane") && pageHtml["/changelog"].includes("Invisible /hq God-Mode") && pageHtml["/changelog"].includes("CLI Command Builder") && pageHtml["/changelog"].includes("Manual Lead Audit") && pageHtml["/changelog"].includes("Email OTP") && pageHtml["/changelog"].includes("Security Hardening"));
+  check("terms and privacy carry the new refund and notice policy", pageHtml["/terms"].includes("Refunds within 7 days of purchase if fewer than 25 leads were unlocked; processed within 10 business days") && pageHtml["/terms"].includes("14 days notice") && pageHtml["/privacy"].includes("14 days notice"));
+  check("status page never calls /api/sandbox", !pageHtml["/status"].includes("/api/sandbox") && pageHtml["/status"].includes("sandbox"));
+  let headerParity = true;
+  for (const [p, html] of Object.entries(pageHtml)) {
+    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('data-support-email') || !html.includes('data-socials') || !html.includes('<style>svg{max-width:100%;height:auto}') || !html.includes('/ui.js')) {
+      headerParity = false;
+      console.log("parity gap", p);
+    }
+  }
+  for (const [name, html] of [["index", indexHtml], ["workspace", workspaceHtml], ["hq", hqHtml]]) {
+    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('data-support-email') || !html.includes('data-socials') || !html.includes('/ui.js')) {
+      headerParity = false;
+      console.log("parity gap", name);
+    }
+  }
+  check("all sixteen HTML pages share header, footer, support and social parity", headerParity);
 }
 
 // --------------------------------------------------------------------- done
