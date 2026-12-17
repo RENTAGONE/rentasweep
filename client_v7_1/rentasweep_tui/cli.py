@@ -17,7 +17,7 @@ from . import DEFAULT_BRAND, __version__
 from . import canonical as canon
 from . import demo, geo, ingest, session, settings
 from .audit import audit_site
-from .discovery import FreeProvider, SerpApiProvider
+from .discovery import FREE_RATE_LIMIT_MESSAGE, FreeProvider, SerpApiProvider
 from .engine import Engine
 from .net import Api, ApiError
 from .profile import detect_profile
@@ -31,6 +31,8 @@ HINTS = {
     "INVALID_CODE": "The signature was refused. Check the HMAC secret.",
     "NONCE_REPLAY": "A request was replayed. Try again.",
     "TIER_LOCKED": "Your plan limit was reached. Nothing will loop.",
+    "ACCOUNT_ON_HOLD": "Account is temporarily on hold. Contact support.",
+    "FEATURE_DISABLED": "This feature is disabled for your account.",
     "INVALID_INPUT": "The server rejected the data that was sent.",
     "NOT_FOUND": "The route or record was not found.",
     "BRANCH_FORBIDDEN": "This member is outside the branch.",
@@ -106,7 +108,7 @@ def build_parser():
     _common(sw, True)
     sw.add_argument("--country", help="pack slug, ISO alpha-2 code or country name")
     sw.add_argument("--zone", help="pack zone name or any free text area")
-    sw.add_argument("--place", help="custom area, no country needed")
+    sw.add_argument("--place", "--city", dest="place", help="custom area, no country needed")
     sw.add_argument("--niche", help="free text niche")
     sw.add_argument("--limit", type=int, help="leads to scan, default 25")
     sw.add_argument("--deep", action="store_true", help="read more result pages")
@@ -330,7 +332,10 @@ def run_scan(app, params):
             ui.console.print(app.last_command, soft_wrap=True, highlight=False, style="rs.cyan")
     if engine.error:
         if not getattr(app.args, "json", False):
-            fail(app, engine.error)
+            if engine.error.code == "RATE_LIMITED":
+                app.ui.error(engine.error.message or FREE_RATE_LIMIT_MESSAGE)
+            else:
+                fail(app, engine.error)
         return 1
     return 0
 
