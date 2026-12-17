@@ -1,167 +1,20 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>(function(){try{var d=document.documentElement,s=localStorage,t=s.getItem('rs_theme')||s.getItem('rs_theme_base');if(t!=='dark')t='light';d.setAttribute('data-theme',t);d.setAttribute('data-base',t);d.style.colorScheme=t;d.style.backgroundColor=t==='dark'?'#09090B':'#EEF1F6';}catch(e){var r=document.documentElement;r.setAttribute('data-theme','light');r.setAttribute('data-base','light');r.style.backgroundColor='#EEF1F6';}})();</script>
-<title>Signed out | RentaSweep</title>
-<meta name="description" content="Sign out of RentaSweep on this browser.">
-<meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#EEF1F6">
-<meta name="color-scheme" content="light dark">
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign out | RentaSweep</title>
 <style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
+<script>try{var t=localStorage.getItem('rs_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
-
+<link rel="icon" href="/icon.svg">
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
-
-<div class="edge-bar" data-edge data-state="checking">
-  <div class="wrap edge-in">
-    <span class="edge-seg"><span class="edge-dot" aria-hidden="true"></span>[ EDGE: <span data-edge-label>CHECKING</span> <span class="num" data-edge-ms>--</span> ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-packs">[ 20 PACKS / 400 ZONES ]</span>
-    <span class="edge-sep" aria-hidden="true">|</span>
-    <span class="edge-seg seg-brand">[ <span data-brand-upper>RENTASWEEP</span> TELEMETRY ]</span>
-    <span class="edge-grow"></span>
-    <button class="audio-toggle" type="button" data-audio-toggle aria-pressed="false">AUDIO: OFF</button>
-  </div>
-</div>
-
-<header class="nav">
-  <div class="wrap nav-in">
-    <a class="brand" href="/" aria-label="Home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="brand-word" data-brand>RentaSweep</span></a>
-    <nav class="nav-links" aria-label="Primary">
-      <a href="/docs">Docs</a>
-      <a href="/login">Log In</a>
-    </nav>
-    <div class="nav-actions">
-      <button class="rs-theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false"></button>
-      <a class="btn btn-ghost nav-wide" href="/workspace">Workspace</a>
-      <a class="btn btn-primary" href="/signup">Start Free</a>
-      <button class="btn btn-ghost nav-menu-btn" type="button" data-dialog-open="menu-dlg" aria-label="Open menu"><svg height="18" width="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    </div>
-  </div>
-</header>
-
-<dialog class="dlg" id="menu-dlg" aria-labelledby="menu-title">
-  <div class="dlg-body">
-    <div class="dlg-grab" aria-hidden="true"></div>
-    <div class="dlg-head"><h2 id="menu-title">Menu</h2><button class="dlg-x" type="button" data-dialog-close aria-label="Close menu">&times;</button></div>
-    <ul class="menu-list">
-      <li><a href="/docs">Docs</a></li>
-      <li><a href="/changelog">Changelog</a></li>
-      <li><a href="/status">Status</a></li>
-      <li><a href="/login">Log In</a></li>
-      <li><a href="/workspace">Workspace</a></li>
-      <li><button type="button" data-theme-open>Theme and accent</button></li>
-    </ul>
-    <a class="btn btn-primary btn-block" href="/signup">Start Free</a>
-  </div>
-</dialog>
-
-<main id="main">
-<div class="auth-frame">
-  <aside class="auth-aside">
-    <img class="brand-lockup" src="/logo-lockup.svg" alt="RentaSweep by RENTAGONE" width="165" height="40">
-    <div>
-      <p class="rs-coord" style="margin-bottom:10px">Session control</p>
-      <h2>Sign out safely</h2>
-      <p>Close this browser session while your other paired devices stay signed in.</p>
-    </div>
-    <ul><li>Local browser storage is cleared</li><li>Other devices keep their sessions</li><li>You can sign in again at any time</li></ul>
-  </aside>
-  <div class="auth-main">
-    <a class="auth-brand-mobile brand" href="/" aria-label="RentaSweep home"><img class="brand-logo" src="/logo.svg" alt="" width="28" height="28"><span class="brand-word" data-brand>RentaSweep</span></a>
-    <section class="panel auth-card" aria-labelledby="logout-h">
-    <div>
-      <p class="eyebrow" id="eyebrow">Sign out</p>
-      <h1 id="logout-h">Signing you out</h1>
-    </div>
-    <p class="status-line" id="status" role="status" aria-live="polite">Contacting the edge</p>
-    <div id="err" hidden></div>
-    <dl class="kv" id="result" hidden>
-      <dt>Server session</dt><dd id="r-server"></dd>
-      <dt>This browser</dt><dd id="r-local"></dd>
-    </dl>
-    <p class="notice" id="devices" hidden>Other signed in devices stay signed in. To sign out every device, ask your account manager to rotate your sessions.</p>
-    <div class="row-actions" id="actions" hidden>
-      <a class="btn btn-primary" href="/login">Sign in again</a>
-      <a class="btn btn-ghost" href="/">Back to start</a>
-    </div>
-  </section>
-  </div>
-</div>
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><button class="btn" id="theme" type="button">Theme</button></header>
+<main class="rs-main rs-narrow">
+<h1>Signing out</h1><p id="s">One moment.</p><a class="btn" href="/login">Sign in again</a>
+<p class="rs-err" id="err" role="alert" hidden></p>
 </main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div>
-        <strong data-brand>RentaSweep</strong> <span class="muted">by RENTAGONE</span>
-        <p>Audits run from the edge. Contact only businesses you have a lawful reason to reach, and honour Do Not Contact requests.</p>
-      </div>
-      <div><h3>Product</h3><ul><li><a href="/docs">Docs</a></li><li><a href="/changelog">Changelog</a></li><li><a href="/status">Status</a></li></ul></div>
-      <div><h3>Account</h3><ul><li><a href="/signup">Sign up</a></li><li><a href="/login">Log in</a></li><li><a href="/workspace">Workspace</a></li></ul></div>
-      <div><h3>Legal</h3><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></div>
-    </div>
-    <p class="foot-meta">RentaSweep by RENTAGONE. Releases live at <a href="https://github.com/RENTAGONE/rentasweep-releases" target="_blank" rel="noopener noreferrer">RENTAGONE/rentasweep-releases</a>.</p>
-  </div>
-</footer>
-
-<noscript><p class="notice">JavaScript is required for this page.</p></noscript>
-<script src="/ui.js"></script>
-<script>
-RS.ready(function () {
-  'use strict';
-  var qs = RS.qs;
-  var LOCAL_KEYS = ['rs_email', 'rs_recent_audits', 'rs_ref'];
-  var statusEl = qs('#status'), err = qs('#err');
-
-  function clearLocal() {
-    LOCAL_KEYS.forEach(function (k) { RS.store.del(k); });
-    try { window.sessionStorage.clear(); } catch (e) { /* ignore */ }
-  }
-
-  function render(serverOk, detail) {
-    qs('#result').hidden = false;
-    qs('#r-server').textContent = serverOk ? 'Closed' : 'Not confirmed';
-    qs('#r-local').textContent = 'Cleared';
-    qs('#actions').hidden = false;
-    qs('#devices').hidden = false;
-    if (serverOk) {
-      qs('#eyebrow').textContent = 'Signed out';
-      qs('#logout-h').textContent = 'Session cleared on this browser';
-      statusEl.textContent = 'Your email, saved audits and referral code were removed from this browser. Theme and audio choices were kept.';
-      RS.toast.show('Signed out.', { type: 'ok' });
-    } else {
-      qs('#eyebrow').textContent = 'Partly signed out';
-      qs('#logout-h').textContent = 'Browser cleared, server not confirmed';
-      statusEl.textContent = detail || 'The edge could not be reached, so the cookie may still be valid until it expires.';
-    }
-  }
-
-  function run() {
-    err.hidden = true; err.textContent = '';
-    statusEl.textContent = 'Contacting the edge';
-    RS.api.post('/api/auth/logout', {}).then(function () {
-      clearLocal(); render(true);
-    }).catch(function (e) {
-      clearLocal();
-      var code = String(e.code).toUpperCase();
-      if (code === 'SESSION_MISSING' || code === 'SESSION_EXPIRED' || code === 'TOKEN_ROTATED') { render(true); return; }
-      render(false);
-      RS.showError(err, e, { onRetry: run });
-    });
-  }
-  run();
-});
-</script>
-</body>
+<footer class="rs-foot"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:rentasweep.app@gmail.com" data-support-email="" data-support-email>rentasweep.app@gmail.com</a><span data-socials hidden><a href="https://instagram.com/" data-social="ig" hidden rel="noopener">Instagram</a> <a href="https://x.com/" data-social="x" hidden rel="noopener">X</a> <a href="https://tiktok.com/" data-social="tt" hidden rel="noopener">TikTok</a> <a href="https://youtube.com/" data-social="yt" hidden rel="noopener">YouTube</a></span></footer>
+<script src=/ui.js></script><script>RS.api.post('/api/auth/logout').then(function(){RS.store('rs_email',null);RS.store('rs_pending_lead',null);RS.qs('#s').textContent='You are signed out.'}).catch(function(e){RS.note(RS.qs('#err'),e.message)});</script></body>
 </html>
