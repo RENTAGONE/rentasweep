@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS users (
   bonus_unlocks INTEGER NOT NULL DEFAULT 0,
   god_bonus INTEGER NOT NULL DEFAULT 0,
   disabled INTEGER NOT NULL DEFAULT 0,
+  custom_daily_limit INTEGER,
+  custom_monthly_limit INTEGER,
+  custom_god_limit INTEGER,
+  feature_overrides_json TEXT DEFAULT '{}',
+  payout_hold INTEGER NOT NULL DEFAULT 0,
+  commission_pct REAL,
+  admin_notes TEXT DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -267,6 +274,7 @@ CREATE TABLE IF NOT EXISTS upgrade_requests (
   transaction_id TEXT,
   method TEXT,
   status TEXT NOT NULL DEFAULT 'PENDING',
+  admin_note TEXT DEFAULT '',
   created_at TEXT NOT NULL,
   reviewed_at TEXT
 );
