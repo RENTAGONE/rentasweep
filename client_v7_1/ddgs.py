@@ -22,9 +22,17 @@ import requests
 
 HTML_URL = "https://html.duckduckgo.com/html/"
 LITE_URL = "https://lite.duckduckgo.com/lite/"
+BING_URL = "https://www.bing.com/search"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13; Termux) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+)
+DESKTOP_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
+RATE_LIMIT_MESSAGE = (
+    "Free search rate-limited (HTTP 202). Pass --serp-key or copy a configured command from /workspace."
 )
 MAX_RESULTS = 50
 
@@ -62,6 +70,10 @@ POSTCODE_RE = re.compile(r"\b\d{4,6}\b")
 
 class DDGSError(Exception):
     """Raised when DuckDuckGo cannot be reached or returns no parsable page."""
+
+
+class DDGSRateLimitError(DDGSError):
+    """Raised when every free provider returns a challenge page or no results."""
 
 
 def _soup(html):
@@ -132,6 +144,45 @@ def parse_html(html):
                     "body": "",
                 }
             )
+    return results
+
+
+def parse_bing(html):
+    soup = _soup(html)
+    results = []
+    if soup is not None:
+        for node in soup.select("li.b_algo"):
+            link_node = node.select_one("h2 a") or node.select_one("a")
+            if not link_node:
+                continue
+            link = clean_link(link_node.get("href"))
+            if not link.startswith(("http://", "https://")):
+                continue
+            snippet_node = node.select_one(".b_caption p") or node.select_one("p")
+            results.append(
+                {
+                    "title": _title_from_link(link_node),
+                    "href": link,
+                    "body": snippet_node.get_text(" ", strip=True) if snippet_node else "",
+                }
+            )
+        if results:
+            return results
+    for block in re.findall(r'<li[^>]+class="[^"]*b_algo[^"]*"[^>]*>.*?</li>', html or "", re.IGNORECASE | re.DOTALL):
+        match = re.search(r'<h2[^>]*>.*?<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.IGNORECASE | re.DOTALL)
+        if not match:
+            continue
+        link = clean_link(match.group(1))
+        if not link.startswith(("http://", "https://")):
+            continue
+        body_match = re.search(r'<p[^>]*>(.*?)</p>', block, re.IGNORECASE | re.DOTALL)
+        results.append(
+            {
+                "title": re.sub(r"<[^>]+>", "", unescape(match.group(2))).strip(),
+                "href": link,
+                "body": re.sub(r"<[^>]+>", "", unescape(body_match.group(1))).strip() if body_match else "",
+            }
+        )
     return results
 
 
@@ -306,7 +357,23 @@ def local_pack_fallback(market, term="", zone=""):
     return queries
 
 
-def _headers():
+def _headers(provider="duckduckgo"):
+    if provider == "lite":
+        return {
+            "User-Agent": DESKTOP_USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://lite.duckduckgo.com/",
+            "Origin": "https://lite.duckduckgo.com",
+        }
+    if provider == "bing":
+        return {
+            "User-Agent": DESKTOP_USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://www.bing.com/",
+            "Upgrade-Insecure-Requests": "1",
+        }
     return {
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml",
@@ -367,8 +434,11 @@ class DDGS:
                 last_error = "request error: " + str(err)[:120]
                 break
 
-            if response is not None and response.status_code in (200, 202) and response.text.strip():
+            if response is not None and response.status_code == 200 and response.text.strip():
                 return response
+            if response is not None and response.status_code == 202:
+                last_error = "HTTP 202 challenge page"
+                break
             if response is not None and response.status_code == 429:
                 last_error = "HTTP 429 rate limited"
                 if attempt < 2:
@@ -407,6 +477,7 @@ class DDGS:
         session = self._session()
         results = []
         try:
+            session.headers.update(_headers("duckduckgo"))
             response = self._get(session, HTML_URL, data=form)
             results = parse_html(response.text)
         except DDGSError:
@@ -414,15 +485,25 @@ class DDGS:
 
         if not results:
             try:
-                response = self._get(session, LITE_URL, params={"q": query})
+                session.headers.update(_headers("lite"))
+                lite_form = {"q": query, "kl": region or "wt-wt"}
+                if safesearch and safesearch != "moderate":
+                    lite_form["kp"] = "1" if str(safesearch).lower() in ("on", "strict") else "-1"
+                if timelimit:
+                    lite_form["df"] = timelimit
+                response = self._get(session, LITE_URL, data=lite_form)
                 results = parse_lite(response.text)
-            except DDGSError as err:
-                if not results:
-                    try:
-                        session.close()
-                    except Exception:
-                        pass
-                    raise DDGSError(str(err)) from err
+            except DDGSError:
+                results = []
+
+        if not results:
+            try:
+                session.headers.update(_headers("bing"))
+                bing_params = {"q": query, "count": str(min(limit, 30))}
+                response = self._get(session, BING_URL, params=bing_params)
+                results = parse_bing(response.text)
+            except DDGSError:
+                results = []
 
         try:
             session.close()
@@ -445,6 +526,8 @@ class DDGS:
             )
             if len(unique) >= limit:
                 break
+        if not unique:
+            raise DDGSRateLimitError(RATE_LIMIT_MESSAGE)
         return unique
 
     def text_search(self, query, max_results=10):
