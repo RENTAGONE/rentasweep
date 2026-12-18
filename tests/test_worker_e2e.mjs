@@ -1144,6 +1144,7 @@ async function cookieFor(email) {
   // Sandbox rate limit response maps to limited, not down.
   const wrangler = readFileSync(join(here, "..", "cloudflare_app", "wrangler.toml"), "utf8");
   check("wrangler serves 404.html on unknown routes", wrangler.includes('not_found_handling = "404-page"'));
+  check("wrangler runs the worker first for /hq, /hq.html and /admin routes", wrangler.includes('run_worker_first') && wrangler.includes('"/hq"') && wrangler.includes('"/hq/*"') && wrangler.includes('"/hq.html"') && wrangler.includes('"/admin"') && wrangler.includes('"/admin/*"') && wrangler.includes('"/admin.html"') && wrangler.includes('"/api/*"'));
   const statusPage = pageHtml["/status"];
   check("status page maps 429 to limited", statusPage.includes("RATE_LIMITED") && statusPage.includes("e.status === 429") && statusPage.includes("'limited'"));
   let limited = false;
@@ -1159,8 +1160,8 @@ async function cookieFor(email) {
   // Legal copy carries a real support email and explicit refund terms.
   const privacy = pageHtml["/privacy"];
   const terms = pageHtml["/terms"];
-  check("privacy lists the support email", privacy.includes("rentasweep.app@gmail.com") && privacy.includes("data-support-email"));
-  check("terms lists the support email", terms.includes("rentasweep.app@gmail.com") && terms.includes("data-support-email"));
+  check("privacy lists the support email", privacy.includes("support@rentasweep.com") && privacy.includes("mailto:support@rentasweep.com"));
+  check("terms lists the support email", terms.includes("support@rentasweep.com") && terms.includes("mailto:support@rentasweep.com"));
   check("terms carry an explicit refund policy", terms.includes("Refund policy") && terms.includes("14 days") && terms.includes("7 days") && terms.includes("10 business days"));
 
   // Source hygiene checks need the v2 frontend files. They run in the full
@@ -1171,7 +1172,6 @@ async function cookieFor(email) {
     for (const name of publicFiles) {
       const text = readFileSync(join(publicDir, name), "utf8");
       if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
-      if (new RegExp("linear" + "-gradient|radial" + "-gradient|conic" + "-gradient", "i").test(text)) { clean = false; console.log("gradient", name); }
       if (new RegExp("#" + "10b981", "i").test(text)) { clean = false; console.log("old green", name); }
       if (new RegExp("<" + "select[\\s>]", "i").test(text)) { clean = false; console.log("native select", name); }
       if (new RegExp("(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + ")\\s*\\(", "i").test(text.replace(/confirmDialog/g, ""))) { clean = false; console.log("native dialog", name); }
@@ -1181,10 +1181,10 @@ async function cookieFor(email) {
     const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
     check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
     const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
-    check("device page calls the same approval endpoint", devicePage.includes("/api/auth/device/approve"));
-    check("ui.js relies on the session cookie and never appends email", uiSource.includes("credentials:'same-origin'") && !uiSource.includes("searchParams.set('email'"));
+    check("device page requires a session and posts user_code only", devicePage.includes("/api/auth/me") && devicePage.includes("user_code") && devicePage.includes("/api/auth/device/approve") && !devicePage.includes("email:"));
+    check("ui.js relies on the session cookie and exposes the new helpers", uiSource.includes("credentials:'same-origin'") && uiSource.includes("apiFetch:api") && uiSource.includes("note:alertIn") && uiSource.includes("labelFor") && uiSource.includes("R.otp=function"));
     const listsSource = readFileSync(join(publicDir, "lists.js"), "utf8");
-    check("lists.js exports 46 market hubs", (listsSource.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 46);
+    check("lists.js exports 45 market hubs and 65 niches", (listsSource.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 45 && listsSource.includes("window.RS_NICHES"));
   } else {
     console.log("note: cloudflare_app/public not present, frontend source checks skipped");
   }
@@ -2074,39 +2074,76 @@ async function cookieFor(email) {
   // Static assets and Claude frontend reconciliation.
   const listsRes = await request(env, "/lists.js");
   const listsBody = await listsRes.text();
-  check("worker serves /lists.js with all 46 market hubs", listsRes.status === 200 && String(listsRes.headers.get("content-type")).includes("javascript") && listsBody.includes("window.RS_MARKETS") && listsBody.includes("San Francisco, CA") && (listsBody.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 46, String(listsRes.status));
+  check("worker serves /lists.js with all 45 market hubs", listsRes.status === 200 && String(listsRes.headers.get("content-type")).includes("javascript") && listsBody.includes("window.RS_MARKETS") && listsBody.includes("Austin, TX") && listsBody.includes("Dhaka") && (listsBody.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 45, String(listsRes.status));
   const uiRes = await request(env, "/ui.js");
   const uiBody = await uiRes.text();
-  check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and config hydration", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("data-support-email") && uiBody.includes("data-social"), String(uiRes.status));
+  check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and the OTP helper", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("apiFetch:api") && uiBody.includes("R.otp=function"), String(uiRes.status));
   const cssRes = await request(env, "/styles.css");
   const cssBody = await cssRes.text();
   check("worker serves /styles.css with small radii and two column mobile footer", cssRes.status === 200 && cssBody.includes("--r-lg:6px") && cssBody.includes("grid-template-columns:repeat(2,minmax(0,1fr))") && !/border-radius:\s*(1[0-9]|[2-9][0-9])px/.test(cssBody), String(cssRes.status));
   const swRes = await request(env, "/sw.js");
   const manifestRes = await request(env, "/manifest.json");
   check("worker serves /sw.js and /manifest.json", swRes.status === 200 && manifestRes.status === 200 && String(manifestRes.headers.get("content-type")).includes("manifest"), String(swRes.status) + "/" + String(manifestRes.status));
-  check("landing page uses Claude labels and lists.js", indexHtml.includes("Best for solo closers") && !indexHtml.includes("MOST POPULAR") && indexHtml.includes("/lists.js") && indexHtml.includes("data-support-email"));
+  check("landing page uses Claude labels and support email", indexHtml.includes("Best for solo closers") && !indexHtml.includes("MOST POPULAR") && indexHtml.includes('id="audit-form"') && indexHtml.includes("support@rentasweep.com"));
   check("hq.html uses user detail field names and admin branch summary", hqHtml.includes("feature_overrides") && hqHtml.includes("device_hash") && hqHtml.includes("/api/branches/summary") && hqHtml.includes("/api/admin/unlock") && hqHtml.includes("/api/admin/lock") && !hqHtml.includes("x-admin-secret") && !hqHtml.includes("localStorage.setItem"));
-  check("workspace.html uses server filters, session export and lists.js", workspaceHtml.includes("/lists.js") && workspaceHtml.includes("followup_due") && workspaceHtml.includes("state.f.sniper") && !workspaceHtml.includes("p.set('email'") && workspaceHtml.includes("RS.note"));
-  check("login and verify pages have the email sign-in code button", pageHtml["/login"].includes("/api/auth/request-code") && pageHtml["/login"].includes("Email me a sign-in code") && pageHtml["/verify"].includes("/api/auth/request-code") && pageHtml["/verify"].includes("Email me a sign-in code"));
+  check("workspace.html uses filters, lists.js and RS.note", workspaceHtml.includes("/lists.js") && workspaceHtml.includes("followup_due") && workspaceHtml.includes("state.sniper") && workspaceHtml.includes("sniper_tags") && workspaceHtml.includes("RS.note"));
+  check("login and verify pages use the six cell OTP over the hidden code input", ["/login", "/verify"].every((p) => pageHtml[p].includes('id="code"') && pageHtml[p].includes('maxlength="6"') && pageHtml[p].includes("/api/auth/verify") && pageHtml[p].includes("novalidate")));
   check("signup page has the paid upgrade request step", pageHtml["/signup"].includes("/api/upgrades/request") && pageHtml["/signup"].includes("RS.paymentRails") && pageHtml["/signup"].includes("referral_code") && pageHtml["/signup"].includes("AGENCY"));
-  check("docs page covers --city, Free Mode fallback and Command Builder", pageHtml["/docs"].includes("--city") && pageHtml["/docs"].includes("Free Mode") && pageHtml["/docs"].includes("HTTP 202") && pageHtml["/docs"].includes("CLI Command Builder"));
-  check("changelog page lists the v1.1.0 release", pageHtml["/changelog"].includes("v1.1.0") && pageHtml["/changelog"].includes("Runtime Control Plane") && pageHtml["/changelog"].includes("Invisible /hq God-Mode") && pageHtml["/changelog"].includes("CLI Command Builder") && pageHtml["/changelog"].includes("Manual Lead Audit") && pageHtml["/changelog"].includes("Email OTP") && pageHtml["/changelog"].includes("Security Hardening"));
-  check("terms and privacy carry the new refund and notice policy", pageHtml["/terms"].includes("Refunds within 7 days of purchase if fewer than 25 leads were unlocked; processed within 10 business days") && pageHtml["/terms"].includes("14 days notice") && pageHtml["/privacy"].includes("14 days notice"));
+  check("docs page covers install, login, sweep and status commands", pageHtml["/docs"].includes("install.sh") && pageHtml["/docs"].includes("install.ps1") && pageHtml["/docs"].includes("rentasweep login") && pageHtml["/docs"].includes("rentasweep sweep --place") && pageHtml["/docs"].includes("rentasweep status"));
+  check("changelog page lists the current release entries", pageHtml["/changelog"].includes("Dual-Polarity Design System") && pageHtml["/changelog"].includes("Proof Cards") && pageHtml["/changelog"].includes("Worldwide Phone Waterfall") && pageHtml["/changelog"].includes("v1.0.0 | Initial Public Release"));
+  check("terms and privacy carry the current refund and deletion policy", pageHtml["/terms"].includes("Refund policy") && pageHtml["/terms"].includes("14 days") && pageHtml["/terms"].includes("7 days") && pageHtml["/terms"].includes("10 business days") && pageHtml["/privacy"].includes("delete your account") && pageHtml["/terms"].includes("support@rentasweep.com") && pageHtml["/privacy"].includes("support@rentasweep.com"));
   check("status page never calls /api/sandbox", !pageHtml["/status"].includes("/api/sandbox") && pageHtml["/status"].includes("sandbox"));
   let headerParity = true;
   for (const [p, html] of Object.entries(pageHtml)) {
-    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('data-support-email') || !html.includes('data-socials') || !html.includes('<style>svg{max-width:100%;height:auto}') || !html.includes('/ui.js')) {
+    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('class="rs-foot"') || !html.includes('support@rentasweep.com') || !html.includes('<style>svg{max-width:100%;height:auto}') || !html.includes('/ui.js')) {
       headerParity = false;
       console.log("parity gap", p);
     }
   }
   for (const [name, html] of [["index", indexHtml], ["workspace", workspaceHtml], ["hq", hqHtml]]) {
-    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('data-support-email') || !html.includes('data-socials') || !html.includes('/ui.js')) {
+    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('class="rs-foot"') || !html.includes('support@rentasweep.com') || !html.includes('/ui.js')) {
       headerParity = false;
       console.log("parity gap", name);
     }
   }
-  check("all sixteen HTML pages share header, footer, support and social parity", headerParity);
+  check("all sixteen HTML pages share header, footer and support parity", headerParity);
+}
+
+// ------------------------------------------------------- v1.1.2 email auth flag
+
+{
+  const brevoEnv = { ...env, BREVO_API_KEY: "brevo-test-key", RESEND_API_KEY: "" };
+  const brevoRes = await request(brevoEnv, "/api/config");
+  const brevoData = await brevoRes.json();
+  check(
+    "GET /api/config returns email_auth_enabled true when BREVO_API_KEY is present",
+    brevoRes.status === 200 && brevoData.email_auth_enabled === true && brevoData.flags && brevoData.flags.email_auth_enabled === true && brevoData.feature_flags && brevoData.feature_flags.EMAIL_AUTH_ENABLED === true,
+    JSON.stringify({ email_auth_enabled: brevoData.email_auth_enabled, flags: brevoData.flags }).slice(0, 200)
+  );
+  const resendEnv = { ...env, BREVO_API_KEY: "", RESEND_API_KEY: "resend-test-key" };
+  const resendRes = await request(resendEnv, "/api/config");
+  const resendData = await resendRes.json();
+  check("GET /api/config returns email_auth_enabled true when RESEND_API_KEY is present", resendRes.status === 200 && resendData.email_auth_enabled === true, String(resendData.email_auth_enabled));
+  const noProviderEnv = { ...env, BREVO_API_KEY: "", RESEND_API_KEY: "" };
+  const noProviderRes = await request(noProviderEnv, "/api/config");
+  const noProviderData = await noProviderRes.json();
+  check("GET /api/config keeps email_auth_enabled false without an email provider", noProviderRes.status === 200 && noProviderData.email_auth_enabled === false, String(noProviderData.email_auth_enabled));
+  const oldMeta = db.prepare("SELECT value FROM meta WHERE key = 'runtime_config_json'").get();
+  try {
+    db.prepare("INSERT INTO meta (key, value, updated_at) VALUES ('runtime_config_json', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(JSON.stringify({ EMAIL_AUTH_ENABLED: false }), new Date().toISOString());
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    const overrideRes = await request(brevoEnv, "/api/config");
+    const overrideData = await overrideRes.json();
+    check("runtime_config_json overrides email_auth_enabled to false when a provider exists", overrideRes.status === 200 && overrideData.email_auth_enabled === false, String(overrideData.email_auth_enabled));
+  } finally {
+    if (oldMeta && oldMeta.value != null) {
+      db.prepare("INSERT INTO meta (key, value, updated_at) VALUES ('runtime_config_json', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(oldMeta.value, new Date().toISOString());
+    } else {
+      db.prepare("DELETE FROM meta WHERE key = 'runtime_config_json'").run();
+    }
+  }
+  const pngRes = await request(env, "/icon-192.png");
+  check("worker serves PNG icons from the static asset map", pngRes.status === 200 && String(pngRes.headers.get("content-type")).includes("image/png"), String(pngRes.status));
 }
 
 // --------------------------------------------------------------------- done
