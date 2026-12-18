@@ -30,6 +30,7 @@ const RUNTIME_DEFAULTS = {
   PAYMENTS_ENABLED: false,
   MAINTENANCE_MODE: false,
   HUNT_OWNER_AGENCY_ENABLED: false,
+  EMAIL_AUTH_ENABLED: false,
   PRICE_PRO: "$29/mo",
   PRICE_AGENCY: "$79/mo",
   UPDATE_NOTICE: "",
@@ -54,6 +55,7 @@ const RUNTIME_DEFAULTS = {
 };
 const RUNTIME_BOOL_KEYS = [
   "PUBLIC_SIGNUP_ENABLED", "PAYMENTS_ENABLED", "MAINTENANCE_MODE", "HUNT_OWNER_AGENCY_ENABLED",
+  "EMAIL_AUTH_ENABLED",
 ];
 const RUNTIME_INT_KEYS = [
   "FREE_DAILY_CAP", "PRO_MONTHLY_CAP", "PRO_GOD_CAP", "AGENCY_GOD_CAP",
@@ -259,8 +261,13 @@ function coerceRuntimeValue(key, value) {
   return { ok: false };
 }
 
+function emailProviderConfigured(env) {
+  return Boolean(String((env && env.BREVO_API_KEY) || "").trim() || String((env && env.RESEND_API_KEY) || "").trim());
+}
+
 function runtimeFingerprint(env) {
-  return RUNTIME_ALL_KEYS.map((key) => String(env && env[key] != null ? env[key] : "")).join("|");
+  return RUNTIME_ALL_KEYS.map((key) => String(env && env[key] != null ? env[key] : "")).join("|") +
+    "|" + (emailProviderConfigured(env) ? "provider" : "no-provider");
 }
 
 function invalidateRuntimeConfig(db) {
@@ -298,7 +305,9 @@ async function runtimeConfig(env) {
   const overrides = await readRuntimeOverrides(env);
   const value = {};
   for (const key of RUNTIME_BOOL_KEYS) {
-    let next = envBoolean(env && env[key], RUNTIME_DEFAULTS[key]);
+    let next = key === "EMAIL_AUTH_ENABLED"
+      ? (emailProviderConfigured(env) ? true : envBoolean(env && env[key], false))
+      : envBoolean(env && env[key], RUNTIME_DEFAULTS[key]);
     if (Object.prototype.hasOwnProperty.call(overrides, key)) {
       const coerced = coerceRuntimeValue(key, overrides[key]);
       if (coerced.ok) next = coerced.value;
@@ -2322,7 +2331,7 @@ async function handleAuthMe(env, request) {
     feature_flags: {
       PAYMENTS_ENABLED: cfg.PAYMENTS_ENABLED,
       PUBLIC_SIGNUP_ENABLED: cfg.PUBLIC_SIGNUP_ENABLED,
-      EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      EMAIL_AUTH_ENABLED: Boolean(cfg.EMAIL_AUTH_ENABLED),
       HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     },
     preview_tier: plan,
@@ -2332,7 +2341,7 @@ async function handleAuthMe(env, request) {
     flags: {
       payments_enabled: cfg.PAYMENTS_ENABLED,
       public_signup_enabled: cfg.PUBLIC_SIGNUP_ENABLED,
-      email_auth_enabled: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      email_auth_enabled: Boolean(cfg.EMAIL_AUTH_ENABLED),
       hunt_owner_agency_enabled: huntOwnerAgencyEnabled(env, cfg),
     },
   });
@@ -4280,7 +4289,7 @@ async function handleApi(env, ctx, request) {
     const flags = {
       PAYMENTS_ENABLED: cfg.PAYMENTS_ENABLED,
       PUBLIC_SIGNUP_ENABLED: cfg.PUBLIC_SIGNUP_ENABLED,
-      EMAIL_AUTH_ENABLED: String(env.EMAIL_AUTH_ENABLED || "false") === "true",
+      EMAIL_AUTH_ENABLED: Boolean(cfg.EMAIL_AUTH_ENABLED),
       HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     };
     return json({
@@ -4299,6 +4308,7 @@ async function handleApi(env, ctx, request) {
       payment_rails: paymentRails(env, cfg),
       checkout_url: String(env.CHECKOUT_URL || ""),
       payments_enabled: cfg.PAYMENTS_ENABLED,
+      email_auth_enabled: flags.EMAIL_AUTH_ENABLED,
       maintenance_mode: cfg.MAINTENANCE_MODE,
       update_notice: String(cfg.UPDATE_NOTICE || ""),
       // The v2 portal reads uppercase plan keys through RS.priceOf(). Lowercase
@@ -4873,7 +4883,14 @@ async function handleFetch(request, env, ctx) {
     }
     if (request.method === "GET" && staticAssets && Object.prototype.hasOwnProperty.call(staticAssets, path)) {
       const asset = staticAssets[path];
-      return new Response(asset.body, { status: 200, headers: { "content-type": asset.type, "cache-control": "no-store" } });
+      let body = asset.body;
+      if (asset.encoding === "base64") {
+        const binary = atob(asset.body);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        body = bytes;
+      }
+      return new Response(body, { status: 200, headers: { "content-type": asset.type, "cache-control": "no-store" } });
     }
     // Static assets via ASSETS binding.
     if (env.ASSETS) {
