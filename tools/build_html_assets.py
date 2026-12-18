@@ -26,7 +26,11 @@ STATIC = {
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/logo-lockup.svg": ("logo-lockup.svg", "image/svg+xml"),
     "/og-card.svg": ("og-card.svg", "image/svg+xml"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/logo.png": ("logo.png", "image/png"),
 }
+BINARY = {".png"}
 BASE = "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download"
 
 
@@ -45,8 +49,16 @@ def main():
     lines.append("};")
     lines.append("export const staticAssets = {")
     for path, (filename, ctype) in STATIC.items():
-        lines.append("  %s: { type: %s, body: %s }," % (
-            json.dumps(path), json.dumps(ctype), json.dumps(read(os.path.join(PUB, filename)), ensure_ascii=False)))
+        full = os.path.join(PUB, filename)
+        if os.path.splitext(filename)[1] in BINARY:
+            import base64
+            with open(full, "rb") as handle:
+                encoded = base64.b64encode(handle.read()).decode("ascii")
+            lines.append("  %s: { type: %s, encoding: \"base64\", body: %s }," % (
+                json.dumps(path), json.dumps(ctype), json.dumps(encoded)))
+        else:
+            lines.append("  %s: { type: %s, body: %s }," % (
+                json.dumps(path), json.dumps(ctype), json.dumps(read(full), ensure_ascii=False)))
     lines.append("};")
     with open(os.path.join(SRC, "html_assets.js"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
