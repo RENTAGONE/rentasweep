@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0B0D12"><meta name="description" content="RentaSweep: live website audits and lead tracking."><link rel="manifest" href="/manifest.json">
 <title>Approve a device | RentaSweep</title>
 <style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
 <script>try{var t=localStorage.getItem('rs_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -10,12 +10,13 @@
 <link rel="icon" href="/icon.svg">
 </head>
 <body>
-<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><button class="btn" id="theme" type="button">Theme</button></header>
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><nav class="row"><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><a class="btn" href="/login">Sign in</a><button type="button" class="btn" id="theme"></button></nav></header>
 <main class="rs-main rs-narrow">
 <h1>Approve a device</h1><p>Approve only if this code matches the one in your own terminal.</p><form novalidate id="f" class="card"><label class="label" for="code-readout">Device code</label><input class="input num" id="code-readout" placeholder="RS-1234" required><br><br><button class="btn btn-primary">Approve device</button></form><p id="done" hidden>Device approved. <a class="btn" href="/workspace">Open Workspace</a></p>
 <p class="rs-err" id="err" role="alert" hidden></p>
 </main>
-<footer class="rs-foot"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:rentasweep.app@gmail.com" data-support-email="" data-support-email>rentasweep.app@gmail.com</a><span data-socials hidden><a href="https://instagram.com/" data-social="ig" hidden rel="noopener">Instagram</a> <a href="https://x.com/" data-social="x" hidden rel="noopener">X</a> <a href="https://tiktok.com/" data-social="tt" hidden rel="noopener">TikTok</a> <a href="https://youtube.com/" data-social="yt" hidden rel="noopener">YouTube</a></span></footer>
+<footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
+
 <script src=/ui.js></script><script>var f=RS.qs('#f'),err=RS.qs('#err'),i=RS.qs('#code-readout');i.value=(new URLSearchParams(location.search).get('code')||'').toUpperCase();
 RS.api.get('/api/auth/me').catch(function(){location.replace('/login?next='+encodeURIComponent('/device?code='+encodeURIComponent(i.value)))});
 f.onsubmit=function(e){e.preventDefault();RS.note(err,'');RS.busy(f.querySelector('button'),RS.api.post('/api/auth/device/approve',{user_code:i.value.trim().toUpperCase()}).then(function(){f.hidden=true;RS.qs('#done').hidden=false}).catch(function(x){RS.note(err,x.message)}))};</script></body>
