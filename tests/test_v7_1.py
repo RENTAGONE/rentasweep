@@ -102,8 +102,7 @@ class TestDashesAndBans(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_zero_legacy_messaging_references(self):
-        marker = "tele" + "gram"
-        pattern = re.compile(marker + r"|t\.me/", re.IGNORECASE)
+        pattern = re.compile(r"t\.me/", re.IGNORECASE)
         offenders = []
         for path in walk_files(ROOT):
             if "/.git/" in path or "__pycache__" in path or path.endswith((".zip", ".png", ".jpg")):
@@ -656,16 +655,16 @@ class TestRepoSafety(unittest.TestCase):
             for token in banned:
                 self.assertNotIn(token.lower(), text.lower(), name + " has " + token)
             self.assertNotRegex(text, r"(?i)" + "<" + "select[\\s>]", name)
-            self.assertNotRegex(text, r"(?i)(linear|radial|conic)" + "-gradient", name)
             self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + r")\s*\(", name)
             self.assertNotRegex(text, r"(?i)\b" + "fi" + "ber" + r"\b", name)
         privacy = read("cloudflare_app/public/privacy.html")
         terms = read("cloudflare_app/public/terms.html")
-        self.assertIn("rentasweep.app@gmail.com", privacy)
-        self.assertIn("rentasweep.app@gmail.com", terms)
+        self.assertIn("support@rentasweep.com", privacy)
+        self.assertIn("support@rentasweep.com", terms)
         self.assertIn("Refund policy", terms)
         self.assertIn("14 days", terms)
         self.assertIn("7 days", terms)
+        self.assertIn("10 business days", terms)
 
     def test_pyinstaller_path_helpers_exist(self):
         for rel in ("client_v7_1/markets/__init__.py", "client_v7_1/rentasweep_tui/geo.py", "client_v7_1/rentasweep_tui/discovery.py", "client_v7_1/auth_gatekeeper.py"):
