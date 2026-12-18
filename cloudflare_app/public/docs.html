@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0B0D12"><meta name="description" content="RentaSweep: live website audits and lead tracking."><link rel="manifest" href="/manifest.json">
 <title>Docs | RentaSweep</title>
 <style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}</style>
 <script>try{var t=localStorage.getItem('rs_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -10,19 +10,12 @@
 <link rel="icon" href="/icon.svg">
 </head>
 <body>
-<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><nav class="row"><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><button class="btn" id="theme" type="button">Theme</button></nav></header>
-<main class="rs-main">
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><nav class="row"><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><a class="btn" href="/login">Sign in</a><button type="button" class="btn" id="theme"></button></nav></header>
+<main class="rs-main rs-prose">
 <h1>Docs</h1>
-<h2>Install on macOS, Linux or Termux</h2><p><code style="overflow-wrap:anywhere">curl -fsSL https://rentasweep.re-edge.workers.dev/install.sh | sh</code></p>
-<h2>Install on Windows PowerShell</h2><p><code style="overflow-wrap:anywhere">irm https://rentasweep.re-edge.workers.dev/install.ps1 | iex</code></p>
-<h2>Pair your device</h2><p>Run <code>rentasweep login</code>, then approve the code on the <a href="/device">device page</a>. Sign in first. Device approval always uses your signed-in session.</p>
-<h2>Run a sweep</h2><p><code style="overflow-wrap:anywhere">rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --yes</code></p>
-<p><code>--city</code> is an alias for <code>--place</code>, so <code>rentasweep sweep --city "Banani" --niche "dentist"</code> runs the same sweep.</p>
-<h2>Free Mode rate limit fallback</h2><p>Free discovery may answer with HTTP 202 when the free search endpoint is busy. The client tries the Lite POST path, then the Bing HTML fallback. If all paths are limited, the CLI stops with a clear message. Pass <code>--serp-key</code> or copy a configured command from the workspace to use a keyed provider.</p>
-<h2>CLI Command Builder</h2><p>Open <a href="/workspace">/workspace</a> and go to the <strong>CLI &amp; Sweep</strong> tab. Pick a market, a niche, a limit and a mode. The builder writes the exact <code>rentasweep sweep</code> command. Copy it and paste it in your terminal. A saved discovery API key stays on your device.</p>
-<h2>Check your session</h2><p><code>rentasweep status</code></p>
+<h2>Install on macOS, Linux or Termux</h2><p><code style="overflow-wrap:anywhere">curl -fsSL https://rentasweep.re-edge.workers.dev/install.sh | sh</code></p><h2>Install on Windows PowerShell</h2><p><code style="overflow-wrap:anywhere">irm https://rentasweep.re-edge.workers.dev/install.ps1 | iex</code></p><h2>Pair your device</h2><p>Run <code>rentasweep login</code>, then approve the code on the <a href="/device">device page</a>.</p><h2>Run a sweep</h2><p><code style="overflow-wrap:anywhere">rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --yes</code></p><h2>Check your session</h2><p><code>rentasweep status</code></p>
 </main>
-<footer class="rs-foot"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:rentasweep.app@gmail.com" data-support-email>rentasweep.app@gmail.com</a><span data-socials hidden><a href="https://instagram.com/" data-social="ig" hidden rel="noopener">Instagram</a> <a href="https://x.com/" data-social="x" hidden rel="noopener">X</a> <a href="https://tiktok.com/" data-social="tt" hidden rel="noopener">TikTok</a> <a href="https://youtube.com/" data-social="yt" hidden rel="noopener">YouTube</a></span></footer>
-<script src="/ui.js"></script>
-</body>
+<footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
+
+<script src="/ui.js"></script><script></script></body>
 </html>
