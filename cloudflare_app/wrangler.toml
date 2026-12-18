@@ -13,6 +13,7 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
+run_worker_first = ["/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*"]
 
 [observability]
 enabled = true
