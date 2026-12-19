@@ -39,7 +39,7 @@ def build_lead(business, facts, place, niche):
     for key in ("ttfb_ms", "conversion_path", "ssl_ok", "mobile_ready", "site_load_seconds",
                 "ad_pixels", "missing_ai_schema", "site_bytes", "homepage_html"):
         if key in facts:
-            lead[key] = facts[key]
+            lead[key] = _clip(facts[key], 60000) if key == "homepage_html" else facts[key]
     return {k: v for k, v in lead.items() if v is not None}
 
 
