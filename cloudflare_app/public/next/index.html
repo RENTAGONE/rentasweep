@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="bubblegum">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex" />
+    <title>RentaSweep</title>
+    <script>
+      /* Apply the saved theme before first paint (same rs_theme key as the legacy site). */
+      try { document.documentElement.dataset.theme = localStorage.getItem("rs_theme") === "light" ? "light" : "dark"; } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/next/assets/site-WHEciFYm.js"></script>
+    <link rel="modulepreload" crossorigin href="/next/assets/app-DO55WKc5.js">
+    <link rel="stylesheet" crossorigin href="/next/assets/app-CfX8TClj.css">
+  </head>
+  <body>
+    <noscript>RentaSweep needs JavaScript to run.</noscript>
+    <div id="root"></div>
+  </body>
+</html>
