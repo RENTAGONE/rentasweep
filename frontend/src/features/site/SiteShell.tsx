@@ -1,0 +1,112 @@
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Link, appHref, siteHref, useRouter } from "../../router.tsx";
+import { useSession } from "../../state/session.tsx";
+import { Button, IconButton } from "../../ui/kit.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { readTheme, saveTheme } from "../../lib/theme.ts";
+import type { Theme } from "../../lib/theme.ts";
+
+export function Brand({ to }: { to?: string }) {
+  const inner = (
+    <>
+      <span className="brand-mark" aria-hidden="true">R</span>
+      <span>RentaSweep</span>
+    </>
+  );
+  return to ? <Link to={to} className="brand" aria-label="RentaSweep home">{inner}</Link> : <span className="brand">{inner}</span>;
+}
+
+export function ThemeToggle() {
+  const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const next: Theme = theme === "dark" ? "light" : "dark";
+  return (
+    <IconButton
+      icon={theme === "dark" ? "sun" : "moon"}
+      label={theme === "dark" ? "Switch to light theme (Pearl)" : "Switch to dark theme (Abyss)"}
+      onClick={() => {
+        saveTheme(next);
+        setTheme(next);
+      }}
+    />
+  );
+}
+
+export function SiteShell({ children, minimal }: { children: ReactNode; minimal?: boolean }) {
+  const { status, me } = useSession();
+  const { loc } = useRouter();
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [loc.path]);
+  const links = [
+    { to: "/docs", label: "Docs" },
+    { to: "/changelog", label: "Changelog" },
+    { to: "/status", label: "Status" },
+  ];
+  // No flash of contradictory signed-in / signed-out controls while the session resolves.
+  const auth =
+    status === "loading" ? (
+      <span aria-hidden="true" style={{ width: 168, height: 36 }} />
+    ) : status === "authed" ? (
+      <>
+        <span className="muted small wrap-any" style={{ maxWidth: 180 }}>{me?.email}</span>
+        <a className="btn btn-primary" href={appHref("/overview")}>Open workspace</a>
+      </>
+    ) : (
+      <>
+        <Link to="/login" className="btn btn-ghost">Log in</Link>
+        <Link to="/signup" className="btn btn-primary">Create account</Link>
+      </>
+    );
+  return (
+    <>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <header className="pub-head">
+        <div className="pub-head-in">
+          <Brand to="/" />
+          {minimal ? null : (
+            <nav className="pub-nav" aria-label="Primary">
+              <div className="pub-nav-desktop">
+                {links.map((l) => <Link key={l.to} to={l.to} className="link">{l.label}</Link>)}
+              </div>
+            </nav>
+          )}
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <div className="pub-nav-desktop">{auth}</div>
+            <ThemeToggle />
+            <button type="button" className="btn btn-ghost btn-icon pub-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="pub-mobile" onClick={() => setOpen((o) => !o)}>
+              <Icon name={open ? "close" : "menu"} />
+            </button>
+          </div>
+        </div>
+        {open ? (
+          <nav id="pub-mobile" className="pub-mobile-nav" aria-label="Mobile">
+            {links.map((l) => <Link key={l.to} to={l.to}>{l.label}</Link>)}
+            {status === "authed" ? (
+              <a href={appHref("/overview")}>Open workspace</a>
+            ) : status === "anon" || status === "error" ? (
+              <>
+                <Link to="/login">Log in</Link>
+                <Link to="/signup">Create account</Link>
+              </>
+            ) : null}
+          </nav>
+        ) : null}
+      </header>
+      <main id="main" tabIndex={-1}>{children}</main>
+      <footer className="pub-foot">
+        <div className="pub-foot-in">
+          <span>RentaSweep</span>
+          <nav aria-label="Footer" className="row">
+            <Link to="/docs">Docs</Link>
+            <Link to="/changelog">Changelog</Link>
+            <Link to="/status">Status</Link>
+            <Link to="/privacy">Privacy</Link>
+            <Link to="/terms">Terms</Link>
+          </nav>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+export { Button, siteHref };
