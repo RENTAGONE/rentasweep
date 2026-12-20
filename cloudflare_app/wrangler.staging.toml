@@ -1,0 +1,58 @@
+# RentaSweep STAGING Worker. Isolated from the production Worker and D1.
+# Create the database once, then paste its id:
+#   npx wrangler d1 create rentasweep-staging
+# Apply the schema:
+#   npx wrangler d1 execute rentasweep-staging --remote --config wrangler.staging.toml --file=./schema.sql
+# Deploy:
+#   npx wrangler deploy --config wrangler.staging.toml
+
+name = "rentasweep-staging"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+run_worker_first = ["/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*", "/p/*", "/workspace", "/workspace/*", "/next", "/next/", "/next/*", "/robots.txt", "/sitemap.xml", "/install.sh", "/install.ps1", "/app", "/app.html"]
+
+[observability]
+enabled = true
+
+[vars]
+APP_BRAND_NAME = "RentaSweep Staging"
+LATEST_VERSION = "1.1.2-staging"
+PUBLIC_ORIGIN = "https://rentasweep-staging.<your-subdomain>.workers.dev"
+SUPPORT_EMAIL = "rentasweep.app@gmail.com"
+GATEWAY = "lemonsqueezy"
+PRICE_PRO = "$29/mo"
+PRICE_AGENCY = "$79/mo"
+DOWNLOAD_BASE = "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download"
+PAYMENT_INSTRUCTIONS = "Staging only. Do not send real money."
+SOCIAL_IG_URL = ""
+SOCIAL_X_URL = ""
+SOCIAL_TT_URL = ""
+SOCIAL_YT_URL = ""
+PAY_BKASH_NUMBER = ""
+PAY_NAGAD_NUMBER = ""
+PAY_USDT_ADDRESS = ""
+PAY_USDT_NETWORK = "TRC20"
+PAY_PAYONEER_EMAIL = "staging-payoneer@example.invalid"
+UPDATE_NOTICE = "Staging environment"
+PAYMENTS_ENABLED = "true"
+PUBLIC_SIGNUP_ENABLED = "true"
+EMAIL_AUTH_ENABLED = "true"
+HUNT_OWNER_AGENCY_ENABLED = "false"
+NEW_FRONTEND_ENABLED = "true"
+
+# Separate staging D1. Replace with the id printed by `wrangler d1 create rentasweep-staging`.
+[[d1_databases]]
+binding = "DB"
+database_name = "rentasweep-staging"
+database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+
+# Staging secrets (set with `wrangler secret put NAME --config wrangler.staging.toml`):
+#   SESSION_HMAC_SECRET, ADMIN_SECRET, RESEND_API_KEY or BREVO_API_KEY,
+#   EMAIL_FROM, DISCORD_WEBHOOK (optional), LS_WEBHOOK_SECRET (optional),
+#   CHECKOUT_URL (optional)
