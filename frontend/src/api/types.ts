@@ -1,0 +1,273 @@
+// Typed API contracts. Derived from docs/API_CONTRACT.md and worker.js.
+// Provenance: SOURCE-ONLY (no live environment was available to verify them).
+// Every field is optional unless the contract guarantees it, because the UI
+// must never invent a value for something the server did not send.
+
+export type Plan = "FREE" | "PRO" | "AGENCY" | "OWNER";
+
+export interface PaymentRail {
+  name: string;
+  account?: string;
+  number?: string;
+  configured?: boolean;
+  note?: string;
+  currency?: string;
+  enabled?: boolean;
+}
+
+export interface PublicConfig {
+  ok: boolean;
+  brand?: string;
+  latest_version?: string;
+  support_email?: string;
+  payment_instructions?: string;
+  payment_rails?: PaymentRail[];
+  payments_enabled?: boolean;
+  email_auth_enabled?: boolean;
+  maintenance_mode?: boolean;
+  update_notice?: string;
+  prices?: Record<string, string>;
+  feature_flags?: {
+    PAYMENTS_ENABLED?: boolean;
+    PUBLIC_SIGNUP_ENABLED?: boolean;
+    EMAIL_AUTH_ENABLED?: boolean;
+    HUNT_OWNER_AGENCY_ENABLED?: boolean;
+  };
+}
+
+export interface DeviceInfo {
+  device_hash?: string;
+  device_id?: string;
+  device_name?: string;
+  last_seen_at?: string;
+}
+
+export interface MeCapabilities {
+  plan?: string;
+  quotas?: { limit?: number; remaining?: number; daily_used?: number; monthly_used?: number; daily_reset_at?: string; monthly_reset_at?: string };
+  god_tier?: { limit?: number; used?: number };
+  max_devices?: number;
+  branch_management?: boolean;
+  referral_cap?: number;
+  features?: {
+    export?: boolean;
+    webhooks?: boolean;
+    hunt_owner?: boolean;
+    cli_sync?: boolean;
+    proof_branding?: boolean;
+    referrals?: boolean;
+    payments?: boolean;
+  };
+}
+
+export interface Me {
+  ok: boolean;
+  email: string;
+  plan?: string;
+  role?: string;
+  status?: string;
+  branch_id?: number | null;
+  branch_info?: { id?: number; name?: string; region_code?: string } | null;
+  quota_used?: number;
+  quota_limit?: number;
+  quota_reset_at?: string;
+  god_tier_used?: number;
+  god_tier_limit?: number;
+  daily_stats?: { pitched_today?: number; replied_today?: number; demos_today?: number; followups_due?: number; proof_views_today?: number };
+  agency_profile?: { agency_name?: string; agency_contact?: string; booking_url?: string; webhook_url?: string };
+  capabilities?: MeCapabilities;
+  devices?: DeviceInfo[];
+  max_devices?: number;
+  pending_upgrade_count?: number;
+  feature_flags?: { PAYMENTS_ENABLED?: boolean; PUBLIC_SIGNUP_ENABLED?: boolean; EMAIL_AUTH_ENABLED?: boolean; HUNT_OWNER_AGENCY_ENABLED?: boolean };
+  account?: { email?: string; name?: string; plan?: string; role?: string; status?: string };
+  quota?: { plan?: string; limit?: number; remaining?: number; daily_used?: number; monthly_used?: number };
+  preview_tier?: string | null;
+}
+
+export interface MoneyLeak {
+  code?: string;
+  impact?: string | number;
+  label?: string;
+  title?: string;
+  detail?: string;
+  [key: string]: unknown;
+}
+
+export interface Lead {
+  id: number;
+  proof_id?: string;
+  track?: string;
+  tier?: string;
+  business_name?: string;
+  niche?: string;
+  phone?: string;
+  email?: string;
+  zone?: string;
+  country?: string;
+  primary_channel?: string;
+  website?: string;
+  normalized_domain?: string;
+  social_url?: string;
+  rating?: number;
+  reviews_count?: number;
+  friction_score?: number | null;
+  pipeline_status?: string;
+  deal_value?: number | null;
+  deal_currency?: string;
+  pitched_at?: string | null;
+  notes?: string;
+  leak_summary?: string;
+  money_leak_summary?: string;
+  money_leaks?: MoneyLeak[];
+  defect_codes?: string[];
+  proof_views?: number;
+  last_viewed_at?: string | null;
+  hot_view?: number | boolean;
+  phone_type?: string;
+  reception_number?: string;
+  secondary_phone?: string;
+  tech_stack?: string;
+  next_followup_at?: string | null;
+  followup_step?: number;
+  owner_name?: string;
+  owner_title?: string;
+  owner_confidence?: number | string;
+  synced_at?: string;
+  /** Present on redacted rows. */
+  locked?: boolean;
+  teaser?: string;
+  follower_bucket?: string;
+  sniper_tags?: string[];
+  followup_due?: boolean;
+}
+
+export interface LeadsResponse {
+  ok: boolean;
+  leads: Lead[];
+  count: number;
+  /** Filtered row count for the current query. NOT the billing meter. */
+  total: number;
+  /** Billing meter. NOT a row count. */
+  monthly_used?: number;
+}
+
+export interface PitchResponse {
+  ok: boolean;
+  primary_channel?: string;
+  initial_pitch?: string;
+  footer?: string;
+  day3_followup?: string;
+  cold_email?: string;
+}
+
+export interface StatusResponse {
+  ok: boolean;
+  status?: string;
+  note?: string;
+  deal_value?: number | null;
+  deal_currency?: string;
+  followup_cleared?: boolean;
+  pitched_at?: string | null;
+  next_followup_at?: string | null;
+  followup_step?: number;
+  followup_due?: boolean;
+}
+
+export interface BulkResponse {
+  ok: boolean;
+  updated?: number;
+  requested?: number;
+  suppressed?: number;
+  status?: string;
+}
+
+export interface AddManualResponse {
+  ok: boolean;
+  created?: boolean;
+  duplicate?: boolean;
+  lead?: Lead;
+  id?: number;
+  proof_id?: string;
+  friction_score?: number;
+  audit?: { friction_score?: number; leak_summary?: string; defect_codes?: string[]; money_leaks?: MoneyLeak[] };
+  quota?: { plan?: string; remaining?: number };
+}
+
+export interface DncEntry {
+  id: number;
+  normalized_domain?: string;
+  phone?: string;
+  reason?: string;
+  created_at?: string;
+}
+
+export interface Branch {
+  branch_id: number;
+  name?: string;
+  region_code?: string;
+  leads?: number;
+  pitched?: number;
+  closed_value?: number;
+  split_payout?: number;
+  commission_split_pct?: number;
+}
+
+export interface ReferralsResponse {
+  ok: boolean;
+  code?: string;
+  count?: number;
+  cap?: number;
+  credited?: boolean;
+  credits?: { referred_user_id?: number; credit_kind?: string; credit_amount?: number; created_at?: string }[];
+}
+
+export interface UpgradeRequestRow {
+  id?: number;
+  plan?: string;
+  requested_plan?: string;
+  transaction_id?: string;
+  method?: string;
+  status?: string;
+  admin_note?: string;
+  created_at?: string;
+}
+
+export interface PaymentRow {
+  id?: number;
+  provider?: string;
+  trx_id?: string;
+  amount?: string;
+  plan_requested?: string;
+  status?: string;
+  created_at?: string;
+}
+
+export interface SandboxAudit {
+  friction_score?: number;
+  friction_max?: number;
+  leak_summary?: string;
+  leak_count?: number;
+  defect_codes?: string[];
+  money_leaks?: MoneyLeak[];
+  capability_tier?: string;
+  primary_channel?: string;
+  channels?: string[];
+}
+
+export interface SandboxResponse {
+  ok: boolean;
+  live?: boolean;
+  sample?: boolean;
+  niche?: string;
+  city?: string;
+  country?: string;
+  audit?: SandboxAudit;
+  teasers?: unknown[];
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  service?: string;
+  version?: string;
+}
