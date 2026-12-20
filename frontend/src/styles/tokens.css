@@ -1,0 +1,174 @@
+/*
+ * RentaSweep design tokens: one source of truth (RS-03 section 6, 18).
+ * Layers: primitives (palette) -> semantic roles -> component usage in app.css.
+ * Theme root attribute: <html data-theme="dark|light"> (dark = Abyss, default).
+ * Accent root attribute: <html data-accent="bubblegum|dusty|deep">.
+ *
+ * STATUS: every hex below is a CANDIDATE token pending product-owner approval
+ * (RS-03 0.4, 19.5). Values were contrast-tested; see docs/FRONTEND_PHASE1_BUILD_NOTES.md.
+ * No pure black. Rose is an accent only; Critical never uses the accent hue.
+ */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surface ladder (Abyss) */
+  --c-canvas: #151218;
+  --c-rail: #19151c;
+  --c-panel: #201b24;
+  --c-panel-muted: #1b171f;
+  --c-elevated: #29222e;
+  --c-input: #211c25;
+  --c-hover: #2a2330;
+  --c-selected: #34293a;
+  --c-scrim: rgb(10 7 12 / 0.62);
+
+  /* Text */
+  --t-primary: #f5f0f5;
+  --t-secondary: #c4b9c5;
+  --t-muted: #a094a3;
+  --t-inverse: #211923;
+  --t-disabled: #7d7180;
+
+  /* Borders */
+  --b-subtle: #342d38;
+  --b-default: #4a3e4d;
+  --b-strong: #74647a;
+
+  /* Accent (default candidate: bubblegum) */
+  --accent: #e879a9;
+  --accent-hover: #ee8fb8;
+  --accent-active: #dd6a9c;
+  --accent-subtle: #3a2432;
+  --accent-fg: #211923;
+  --accent-text: #f08fb8;
+  --focus-ring: #f08fb8;
+
+  /* Status: foreground / background / border */
+  --st-critical-fg: #ff9aa4;
+  --st-critical-bg: #3a1d24;
+  --st-critical-bd: #6b2f3b;
+  --st-warning-fg: #f0be6b;
+  --st-warning-bg: #392b14;
+  --st-warning-bd: #6b5222;
+  --st-success-fg: #7fd3a8;
+  --st-success-bg: #18301f;
+  --st-success-bd: #2f5c3e;
+  --st-info-fg: #8dbceb;
+  --st-info-bg: #1b2b3d;
+  --st-info-bd: #2f4d70;
+  --st-neutral-fg: #c4b9c5;
+  --st-neutral-bg: #2e2733;
+  --st-neutral-bd: #463c4a;
+
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / 0.38);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Pearl: structural token support in Phase 1; full parity review is Phase 1.1 */
+  --c-canvas: #f7f3f5;
+  --c-rail: #f0e9ee;
+  --c-panel: #ffffff;
+  --c-panel-muted: #fbf8fa;
+  --c-elevated: #ffffff;
+  --c-input: #fbf8fa;
+  --c-hover: #f3edf1;
+  --c-selected: #f9e3ec;
+  --c-scrim: rgb(36 29 37 / 0.45);
+
+  --t-primary: #241d25;
+  --t-secondary: #655b66;
+  --t-muted: #6a5e6b;
+  --t-inverse: #ffffff;
+  --t-disabled: #9a8f9b;
+
+  --b-subtle: #e6dce3;
+  --b-default: #d2c4ce;
+  --b-strong: #8e7f8c;
+
+  --accent-text: #a8325f;
+  --focus-ring: #a8325f;
+  --accent-subtle: #f9e3ec;
+
+  --st-critical-fg: #b42335;
+  --st-critical-bg: #fdecee;
+  --st-critical-bd: #f0b8bf;
+  --st-warning-fg: #8a5a00;
+  --st-warning-bg: #fff4dc;
+  --st-warning-bd: #ecd196;
+  --st-success-fg: #1f6b47;
+  --st-success-bg: #e6f5ec;
+  --st-success-bd: #a6d8bc;
+  --st-info-fg: #265e99;
+  --st-info-bg: #e6f0fa;
+  --st-info-bd: #a9c8ea;
+  --st-neutral-fg: #5a5059;
+  --st-neutral-bg: #efeaee;
+  --st-neutral-bd: #d9cfd6;
+
+  --shadow-pop: 0 8px 28px rgb(36 29 37 / 0.16);
+}
+
+/* Accent candidates (RS-03 5.3). Compare before approving; do not pick by swatch alone. */
+:root[data-accent="dusty"] {
+  --accent: #c97898;
+  --accent-hover: #d48aa8;
+  --accent-active: #bb6a8a;
+  --accent-text: #e08fb0;
+}
+:root[data-accent="deep"] {
+  --accent: #c85b82;
+  --accent-hover: #d46c92;
+  --accent-active: #b94f75;
+  --accent-text: #ec8fb0;
+  --accent-fg: #ffffff;
+}
+:root[data-theme="light"][data-accent="dusty"] { --accent-text: #9a3a62; }
+:root[data-theme="light"][data-accent="deep"] { --accent-text: #a8325f; }
+
+:root {
+  /* Type (system UI stack is the candidate: no licence or network cost) */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --fs-display: clamp(2.125rem, 1.4rem + 3.2vw, 3.5rem);
+  --fs-page: clamp(1.5rem, 1.3rem + 0.9vw, 1.875rem);
+  --fs-section: 1.25rem;
+  --fs-card: 1rem;
+  --fs-body: 0.9375rem;
+  --fs-small: 0.8125rem;
+  --fs-table: 0.875rem;
+
+  /* Spacing scale */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+  --s-16: 64px;
+
+  /* Radius: a limited set */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-pill: 999px;
+
+  /* Layout targets (RS-03 8.2) */
+  --rail-w: 232px;
+  --drawer-w: 440px;
+  --topbar-h: 56px;
+  --content-max: 1480px;
+  --touch: 44px;
+
+  /* Motion */
+  --dur-fast: 90ms;
+  --dur-base: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
