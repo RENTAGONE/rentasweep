@@ -64,7 +64,18 @@ if (existsSync(packsFile)) {
 const env = {
   DB: makeD1(db),
   LATEST_VERSION: "1.0.0",
-  PUBLIC_ORIGIN: "",
+  PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN || "",
+  NEW_FRONTEND_ENABLED: process.env.NEW_FRONTEND_ENABLED || "false",
+  ASSETS: {
+    async fetch(input) {
+      const request = new Request(input);
+      const pathname = decodeURIComponent(new URL(request.url).pathname);
+      const file = staticFile(pathname);
+      if (!file) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+      const data = readFileSync(file);
+      return new Response(data, { status: 200, headers: { "content-type": TYPES[extname(file)] || "application/octet-stream" } });
+    },
+  },
   SESSION_HMAC_SECRET: process.env.SESSION_HMAC_SECRET || "dev-session-secret-change-me",
   ADMIN_SECRET: process.env.ADMIN_SECRET || "dev-admin-secret",
   LS_WEBHOOK_SECRET: process.env.LS_WEBHOOK_SECRET || "dev-lemon-secret",
@@ -97,7 +108,8 @@ const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/a
 
 function isWorkerPath(pathname) {
   return pathname.startsWith("/api/") || pathname.startsWith("/p/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
-    pathname === "/robots.txt" || pathname === "/sitemap.xml";
+    pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname === "/workspace" || pathname.startsWith("/workspace/") ||
+    pathname === "/next" || pathname === "/next/";
 }
 
 const CLEAN_PAGES = {
@@ -142,7 +154,12 @@ const server = createServer(async (req, res) => {
           return;
         }
       }
-      res.writeHead(response.status, Object.fromEntries(response.headers));
+      // Keep every Set-Cookie header (logout clears two cookies). Object.fromEntries
+      // collapses them, which made local staging keep the rs_session cookie.
+      const outHeaders = Object.fromEntries(response.headers.entries());
+      const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+      if (setCookies.length > 0) outHeaders["set-cookie"] = setCookies;
+      res.writeHead(response.status, outHeaders);
       res.end(Buffer.from(await response.arrayBuffer()));
       return;
     }
