@@ -112,6 +112,33 @@ function text(body, status = 200, type = "text/plain; charset=utf-8") {
   });
 }
 
+// BE-08: HTML security headers shared by every HTML response. The policy allows
+// the inline bootstrap scripts used by the legacy pages, Proof Cards and the
+// Vite build, plus the Google Fonts stylesheet the Proof Card already loads.
+const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
+function htmlSecurityHeaders(extra = {}) {
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": HTML_CSP,
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    ...extra,
+  };
+}
+
+// New frontend shell is opt-in per deployment so production keeps serving the
+// current workspace until staging is verified.
+function frontendShellEnabled(env) {
+  return envBoolean(env && (env.NEW_FRONTEND_ENABLED ?? env.FRONTEND_SHELL_ENABLED), false);
+}
+
+function isHashedAssetPath(path) {
+  return /^\/next\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|svg|webp)$/.test(path) ||
+    /^\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|svg|webp)$/.test(path);
+}
+
 // Brand comes from the Worker variable APP_BRAND_NAME so a rebrand is a config
 // change, never a code edit. The fallback matches wrangler.toml.
 function brandName(env) {
@@ -2305,6 +2332,32 @@ async function handleAuthMe(env, request) {
     booking_url: user.booking_url || "",
     webhook_url: (plan === "AGENCY" || plan === "OWNER") && webhooksEnabled ? (user.webhook_url || "") : "",
   };
+  // BE-26: verified per-plan capabilities computed by the Worker, so the
+  // frontend never duplicates plan rules.
+  const capabilities = {
+    plan,
+    quotas: {
+      limit: quota.limit,
+      remaining: quota.remaining,
+      daily_used: quota.dailyUsed,
+      monthly_used: quota.monthlyUsed,
+      daily_reset_at: today,
+      monthly_reset_at: monthUtc(),
+    },
+    god_tier: { limit: godLimit, used: intOrZero(user.god_tier_used) },
+    max_devices: deviceLimitFor(user, cfg),
+    branch_management: isManager(user),
+    referral_cap: Math.max(0, intOrZero(cfg.REFERRAL_CAP)),
+    features: {
+      export: featureEnabled(user, "export", true),
+      webhooks: featureEnabled(user, "webhooks", true) && (plan === "AGENCY" || plan === "OWNER"),
+      hunt_owner: featureEnabled(user, "hunt_owner", true) && (plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env, cfg))),
+      cli_sync: featureEnabled(user, "cli_sync", true),
+      proof_branding: featureEnabled(user, "proof_branding", true) && (plan === "PRO" || plan === "AGENCY" || plan === "OWNER"),
+      referrals: true,
+      payments: cfg.PAYMENTS_ENABLED,
+    },
+  };
   return json({
     ok: true,
     email: user.email,
@@ -2320,6 +2373,7 @@ async function handleAuthMe(env, request) {
     god_tier_limit: godLimit,
     daily_stats: dailyStats,
     agency_profile: agencyProfile,
+    capabilities,
     devices: devices,
     feature_overrides: featureOverrides,
     payout_hold: intOrZero(user.payout_hold),
@@ -2447,6 +2501,10 @@ async function notifyDiscord(env, content) {
 }
 
 async function handlePaymentSubmit(env, request) {
+  const cfg = await runtimeConfig(env);
+  if (!cfg.PAYMENTS_ENABLED) {
+    return json({ ok: false, code: "FEATURE_DISABLED", error: "Payments are disabled on this deployment." }, 403);
+  }
   let payload;
   try {
     payload = await request.json();
@@ -3352,26 +3410,48 @@ async function handleBranchMembers(env, request) {
   }
   const email = String(payload.email || "").trim().toLowerCase();
   const role = String(payload.role || "rep").trim();
-  if (!email) return json({ ok: false, code: "INVALID_INPUT", message: "email is required" }, 400);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, code: "INVALID_INPUT", message: "Enter a valid email address." }, 400);
   if (!["branch_lead", "rep"].includes(role)) return json({ ok: false, code: "INVALID_INPUT", message: "role must be branch_lead or rep" }, 400);
-  let member = await findUser(env, email);
-  if (!member) {
+  // BE-20: an invitation never touches an existing account. No role, branch or
+  // status change, no reactivation of a suspended account, and no credential is
+  // returned to the inviter.
+  const existing = await findUser(env, email);
+  if (existing) {
+    return json({ ok: false, code: "ACCOUNT_EXISTS", message: "An account already exists for this email. Ask them to sign in instead." }, 409);
+  }
+  const cfg = await runtimeConfig(env);
+  if (!emailProviderConfigured(env)) {
+    return json({ ok: false, code: "EMAIL_NOT_CONFIGURED", message: "Invitations need an email provider on this deployment." }, 503);
+  }
+  const createdAt = nowIso();
+  try {
     await env.DB.prepare(
       "INSERT INTO users (email, name, plan, role, branch_id, max_devices, token_version, status, created_at) VALUES (?, '', 'FREE', ?, ?, 2, 1, 'active', ?)"
-    ).bind(email, role, branchId, nowIso()).run();
-    member = await findUser(env, email);
-  } else {
-    await env.DB.prepare("UPDATE users SET role = ?, branch_id = ?, status = 'active' WHERE id = ?").bind(role, branchId, member.id).run();
-    member = await findUser(env, email);
+    ).bind(email, role, branchId, createdAt).run();
+  } catch (err) {
+    return json({ ok: false, code: "ACCOUNT_EXISTS", message: "An account already exists for this email. Ask them to sign in instead." }, 409);
   }
+  const member = await findUser(env, email);
   const otp = String(Math.floor(100000 + Math.random() * 900000));
-  const magicToken = randomHex(24);
+  const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const codeHash = await sha256Hex(otp);
   await env.DB.prepare(
     "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(member.id, email, await sha256Hex(otp), await sha256Hex(magicToken), expiresAt, nowIso()).run();
-  const origin = String(env.PUBLIC_ORIGIN || "https://rentasweep-cloud.rentagone-social.workers.dev").replace(/\/$/, "");
-  return json({ ok: true, email, role, branch_id: branchId, otp_code: otp, magic_url: origin + "/workspace?magic=" + magicToken, expires_at: expiresAt });
+  ).bind(member.id, email, codeHash, await sha256Hex(magicToken), expiresAt, createdAt).run();
+  const origin = String(env.PUBLIC_ORIGIN || new URL(request.url).origin || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
+  // BE-21: the magic link goes to the route that processes magic tokens.
+  const magicUrl = origin + "/verify?magic=" + magicToken + "&email=" + encodeURIComponent(email);
+  const sent = await dispatchSignInEmail(env, cfg, email, otp, magicUrl, origin);
+  if (!sent) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM auth_tokens WHERE user_id = ? AND code_hash = ?").bind(member.id, codeHash),
+      env.DB.prepare("DELETE FROM users WHERE id = ?").bind(member.id),
+    ]);
+    return json({ ok: false, code: "EMAIL_SEND_FAILED", message: "Invitation email could not be sent." }, 502);
+  }
+  // The credential goes only to the invitee's inbox, never in this response.
+  return json({ ok: true, invited: true, email, role, branch_id: branchId, email_sent: true, expires_at: expiresAt });
 }
 
 async function handleBranchSummary(env, request) {
@@ -3463,33 +3543,59 @@ async function handleLeadsBulk(env, request) {
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const ids = safeList(payload.ids).map((id) => intOrZero(id)).filter((id) => id > 0);
   const status = String(payload.status || "").trim();
-  const statements = [];
+  if (status && !PIPELINE_STATUSES.includes(status)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid status" }, 400);
+  }
+  // BE-23: schedule follow-ups exactly like POST /api/leads/status and report
+  // the real number of rows changed, not the number of ids sent.
+  const advance = String(payload.advance_followup || "") === "true" || payload.advance_followup === true;
   const stamp = nowIso();
-  if (ids.length && PIPELINE_STATUSES.includes(status)) {
+  const step = status !== "Pitched" ? 0 : advance ? 2 : 1;
+  const followupAt = status !== "Pitched"
+    ? null
+    : new Date(Date.now() + (advance ? 5 : 2) * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const updateStatements = [];
+  if (status) {
     for (const id of ids.slice(0, 100)) {
-      statements.push(
-        env.DB.prepare("UPDATE leads SET pipeline_status = ?, pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END WHERE id = ? AND user_id = ?")
-          .bind(status, status, stamp, id, user.id)
+      updateStatements.push(
+        env.DB.prepare(
+          "UPDATE leads SET pipeline_status = ?, " +
+            "pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END, " +
+            "next_followup_at = ?, followup_step = ? WHERE id = ? AND user_id = ?"
+        ).bind(status, status, stamp, followupAt, step, id, user.id)
       );
     }
   }
+  let updated = 0;
+  if (updateStatements.length) {
+    const results = await env.DB.batch(updateStatements);
+    for (const result of results || []) updated += intOrZero(result.meta && result.meta.changes);
+  }
   const suppress = safeList(payload.suppress);
+  const suppressStatements = [];
   for (const entry of suppress.slice(0, 100)) {
     const domain = normalizedDomain(entry && (entry.domain || entry.website) || "");
     const phone = String((entry && entry.phone) || "").replace(/\D/g, "");
     if (!domain && !phone) continue;
-    statements.push(
+    suppressStatements.push(
       env.DB.prepare("INSERT INTO dnc_list (user_id, branch_id, normalized_domain, phone, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(user.id, intOrZero(user.branch_id) || null, domain, phone, "bulk", nowIso())
     );
   }
-  if (statements.length) await env.DB.batch(statements);
+  let suppressed = 0;
+  if (suppressStatements.length) {
+    const results = await env.DB.batch(suppressStatements);
+    for (const result of results || []) suppressed += intOrZero(result.meta && result.meta.changes);
+  }
   return json({
     ok: true,
-    updated: ids.length,
-    suppressed: suppress.length,
+    updated,
+    requested: ids.length,
+    suppressed,
     status,
     pitched_at: status === "Pitched" ? stamp : null,
+    next_followup_at: followupAt,
+    followup_step: step,
     followup_due: false,
   });
 }
@@ -3547,20 +3653,41 @@ async function handleAgencyProfile(env, request) {
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const plan = normalPlan(user.plan);
   const webhooksEnabled = featureEnabled(user, "webhooks", true);
-  const agencyName = String(payload.agency_name || user.agency_name || "").slice(0, 80);
-  const agencyContact = String(payload.agency_contact || user.agency_contact || "").slice(0, 120);
-  const bookingUrl = String(payload.booking_url || user.booking_url || "").slice(0, 300);
+  // BE-24: an explicit field, even an empty string, replaces the stored value
+  // so the frontend can clear agency profile fields.
+  const pickField = (key, current, max) => {
+    if (Object.prototype.hasOwnProperty.call(payload, key) && payload[key] !== undefined && payload[key] !== null) {
+      return String(payload[key]).trim().slice(0, max);
+    }
+    return String(current || "").slice(0, max);
+  };
+  const agencyName = pickField("agency_name", user.agency_name, 80);
+  const agencyContact = pickField("agency_contact", user.agency_contact, 120);
+  const bookingUrl = pickField("booking_url", user.booking_url, 300);
   let webhookUrl = webhooksEnabled ? String(user.webhook_url || "") : "";
   let apiKey = "";
   if (plan === "AGENCY" || plan === "OWNER") {
     if (payload.webhook_url !== undefined && !webhooksEnabled) {
       return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
     }
-    if (payload.webhook_url !== undefined) webhookUrl = String(payload.webhook_url || "").slice(0, 300);
+    if (payload.webhook_url !== undefined) {
+      const rawHook = String(payload.webhook_url || "").trim();
+      if (rawHook) {
+        const safe = webhookTarget(rawHook);
+        if (!safe) {
+          return json({ ok: false, code: "INVALID_INPUT", message: "webhook_url must be a safe http or https URL" }, 400);
+        }
+        webhookUrl = safe.slice(0, 300);
+      } else {
+        webhookUrl = "";
+      }
+    }
     if (payload.rotate_api_key) {
       apiKey = "rk_" + randomHex(16);
       await env.DB.prepare("UPDATE users SET api_key_hash = ? WHERE id = ?").bind(await sha256Hex(apiKey), user.id).run();
     }
+  } else if (payload.webhook_url !== undefined && String(payload.webhook_url || "").trim()) {
+    return json({ ok: false, code: "TIER_LOCKED", message: "webhooks require AGENCY or OWNER" }, 403);
   }
   await env.DB.prepare("UPDATE users SET agency_name = ?, agency_contact = ?, booking_url = ?, webhook_url = ? WHERE id = ?")
     .bind(agencyName, agencyContact, bookingUrl, webhookUrl, user.id).run();
@@ -3635,7 +3762,7 @@ async function handleProofCard(env, ctx, request, proofId) {
   }
   if (!lead) {
     const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><img src='/logo.png' width='32' height='32' alt=''><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
-    return new Response(missingHtml, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
+    return new Response(missingHtml, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
   }
   const owner = demoProof
     ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com", feature_overrides_json: "{}" }
@@ -3694,7 +3821,7 @@ async function handleProofCard(env, ctx, request, proofId) {
     notice + prepared + cta +
     viral +
     "</main></div></body></html>";
-  const response = new Response(html, { status: suspended ? 403 : 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "x-app-brand": brand, "x-preview-tier": plan } });
+  const response = new Response(html, { status: suspended ? 403 : 200, headers: htmlSecurityHeaders({ "cache-control": "public, max-age=60", "x-app-brand": brand, "x-preview-tier": plan }) });
   if (ctx && ctx.waitUntil && !suspended) {
     ctx.waitUntil(cachePut(cacheKey, response.clone()));
   }
@@ -3712,6 +3839,9 @@ async function handleUpgradeRequest(env, request) {
   const method = String(payload.method || "").trim().toLowerCase().slice(0, 20);
   const transactionId = String(payload.transaction_id || payload.trx_id || "").trim().slice(0, 120);
   const cfg = await runtimeConfig(env);
+  if (!cfg.PAYMENTS_ENABLED) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "Payments are disabled on this deployment." }, 403);
+  }
   const methods = paymentMethods(env, cfg);
   if (transactionId) {
     const duplicate = await env.DB.prepare(
@@ -3969,9 +4099,6 @@ async function handleLeadsAddManual(env, request) {
   const cfg = await runtimeConfig(env);
   const plan = previewPlanFor(request, user);
   const quota = quotaFor(plan, user, cfg);
-  if (quota.remaining === 0) {
-    return json({ ok: false, code: "QUOTA_EXCEEDED", message: "Your quota is used up. Upgrade to unlock more leads." }, 403);
-  }
   const rawUrl = String(payload.url || "").trim().slice(0, 500);
   const targetUrl = rawUrl ? publicUrl(rawUrl) : "";
   const businessName = String(payload.business_name || payload.name || "").trim().slice(0, 160) || (targetUrl ? normalizedDomain(targetUrl) : "");
@@ -3983,6 +4110,15 @@ async function handleLeadsAddManual(env, request) {
   const niche = String(payload.niche || "").trim().slice(0, 80);
   const phone = String(payload.phone || "").trim().slice(0, 40);
   const manualEmail = String(payload.email || "").trim().slice(0, 160);
+  // BE-22: deduplicate before checking quota. An update of an existing lead is
+  // not a new unlock and must not consume quota or the GOD-TIER allowance.
+  const placeKey = String(payload.place_id || targetUrl || (businessName + "|" + city + "|" + phone).toLowerCase());
+  const placeHash = await sha256Hex(placeKey);
+  const existingLead = await env.DB.prepare("SELECT id FROM leads WHERE user_id = ? AND place_hash = ?").bind(user.id, placeHash).first();
+  const isNewLead = !existingLead;
+  if (isNewLead && quota.remaining === 0) {
+    return json({ ok: false, code: "QUOTA_EXCEEDED", message: "Your quota is used up. Upgrade to unlock more leads." }, 403);
+  }
   let facts = {
     site_url: "", fetched: false, http_status: null, ssl_ok: false, mobile_ready: false,
     load_seconds: 0, conversion_path: "none", ad_pixels: [], schema_types: [], missing_ai_schema: true,
@@ -4014,14 +4150,12 @@ async function handleLeadsAddManual(env, request) {
     { html, dead_links: facts.dead_links }
   );
   const leadIsGod = scored.god === true || scored.tier_label === "GOD-TIER";
-  if (leadIsGod) {
+  if (leadIsGod && isNewLead) {
     const godLimit = godLimitFor(plan, user, cfg);
     if (godLimit >= 0 && intOrZero(user.god_tier_used) >= godLimit) {
       return json({ ok: false, code: "GOD_TIER_LIMIT", message: "GOD-TIER limit reached." }, 403);
     }
   }
-  const placeKey = String(payload.place_id || targetUrl || (businessName + "|" + city + "|" + phone).toLowerCase());
-  const placeHash = await sha256Hex(placeKey);
   const proofId = "pf_" + placeHash.slice(0, 16);
   const defects = defectList(scored).map((item) => ({ code: item[0], label: item[1] }));
   for (const tag of audit.defects || []) {
@@ -4056,12 +4190,14 @@ async function handleLeadsAddManual(env, request) {
     "INSERT INTO leads (" + columns.join(", ") + ") VALUES (" + columns.map(() => "?").join(", ") + ") " +
       "ON CONFLICT(user_id, place_hash) DO UPDATE SET " + updateColumns
   ).bind(...values).run();
-  await bumpUsage(env, user, plan, 1, leadIsGod ? 1 : 0);
+  if (isNewLead) await bumpUsage(env, user, plan, 1, leadIsGod ? 1 : 0);
   const row = await env.DB.prepare("SELECT " + LEAD_SELECT_COLUMNS + " FROM leads WHERE user_id = ? AND place_hash = ?")
     .bind(user.id, placeHash)
     .first();
   return json({
     ok: true,
+    created: isNewLead,
+    duplicate: !isNewLead,
     lead: row,
     id: row ? row.id : null,
     proof_id: proofId,
@@ -4072,7 +4208,7 @@ async function handleLeadsAddManual(env, request) {
       defect_codes: audit.defect_codes || [],
       money_leaks: (audit.defects || []).map((d) => ({ code: d.code, impact: d.impact })),
     },
-    quota: { plan, remaining: quota.remaining < 0 ? -1 : Math.max(0, quota.remaining - 1) },
+    quota: { plan, remaining: quota.remaining < 0 ? -1 : isNewLead ? Math.max(0, quota.remaining - 1) : quota.remaining },
   });
 }
 
@@ -4810,7 +4946,7 @@ async function handleFetch(request, env, ctx) {
       if (!vault.user || vault.code || normalPlan(vault.user.plan) !== "OWNER") {
         const brand = brandName(env);
         const cloaked = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
-        return new Response(cloaked, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+        return new Response(cloaked, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
       }
       if (path === "/admin" || path === "/admin.html") {
         return Response.redirect(new URL("/hq", url).toString(), 301);
@@ -4870,6 +5006,16 @@ async function handleFetch(request, env, ctx) {
       return new Response(response.body, { status: response.status, headers });
     }
 
+    // BE-08: built application shell for /workspace/* client routes. /workspace
+    // keeps the legacy HTML unless NEW_FRONTEND_ENABLED is set for the environment.
+    const wantsAppShell = request.method === "GET" && env.ASSETS &&
+      (path === "/workspace" ? frontendShellEnabled(env) : (path.startsWith("/workspace/") && path !== "/workspace/device"));
+    if (wantsAppShell) {
+      const shell = await env.ASSETS.fetch(new Request(new URL("/next/workspace/index.html", url), { method: "GET" }));
+      if (shell.status === 200) {
+        return new Response(await shell.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
+      }
+    }
     // Clean route to named HTML files (inlined to avoid Assets redirect loop).
     // pageHtml is generated from cloudflare_app/public/*.html at build time, so
     // every clean path serves the same bytes as its .html file.
@@ -4879,7 +5025,14 @@ async function handleFetch(request, env, ctx) {
     else if (path === "/hq" || path === "/hq.html") html = hqHtml;
     else if (request.method === "GET" && pageHtml && Object.prototype.hasOwnProperty.call(pageHtml, path)) html = pageHtml[path];
     if (html !== null) {
-      return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(html, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
+    }
+    // Built public site spike output lives under /next/ so legacy pages stay put.
+    if (request.method === "GET" && env.ASSETS && (path === "/next" || path === "/next/")) {
+      const page = await env.ASSETS.fetch(new Request(new URL("/next/index.html", url), { method: "GET" }));
+      if (page.status === 200) {
+        return new Response(await page.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-cache" }) });
+      }
     }
     if (request.method === "GET" && staticAssets && Object.prototype.hasOwnProperty.call(staticAssets, path)) {
       const asset = staticAssets[path];
@@ -4890,20 +5043,31 @@ async function handleFetch(request, env, ctx) {
         for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
         body = bytes;
       }
-      return new Response(body, { status: 200, headers: { "content-type": asset.type, "cache-control": "no-store" } });
+      return new Response(body, { status: 200, headers: { "content-type": asset.type, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     }
     // Static assets via ASSETS binding.
     if (env.ASSETS) {
       const asset = await env.ASSETS.fetch(new Request(new URL(path, url), request));
       if (asset.status !== 404) {
-        return asset;
+        const headers = new Headers(asset.headers);
+        const contentType = String(headers.get("content-type") || "");
+        headers.set("x-content-type-options", "nosniff");
+        if (isHashedAssetPath(path)) {
+          headers.set("cache-control", "public, max-age=31536000, immutable");
+        } else if (contentType.includes("text/html")) {
+          headers.set("content-security-policy", HTML_CSP);
+          headers.set("x-frame-options", "DENY");
+          headers.set("referrer-policy", "no-referrer");
+          headers.set("cache-control", "no-cache");
+        }
+        return new Response(asset.body, { status: asset.status, headers });
       }
       // Custom 404 for unmapped routes, rebranded from APP_BRAND_NAME at runtime.
       const brand = brandName(env);
       const branded404 = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
-      return new Response(branded404, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
+      return new Response(branded404, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
     }
     const brand = brandName(env);
     const fallback404 = notFoundHtml.split("RentaSweep by RENTAGONE").join(escapeHtml(brand)).split("RentaSweep").join(escapeHtml(brand));
-    return new Response(fallback404, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "x-app-brand": brand } });
+    return new Response(fallback404, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
 }
