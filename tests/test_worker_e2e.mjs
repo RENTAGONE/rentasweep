@@ -134,6 +134,7 @@ const env = {
   LS_WEBHOOK_SECRET: LS_SECRET,
   DISCORD_WEBHOOK: "",
   PUBLIC_ORIGIN: HOST,
+  PAYMENTS_ENABLED: "true",
 };
 
 const email = "buyer@example.com";
@@ -616,16 +617,42 @@ async function cookieFor(email) {
   const branchId = mintData.branch_id;
 
   const memberEmail = "rep_" + Date.now() + "@rentagone.test";
-  const member = await request(env, "/api/branches/members" + q, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie: ownerCookie },
-    body: { branch_id: branchId, email: memberEmail, role: "rep" },
-  });
-  const memberData = await member.json();
-  check("branch member minted with OTP", member.status === 200 && /^\d{6}$/.test(memberData.otp_code || ""), JSON.stringify(memberData));
+  const realInviteFetch = globalThis.fetch;
+  let inviteMail = null;
+  let memberCookie = "";
+  try {
+    globalThis.fetch = async (target, options = {}) => {
+      if (/brevo\.com|resend\.com/.test(String(target))) {
+        try { inviteMail = JSON.parse(options.body); } catch (err) { inviteMail = null; }
+        return new Response(JSON.stringify({ ok: true }), { status: 201, headers: { "content-type": "application/json" } });
+      }
+      return realInviteFetch(target, options);
+    };
+    const inviteEnv = { ...env, BREVO_API_KEY: "e2e-brevo-key" };
+    const member = await request(inviteEnv, "/api/branches/members" + q, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: ownerCookie },
+      body: { branch_id: branchId, email: memberEmail, role: "rep" },
+    });
+    const memberData = await member.json();
+    check("branch invitation creates the new member without returning credentials", member.status === 200 && memberData.invited === true && memberData.otp_code === undefined && memberData.magic_url === undefined, JSON.stringify(memberData));
+    const mailText = String((inviteMail && (inviteMail.textContent || inviteMail.text)) || "");
+    const linkMatch = mailText.match(/https?:\/\/[^\s]+\/verify\?magic=[^\s]+/);
+    const magicLink = linkMatch ? new URL(linkMatch[0]) : null;
+    check("invitation email magic link goes to /verify", Boolean(magicLink) && magicLink.pathname === "/verify" && Boolean(magicLink.searchParams.get("magic")) && Boolean(magicLink.searchParams.get("email")), mailText.slice(0, 80));
+    const verifyInvite = await request(env, "/api/auth/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.190" },
+      body: { magic: magicLink ? magicLink.searchParams.get("magic") : "", email: memberEmail },
+    });
+    const verifyInviteData = await verifyInvite.json();
+    memberCookie = String(verifyInvite.headers.get("set-cookie") || "").split(";")[0];
+    check("invited member magic link verifies into a session", verifyInvite.status === 200 && verifyInviteData.ok === true && memberCookie.startsWith("rs_session="), JSON.stringify(verifyInviteData));
+  } finally {
+    globalThis.fetch = realInviteFetch;
+  }
   const memberRow = db.prepare("SELECT branch_id, role FROM users WHERE email = ?").get(memberEmail);
   check("member scoped to branch", Number(memberRow.branch_id) === branchId && memberRow.role === "rep");
-  const memberCookie = await cookieFor(memberEmail);
   const mq = "?email=" + encodeURIComponent(memberEmail);
 
   // DNC: member suppresses a domain, then a sync of that domain is skipped.
@@ -1454,7 +1481,7 @@ async function cookieFor(email) {
       FREE_DAILY_CAP: 15,
       PRICE_PRO: "$29/mo",
       PRICE_AGENCY: "$79/mo",
-      PAYMENTS_ENABLED: false,
+      PAYMENTS_ENABLED: true,
       PAY_BKASH_NUMBER: "",
       UPDATE_NOTICE: "",
       DEFAULT_MAX_DEVICES: 2,
