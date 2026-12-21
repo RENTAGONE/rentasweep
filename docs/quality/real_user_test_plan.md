@@ -4,7 +4,7 @@ This plan lists complete journeys and the exact pass condition. Run against loca
 
 ## Persona 1 - New visitor
 
-1. Open `/next/` on desktop and mobile.
+1. Open `/` (canonical root) on desktop and mobile.
 2. Confirm positioning, value, how it works, score explanation, plans, FAQ, docs, and footer links.
 3. Run the website audit box with a valid public URL; confirm a real score/findings or an honest failure.
 4. Open Docs and read install, pairing, sweep, sync, status, export, update, troubleshooting.
@@ -13,7 +13,7 @@ Pass: no dead links, no overflow, no invented claims, audit result is real or fa
 
 ## Persona 2 - New free user
 
-1. With email auth enabled on staging, open `/next/#/signup`, create an account with a test address.
+1. With email auth enabled on staging, open `/signup`, create an account with a test address.
 2. Confirm redirect to `/verify`, no session cookie before verification, and the verification email arrives. Enter the code or open the magic link.
 3. Confirm verification activates the account, sets the session, and opens the workspace with empty-state onboarding. Pending accounts must be rejected before this step.
 4. Add a lead manually with a real URL; confirm score and findings.
