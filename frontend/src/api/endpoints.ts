@@ -30,7 +30,7 @@ export const getMe = (o?: RequestOptions) => api.get<Me>("/api/auth/me", o);
 const AUTH: RequestOptions = { coordinate401: false };
 export const requestCode = (email: string) => api.post<{ ok: boolean; sent?: boolean; message?: string }>("/api/auth/request-code", { email }, AUTH);
 export const signup = (email: string, name: string, referral_code?: string) =>
-  api.post<{ ok: boolean; created?: boolean; existing?: boolean; email?: string; plan?: string; redirect?: string }>(
+  api.post<{ ok: boolean; created?: boolean; existing?: boolean; verification_required?: boolean; email?: string; plan?: string; redirect?: string }>(
     "/api/auth/signup",
     { email, name: name || undefined, referral_code: referral_code || undefined },
     AUTH,
@@ -68,7 +68,8 @@ export const exportLeads = (query: LeadQuery, format: "csv" | "json") => {
 };
 
 export const listDnc = () => api.get<{ ok: boolean; entries: DncEntry[] }>("/api/dnc");
-export const addDnc = (body: { domain?: string; phone?: string; reason?: string }) => api.post<{ ok: boolean; domain?: string; phone?: string }>("/api/dnc", body);
+export const addDnc = (body: { domain?: string; phone?: string; reason?: string }) => api.post<{ ok: boolean; duplicate?: boolean; domain?: string; phone?: string }>("/api/dnc", body);
+export const deleteDnc = (ids: number[]) => api.post<{ ok: boolean; deleted?: number }>("/api/dnc/delete", { ids });
 
 export const saveAgencyProfile = (body: { agency_name?: string; agency_contact?: string; booking_url?: string; webhook_url?: string; rotate_api_key?: boolean }) =>
   api.post<{ ok: boolean; agency_name?: string; agency_contact?: string; booking_url?: string; webhook_url?: string; api_key?: string }>("/api/agency/profile", body);
