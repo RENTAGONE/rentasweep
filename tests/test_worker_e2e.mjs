@@ -8,17 +8,31 @@
 // that the sandbox sample path is exercised without a url so it never fetches.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../cloudflare_app/src/worker.js";
 import { auditLead, classifyPhone, extractOwnerCandidates, hasPackPreset, rankChannels } from "../cloudflare_app/src/audit_engine.js";
-import { indexHtml, workspaceHtml, hqHtml, pageHtml } from "../cloudflare_app/src/html_assets.js";
+import { hqHtml } from "../cloudflare_app/src/html_assets.js";
 import { makeD1, openDatabase, seedPacks } from "./lib/d1_sqlite.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, "..", "cloudflare_app", "public");
 const hasPublicFrontend = existsSync(publicDir);
+const retiredPublicFiles = ["workspace.html", "login.html", "signup.html", "verify.html", "device.html", "docs.html", "status.html", "privacy.html", "terms.html", "changelog.html", "lists.js"];
+const ASSET_TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
+const ASSETS = {
+  async fetch(input) {
+    const req = new Request(input);
+    const pathname = decodeURIComponent(new URL(req.url).pathname);
+    const rel = normalize(pathname).replace(/^([/\\])+/, "");
+    const file = resolve(publicDir, rel);
+    if (!file.startsWith(publicDir) || !existsSync(file) || !statSync(file).isFile()) {
+      return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+    }
+    return new Response(readFileSync(file), { status: 200, headers: { "content-type": ASSET_TYPES[extname(file)] || "application/octet-stream" } });
+  },
+};
 const schema = readFileSync(join(here, "..", "cloudflare_app", "schema.sql"), "utf8");
 
 const HOST = "https://rentasweep.test";
@@ -128,6 +142,7 @@ seedPacks(db, JSON.stringify({ packs: [pack] }), timestamp());
 
 const env = {
   DB: makeD1(db),
+  ASSETS,
   SESSION_HMAC_SECRET: SECRET,
   ADMIN_SECRET: ADMIN,
   LATEST_VERSION: "1.0.0",
@@ -930,7 +945,8 @@ async function cookieFor(email) {
 
   const deviceRedirect = await request(env, "/workspace/device?code=RS-1234");
   const deviceRedirectBody = await deviceRedirect.text();
-  check("workspace device link serves the device page", deviceRedirect.status === 200 && deviceRedirectBody.includes("Approve a device"), String(deviceRedirect.status));
+  const builtPublicHtml = readFileSync(join(publicDir, "index.html"), "utf8");
+  check("workspace device link serves the canonical React site shell", deviceRedirect.status === 200 && deviceRedirectBody === builtPublicHtml && String(deviceRedirect.headers.get("cache-control")) === "no-cache", String(deviceRedirect.status));
 
   const dncEmail = "dnccli_" + Date.now() + "@rentagone.test";
   await request(env, "/api/admin/users/provision", {
@@ -979,11 +995,7 @@ async function cookieFor(email) {
   if (hasPublicFrontend) {
     const ui = readFileSync(join(publicDir, "ui.js"), "utf8");
     check("ui.js shares sniper labels", ui.includes("'AD BURN'") && ui.includes("'RICH NO SITE'") && ui.includes("'DIRECT MOBILE'") && ui.includes("'RECEPTION'"));
-    const ws = readFileSync(join(publicDir, "workspace.html"), "utf8");
-    check("workspace pre-fills the pair code", ws.includes("state.pendingCode") && ws.includes("openCliPairing") && ws.includes("RS-[A-Z0-9]{3,8}"));
-    check("workspace focuses Approve after the code arrives", ws.includes("$('#cli-submit').focus()") && ws.includes("RS.tabs.select(el.toolTabs, 'cli')"));
-    check("workspace calls the real device approval endpoint", ws.includes("/api/auth/device/approve"));
-    check("workspace renders config payment rails", ws.includes("up-pay") && ws.includes("RS.config()") && ws.includes("RS.paymentRails"));
+    check("retired legacy pages and lists.js are absent from the active public tree", retiredPublicFiles.every((f) => !existsSync(join(publicDir, f))) && !existsSync(join(here, "..", "legacy_frontend")), retiredPublicFiles.filter((f) => existsSync(join(publicDir, f))).join(","));
   }
 }
 
@@ -1169,14 +1181,16 @@ async function cookieFor(email) {
   const upgradeRow = db.prepare("SELECT plan, method, transaction_id, status FROM upgrade_requests WHERE transaction_id = ?").get(trx);
   check("upgrade request stored without a referral field", Boolean(upgradeRow) && upgradeRow.status === "PENDING" && upgradeRow.plan === "PRO", JSON.stringify(upgradeRow));
 
-  // Device pairing: both URLs open the workspace, approval works with a cookie
-  // and with email only (inline sign in).
+  // Device pairing: /workspace stays the React workspace, and both device URLs
+  // open the canonical React device screen which reads ?code= and posts user_code.
   const deepLink = await request(env, "/workspace?code=RS-1234");
   const deepBody = await deepLink.text();
-  check("workspace?code opens the workspace with the prefill script", deepLink.status === 200 && deepBody.includes("state.pendingCode") && deepBody.includes("openCliPairing"));
+  const builtWorkspaceHtml = readFileSync(join(publicDir, "workspace", "index.html"), "utf8");
+  check("workspace?code opens the canonical React workspace shell", deepLink.status === 200 && deepBody === builtWorkspaceHtml, String(deepLink.status));
   const deviceLink = await request(env, "/workspace/device?code=RS-1234");
   const deviceLinkBody = await deviceLink.text();
-  check("workspace/device serves the device page with the same code", deviceLink.status === 200 && deviceLinkBody.includes("Approve a device") && deviceLinkBody.includes("code-readout"), String(deviceLink.status));
+  const deviceSiteHtml = readFileSync(join(publicDir, "index.html"), "utf8");
+  check("workspace/device serves the canonical React device route shell", deviceLink.status === 200 && deviceLinkBody === deviceSiteHtml && String(deviceLink.headers.get("cache-control")) === "no-cache", String(deviceLink.status));
   const startA = await request(env, "/api/auth/device/start", { method: "POST", headers: { "content-type": "application/json" }, body: { device_id: "v2dev-a-" + Date.now(), os_info: "test" } });
   const startAData = await startA.json();
   const approveA = await request(env, "/api/auth/device/approve", {
@@ -1194,13 +1208,15 @@ async function cookieFor(email) {
   });
   check("device approve without a session is rejected", approveB.status === 401 && (await approveB.json()).ok === false);
 
-  // Clean HTML routes resolve to the server-rendered template snapshots and
-  // unknown paths get the branded 404.
+  // Canonical routes serve the built React entries; old /next/ and .html URLs
+  // redirect to the canonical routes; unknown paths get the branded 404.
+  const builtSiteHtml = readFileSync(join(publicDir, "index.html"), "utf8");
+  const builtShellHtml = readFileSync(join(publicDir, "workspace", "index.html"), "utf8");
   const cleanRoutes = {
-    "/login": pageHtml["/login"], "/signup": pageHtml["/signup"], "/verify": pageHtml["/verify"],
-    "/logout": pageHtml["/logout"], "/device": pageHtml["/device"], "/workspace": workspaceHtml,
-    "/docs": pageHtml["/docs"], "/changelog": pageHtml["/changelog"],
-    "/status": pageHtml["/status"], "/privacy": pageHtml["/privacy"], "/terms": pageHtml["/terms"],
+    "/login": builtSiteHtml, "/signup": builtSiteHtml, "/verify": builtSiteHtml,
+    "/logout": builtSiteHtml, "/device": builtSiteHtml, "/workspace": builtShellHtml,
+    "/docs": builtSiteHtml, "/changelog": builtSiteHtml, "/status": builtSiteHtml,
+    "/privacy": builtSiteHtml, "/terms": builtSiteHtml, "/workspace/device": builtSiteHtml,
   };
   let cleanOk = true;
   for (const [cleanPath, want] of Object.entries(cleanRoutes)) {
@@ -1211,7 +1227,12 @@ async function cookieFor(email) {
       console.log("route mismatch", cleanPath, res.status);
     }
   }
-  check("all eleven public clean HTML paths serve their matching template", cleanOk);
+  check("all canonical public paths serve the React site and workspace entries", cleanOk);
+  for (const retiredPath of ["/next/", "/next/assets/whatever.js", "/workspace.html", "/login.html", "/app", "/app.html"]) {
+    const retired = await request(env, retiredPath);
+    const retiredBody = await retired.text();
+    check("retired URL returns branded 404 with no redirect: " + retiredPath, retired.status === 404 && !retired.headers.get("location") && retiredBody.includes("404"), String(retired.status) + " " + retired.headers.get("location"));
+  }
   const missing = await request(env, "/this-route-does-not-exist");
   const missingBody = await missing.text();
   check("unknown route serves the branded 404 page", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep"), missingBody.slice(0, 120));
@@ -1224,8 +1245,8 @@ async function cookieFor(email) {
   const wrangler = readFileSync(join(here, "..", "cloudflare_app", "wrangler.toml"), "utf8");
   check("wrangler serves 404.html on unknown routes", wrangler.includes('not_found_handling = "404-page"'));
   check("wrangler runs the worker first for /hq, /hq.html and /admin routes", wrangler.includes('run_worker_first') && wrangler.includes('"/hq"') && wrangler.includes('"/hq/*"') && wrangler.includes('"/hq.html"') && wrangler.includes('"/admin"') && wrangler.includes('"/admin/*"') && wrangler.includes('"/admin.html"') && wrangler.includes('"/api/*"'));
-  const statusPage = pageHtml["/status"];
-  check("status page maps 429 to limited", statusPage.includes("RATE_LIMITED") && statusPage.includes("e.status === 429") && statusPage.includes("'limited'"));
+  const reactBundleJs = readdirSync(join(publicDir, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
+  check("React status route handles 429 rate limits against /api/health", reactBundleJs.includes("RATE_LIMITED") && reactBundleJs.includes('"rate"') && reactBundleJs.includes('"/api/health"'));
   let limited = false;
   for (let i = 0; i < 15 && !limited; i += 1) {
     const res = await request(env, "/api/sandbox", { headers: { "cf-connecting-ip": "203.0.113.9" } });
@@ -1237,19 +1258,17 @@ async function cookieFor(email) {
   check("sandbox rate limit answers 429 with RATE_LIMITED code", limited);
 
   // Legal copy carries a real support email and explicit refund terms.
-  const privacy = pageHtml["/privacy"];
-  const terms = pageHtml["/terms"];
-  check("privacy lists the support email", privacy.includes("support@rentasweep.com") && privacy.includes("mailto:support@rentasweep.com"));
-  check("terms lists the support email", terms.includes("support@rentasweep.com") && terms.includes("mailto:support@rentasweep.com"));
-  check("terms carry an explicit refund policy", terms.includes("Refund policy") && terms.includes("14 days") && terms.includes("7 days") && terms.includes("10 business days"));
+  check("React privacy route carries the support email and account deletion copy", reactBundleJs.includes("support@rentasweep.com") && reactBundleJs.includes("delete your account"));
+  check("React terms route carries the support email and explicit refund policy", reactBundleJs.includes("Refund policy") && reactBundleJs.includes("14 days") && reactBundleJs.includes("7 days") && reactBundleJs.includes("10 business days"));
 
   // Source hygiene checks need the v2 frontend files. They run in the full
   // repo and are skipped when only the backend archive is unpacked.
   if (hasPublicFrontend) {
-    const publicFiles = readdirSync(publicDir).filter((f) => /\.(html|css|js|json|svg)$/.test(f));
+    const publicFiles = readdirSync(publicDir).filter((f) => /\.(html|css|js|json|svg)$/.test(f)).map((f) => join(publicDir, f));
     let clean = true;
-    for (const name of publicFiles) {
-      const text = readFileSync(join(publicDir, name), "utf8");
+    for (const path of publicFiles) {
+      const name = path;
+      const text = readFileSync(path, "utf8");
       if (text.includes(String.fromCharCode(8212)) || text.includes(String.fromCharCode(8211)) || text.includes("!" + "!")) { clean = false; console.log("dash or double bang", name); }
       if (new RegExp("#" + "10b981", "i").test(text)) { clean = false; console.log("old green", name); }
       if (new RegExp("<" + "select[\\s>]", "i").test(text)) { clean = false; console.log("native select", name); }
@@ -1259,11 +1278,10 @@ async function cookieFor(email) {
     check("v2 frontend is free of banned markup, dashes and old brand", clean);
     const uiSource = readFileSync(join(publicDir, "ui.js"), "utf8");
     check("ui.js sniper fallback reads the backend defect codes", uiSource.includes("BURNING_AD_SPEND") && uiSource.includes("RICH_NO_WEBSITE") && uiSource.includes("DIRECT_MOBILE") && uiSource.includes("RECEPTION") && uiSource.includes("sniper_tags"));
-    const devicePage = readFileSync(join(publicDir, "device.html"), "utf8");
-    check("device page requires a session and posts user_code only", devicePage.includes("/api/auth/me") && devicePage.includes("user_code") && devicePage.includes("/api/auth/device/approve") && !devicePage.includes("email:"));
+    check("React device route posts user_code to the approval endpoint and relies on the session", reactBundleJs.includes("user_code") && reactBundleJs.includes("/api/auth/device/approve") && reactBundleJs.includes("/api/auth/me"));
     check("ui.js relies on the session cookie and exposes the new helpers", uiSource.includes("credentials:'same-origin'") && uiSource.includes("apiFetch:api") && uiSource.includes("note:alertIn") && uiSource.includes("labelFor") && uiSource.includes("R.otp=function"));
-    const listsSource = readFileSync(join(publicDir, "lists.js"), "utf8");
-    check("lists.js exports 45 market hubs and 65 niches", (listsSource.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 45 && listsSource.includes("window.RS_NICHES"));
+    const listsGone = await request(env, "/lists.js");
+    check("retired lists.js is no longer shipped or served", !existsSync(join(publicDir, "lists.js")) && listsGone.status === 404, String(listsGone.status));
   } else {
     console.log("note: cloudflare_app/public not present, frontend source checks skipped");
   }
@@ -1453,7 +1471,8 @@ async function cookieFor(email) {
   const envOpen = { ...env, PUBLIC_SIGNUP_ENABLED: "true" };
   const devPage = await request(env, "/workspace/device?code=RS-1234");
   const devHtml = await devPage.text();
-  check("/workspace/device?code=RS-1234 serves HTTP 200", devPage.status === 200 && devHtml.includes("Approve a device") && devHtml.includes("code-readout"), String(devPage.status));
+  const devSiteHtml = readFileSync(join(publicDir, "index.html"), "utf8");
+  check("/workspace/device?code=RS-1234 serves the canonical React device route", devPage.status === 200 && devHtml === devSiteHtml && String(devPage.headers.get("cache-control")) === "no-cache", String(devPage.status));
   const startRes = await request(env, "/api/auth/device/start", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.50" },
@@ -2232,8 +2251,7 @@ async function cookieFor(email) {
 {
   // Static assets and Claude frontend reconciliation.
   const listsRes = await request(env, "/lists.js");
-  const listsBody = await listsRes.text();
-  check("worker serves /lists.js with all 45 market hubs", listsRes.status === 200 && String(listsRes.headers.get("content-type")).includes("javascript") && listsBody.includes("window.RS_MARKETS") && listsBody.includes("Austin, TX") && listsBody.includes("Dhaka") && (listsBody.match(/"group": "(NA|EMEA|APAC|LATAM)"/g) || []).length === 45, String(listsRes.status));
+  check("retired /lists.js is not served", listsRes.status === 404, String(listsRes.status));
   const uiRes = await request(env, "/ui.js");
   const uiBody = await uiRes.text();
   check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and the OTP helper", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("apiFetch:api") && uiBody.includes("R.otp=function"), String(uiRes.status));
@@ -2243,29 +2261,14 @@ async function cookieFor(email) {
   const swRes = await request(env, "/sw.js");
   const manifestRes = await request(env, "/manifest.json");
   check("worker serves /sw.js and /manifest.json", swRes.status === 200 && manifestRes.status === 200 && String(manifestRes.headers.get("content-type")).includes("manifest"), String(swRes.status) + "/" + String(manifestRes.status));
-  check("landing page uses Claude labels and support email", indexHtml.includes("Best for solo closers") && !indexHtml.includes("MOST POPULAR") && indexHtml.includes('id="audit-form"') && indexHtml.includes("support@rentasweep.com"));
+  check("legacy_frontend directory is removed from the delivered product", !existsSync(join(here, "..", "legacy_frontend")));
+  check("active public HTML is only the React shells, owner console and branded 404", JSON.stringify(readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort()) === JSON.stringify(["404.html", "hq.html", "index.html"]) && !existsSync(join(publicDir, "lists.js")), readdirSync(publicDir).filter((f) => f.endsWith(".html")).join(","));
   check("hq.html uses user detail field names and admin branch summary", hqHtml.includes("feature_overrides") && hqHtml.includes("device_hash") && hqHtml.includes("/api/branches/summary") && hqHtml.includes("/api/admin/unlock") && hqHtml.includes("/api/admin/lock") && !hqHtml.includes("x-admin-secret") && !hqHtml.includes("localStorage.setItem"));
-  check("workspace.html uses filters, lists.js and RS.note", workspaceHtml.includes("/lists.js") && workspaceHtml.includes("followup_due") && workspaceHtml.includes("state.sniper") && workspaceHtml.includes("sniper_tags") && workspaceHtml.includes("RS.note"));
-  check("login and verify pages use the six cell OTP over the hidden code input", ["/login", "/verify"].every((p) => pageHtml[p].includes('id="code"') && pageHtml[p].includes('maxlength="6"') && pageHtml[p].includes("/api/auth/verify") && pageHtml[p].includes("novalidate")));
-  check("signup page has the paid upgrade request step", pageHtml["/signup"].includes("/api/upgrades/request") && pageHtml["/signup"].includes("RS.paymentRails") && pageHtml["/signup"].includes("referral_code") && pageHtml["/signup"].includes("AGENCY"));
-  check("docs page covers install, login, sweep and status commands", pageHtml["/docs"].includes("install.sh") && pageHtml["/docs"].includes("install.ps1") && pageHtml["/docs"].includes("rentasweep login") && pageHtml["/docs"].includes("rentasweep sweep --place") && pageHtml["/docs"].includes("rentasweep status"));
-  check("changelog page lists the current release entries", pageHtml["/changelog"].includes("Dual-Polarity Design System") && pageHtml["/changelog"].includes("Proof Cards") && pageHtml["/changelog"].includes("Worldwide Phone Waterfall") && pageHtml["/changelog"].includes("v1.0.0 | Initial Public Release"));
-  check("terms and privacy carry the current refund and deletion policy", pageHtml["/terms"].includes("Refund policy") && pageHtml["/terms"].includes("14 days") && pageHtml["/terms"].includes("7 days") && pageHtml["/terms"].includes("10 business days") && pageHtml["/privacy"].includes("delete your account") && pageHtml["/terms"].includes("support@rentasweep.com") && pageHtml["/privacy"].includes("support@rentasweep.com"));
-  check("status page never calls /api/sandbox", !pageHtml["/status"].includes("/api/sandbox") && pageHtml["/status"].includes("sandbox"));
-  let headerParity = true;
-  for (const [p, html] of Object.entries(pageHtml)) {
-    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('class="rs-foot"') || !html.includes('support@rentasweep.com') || !html.includes('<style>svg{max-width:100%;height:auto}') || !html.includes('/ui.js')) {
-      headerParity = false;
-      console.log("parity gap", p);
-    }
-  }
-  for (const [name, html] of [["index", indexHtml], ["workspace", workspaceHtml], ["hq", hqHtml]]) {
-    if (!html.includes('class="rs-head"') || !html.includes('id="theme"') || !html.includes('class="rs-foot"') || !html.includes('support@rentasweep.com') || !html.includes('/ui.js')) {
-      headerParity = false;
-      console.log("parity gap", name);
-    }
-  }
-  check("all sixteen HTML pages share header, footer and support parity", headerParity);
+  check("owner HQ page keeps header, footer and support parity", hqHtml.includes('class="rs-head"') && hqHtml.includes('id="theme"') && hqHtml.includes('class="rs-foot"') && hqHtml.includes("support@rentasweep.com") && hqHtml.includes("/ui.js"));
+  // Canonical React copy checks: docs, legal and auth flows live in the built bundle.
+  const reactJs = readdirSync(join(publicDir, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
+  check("React public bundle carries docs, legal and auth flow copy", ["install.sh", "install.ps1", "rentasweep login", "Refund policy", "14 days", "support@rentasweep.com", "/api/auth/verify", "/api/auth/device/approve", "/api/upgrades/request", "magic"].every((m) => reactJs.includes(m)));
+  check("React public bundle carries changelog and legal content", ["Dual-Polarity Design System", "Proof Cards", "Worldwide Phone Waterfall", "v1.0.0 | Initial Public Release", "delete your account", "10 business days", "rentasweep sweep --place", "rentasweep status"].every((m) => reactJs.includes(m)));
 }
 
 // ------------------------------------------------------- v1.1.2 email auth flag
