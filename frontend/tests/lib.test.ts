@@ -5,7 +5,8 @@ import { contactView, whatsappHref, telHref, LABEL_DIRECT_MOBILE, LABEL_RECEPTIO
 import { safeReturnPath, safeExternalUrl, normaliseWebsiteInput } from "../src/lib/safeUrl.ts";
 import { ApiError, describeError, classify } from "../src/lib/errors.ts";
 import { queryFromParams, queryToParams, queryToApiParams, withFilter, EMPTY_QUERY, activeFilterCount, clearFilters, pageCount } from "../src/lib/filters.ts";
-import { quotaView, hostOf } from "../src/lib/format.ts";
+import { quotaView, hostOf, formatDate } from "../src/lib/format.ts";
+import { leadFindings } from "../src/lib/findings.ts";
 import { resolveCapabilities } from "../src/lib/capabilities.ts";
 import { visibleRails } from "../src/lib/payments.ts";
 
@@ -157,6 +158,28 @@ test("payment rails: unconfigured rails are hidden (owner decision D6)", () => {
   assert.deepEqual(visibleRails({ ...config, payments_enabled: false }), []);
   assert.deepEqual(visibleRails(null), []);
   assert.deepEqual(visibleRails({ ok: true, payment_rails: [{ name: "X", account: "  ", configured: true }] }), [], "configured but blank is hidden");
+});
+
+test("formatDate: a month string is shown as a month, not the first day", () => {
+  const month = formatDate("2026-12");
+  assert.match(month, /2026/);
+  assert.match(month, /December/i);
+  assert.equal(/\b1\b|Dec 1/.test(month), false);
+  assert.equal(formatDate(""), "");
+  assert.equal(formatDate("not-a-date"), "");
+});
+
+test("leadFindings: reads arrays and JSON strings from the Worker", () => {
+  assert.deepEqual(leadFindings({ id: 1 }), { leaks: [], codes: [] });
+  const fromArrays = leadFindings({ id: 2, money_leaks: [{ code: "NO_CTA", impact: "high" }], defect_codes: ["NO_CTA", "SLOW"] });
+  assert.equal(fromArrays.codes.join(","), "NO_CTA,SLOW");
+  assert.equal(fromArrays.leaks.length, 2);
+  const fromJson = leadFindings({ id: 3, defect_flags_json: JSON.stringify([{ code: "NO_CTA", label: "Missing call to action" }]), payload_json: JSON.stringify({ defect_codes: ["SLOW_MOBILE"] }) });
+  assert.equal(fromJson.codes.join(","), "NO_CTA,SLOW_MOBILE");
+  assert.equal(fromJson.leaks[0].label, "Missing call to action");
+  assert.equal(fromJson.leaks.length, 2);
+  const bad = leadFindings({ id: 4, defect_flags_json: "{not json", payload_json: "oops" });
+  assert.deepEqual(bad, { leaks: [], codes: [] });
 });
 
 test("hostOf never presents a non-http scheme as a host", () => {
