@@ -557,7 +557,7 @@ async function score(leads) {
 
   const ps1 = await request(env, "/install.ps1");
   const ps1Body = await ps1.text();
-  check("install.ps1 served", ps1.status === 200 && ps1Body.includes("rentasweep.exe"));
+  check("install.ps1 served", ps1.status === 200 && ps1Body.includes("rentasweep-client.tar.gz") && ps1Body.includes("rentasweep.cmd"));
   check("install.ps1 points at rentasweep-releases", ps1Body.includes("RENTAGONE/rentasweep-releases") && !ps1Body.toLowerCase().includes("renta" + "scout"));
 
   const health = await request(env, "/api/health");
@@ -1047,6 +1047,24 @@ async function cookieFor(email) {
   check("Pitched status returns pitched_at timestamp", pitchedRes.status === 200 && typeof pitchedBody.pitched_at === "string" && !Number.isNaN(Date.parse(pitchedBody.pitched_at)), JSON.stringify(pitchedBody));
   check("Pitched status is not yet followup due", pitchedBody.followup_due === false);
 
+  // Status updates that omit note/deal fields must not erase stored values.
+  db.prepare("UPDATE leads SET notes = ?, deal_value = ?, deal_currency = ? WHERE id = ?").run("keep-me", 2500, "USD", v2Row.id);
+  const keepRes = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, id: v2Row.id, status: "Pitched" },
+  });
+  const keepBody = await keepRes.json();
+  const keptRow = db.prepare("SELECT notes, deal_value, deal_currency, pipeline_status FROM leads WHERE id = ?").get(v2Row.id);
+  check("status update without note/deal fields preserves notes and deal value", keepRes.status === 200 && keptRow.notes === "keep-me" && Number(keptRow.deal_value) === 2500 && keptRow.deal_currency === "USD" && keptRow.pipeline_status === "Pitched" && keepBody.note === "keep-me" && keepBody.deal_value === 2500 && keepBody.deal_currency === "USD", JSON.stringify({ keepBody, keptRow }));
+  const clearRes = await request(env, "/api/leads/status", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { email: v2Email, id: v2Row.id, status: "Pitched", note: "", deal_value: 0, deal_currency: "" },
+  });
+  const clearedRow = db.prepare("SELECT notes, deal_value, deal_currency FROM leads WHERE id = ?").get(v2Row.id);
+  check("status update clears note/deal only when the fields are sent", clearRes.status === 200 && clearedRow.notes === "" && Number(clearedRow.deal_value) === 0 && clearedRow.deal_currency === "", JSON.stringify(clearedRow));
+
   // Three or more days in Pitched flips the followup badge on GET /api/leads.
   const oldStamp = new Date(Date.now() - 4 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
   db.prepare("UPDATE leads SET pitched_at = ? WHERE id = ?").run(oldStamp, v2Row.id);
@@ -1074,6 +1092,40 @@ async function cookieFor(email) {
   check("bulk suppress accepts Lost", bulkSuppress.status === 200 && bulkSuppressData.updated === 1 && bulkSuppressData.suppressed === 1, JSON.stringify(bulkSuppressData));
   check("bulk Lost stored on the lead", afterSuppress.pipeline_status === "Lost", String(afterSuppress.pipeline_status));
   check("bulk suppress writes the DNC entry", Number(dncSuppressed.c) === 1, JSON.stringify(dncSuppressed));
+  const dupFirst = await request(env, "/api/dnc", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { domain: "v2-dup.example", reason: "first" },
+  });
+  const dupSecond = await request(env, "/api/dnc", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { domain: "v2-dup.example", reason: "again" },
+  });
+  const dupSecondData = await dupSecond.json();
+  const dupCount = db.prepare("SELECT COUNT(*) AS c FROM dnc_list WHERE user_id = (SELECT id FROM users WHERE email = ?) AND normalized_domain = 'v2-dup.example'").get(v2Email);
+  check("DNC add dedupes the same domain for one user", dupFirst.status === 200 && dupSecond.status === 200 && dupSecondData.duplicate === true && Number(dupCount.c) === 1, JSON.stringify({ dupSecondData, dupCount }));
+  const dncOtherEmail = "dncother_" + Date.now() + "@rentagone.test";
+  await request(env, "/api/admin/users/provision", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
+    body: { email: dncOtherEmail, plan: "PRO" },
+  });
+  const dncOtherCookie = await cookieFor(dncOtherEmail);
+  const delOther = await request(env, "/api/dnc/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: dncOtherCookie },
+    body: { ids: [dupSecondData.id] },
+  });
+  const delOtherData = await delOther.json();
+  const delOwn = await request(env, "/api/dnc/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: v2Cookie },
+    body: { ids: [dupSecondData.id] },
+  });
+  const delOwnData = await delOwn.json();
+  const dupAfterDelete = db.prepare("SELECT COUNT(*) AS c FROM dnc_list WHERE user_id = (SELECT id FROM users WHERE email = ?) AND normalized_domain = 'v2-dup.example'").get(v2Email);
+  check("DNC delete removes only the owner's entry", delOther.status === 200 && delOtherData.deleted === 0 && delOwn.status === 200 && delOwnData.deleted === 1 && Number(dupAfterDelete.c) === 0, JSON.stringify({ delOtherData, delOwnData, dupAfterDelete }));
   const bulkPitch = await request(env, "/api/leads/bulk", {
     method: "POST",
     headers: { "content-type": "application/json", cookie: v2Cookie },
@@ -1313,25 +1365,76 @@ async function cookieFor(email) {
 }
 
 {
-  // Self serve FREE signup creates the account and sets a working cookie.
+  // Self-serve signup creates a pending account, sends a code, and only the verified code opens a session.
   const signupEmail = "free_" + Date.now() + "@example.com";
-  const signupRes = await request(env, "/api/auth/signup", {
-    method: "POST",
-    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.40" },
-    body: { email: signupEmail, name: "Free User" },
-  });
-  const signupData = await signupRes.json();
-  const signupCookie = String(signupRes.headers.get("set-cookie") || "");
-  check(
-    "POST /api/auth/signup creates an active FREE user and sets a cookie",
-    signupRes.status === 200 && signupData.ok === true && signupData.created === true && signupData.plan === "FREE" && signupData.redirect === "/workspace" && signupCookie.includes("rs_session=") && signupCookie.includes("SameSite=Lax"),
-    JSON.stringify(signupData)
-  );
-  const signupRow = db.prepare("SELECT email, plan, status FROM users WHERE email = ?").get(signupEmail);
-  check("signup row stored as active FREE", Boolean(signupRow) && signupRow.plan === "FREE" && signupRow.status === "active", JSON.stringify(signupRow));
-  const meRes = await request(env, "/api/auth/me?email=" + encodeURIComponent(signupEmail), { headers: { cookie: signupCookie.split(";")[0] } });
-  const meData = await meRes.json();
-  check("signup cookie authenticates /api/auth/me", meRes.status === 200 && meData.ok === true && meData.email === signupEmail, JSON.stringify(meData).slice(0, 140));
+  const signupEnv = { ...env, RESEND_API_KEY: "e2e-resend-key", BREVO_API_KEY: "" };
+  const realFetch = globalThis.fetch;
+  let signupMailText = "";
+  globalThis.fetch = async (target, init = {}) => {
+    if (String(target).includes("api.resend.com")) {
+      try { signupMailText = String(JSON.parse(init.body || "{}").text || ""); } catch (err) {}
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const signupRes = await request(signupEnv, "/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.40" },
+      body: { email: signupEmail, name: "Free User" },
+    });
+    const signupData = await signupRes.json();
+    const signupSetCookie = String(signupRes.headers.get("set-cookie") || "");
+    check(
+      "POST /api/auth/signup creates a pending FREE user, sends verification, and sets no session cookie",
+      signupRes.status === 200 && signupData.ok === true && signupData.created === true && signupData.verification_required === true && signupData.plan === "FREE" && signupData.redirect === "/verify" && !signupSetCookie.includes("rs_session="),
+      JSON.stringify({ data: signupData, cookie: signupSetCookie })
+    );
+    const signupRow = db.prepare("SELECT * FROM users WHERE email = ?").get(signupEmail);
+    check("signup row stored as pending FREE", Boolean(signupRow) && signupRow.plan === "FREE" && signupRow.status === "pending", JSON.stringify(signupRow && { status: signupRow.status, plan: signupRow.plan }));
+    const pendingCookie = await __test.sessionCookieFor(SECRET, signupRow);
+    const pendingMe = await request(env, "/api/auth/me", { headers: { cookie: pendingCookie.split(";")[0] } });
+    const pendingMeData = await pendingMe.json();
+    check("a pending account cookie cannot access /api/auth/me", pendingMe.status === 403 && pendingMeData.code === "EMAIL_NOT_VERIFIED", JSON.stringify({ status: pendingMe.status, code: pendingMeData.code }));
+    const signupCode = (signupMailText.match(/\b(\d{6})\b/) || [])[1] || "";
+    check("signup sends a 6 digit verification code by email", /^\d{6}$/.test(signupCode) && signupMailText.includes("/verify?magic="), signupMailText.slice(0, 80));
+    const verifyRes = await request(signupEnv, "/api/auth/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.42" },
+      body: { email: signupEmail, code: signupCode },
+    });
+    const verifyData = await verifyRes.json();
+    const signupCookie = String(verifyRes.headers.get("set-cookie") || "");
+    check(
+      "email verification activates the account and sets a working cookie",
+      verifyRes.status === 200 && verifyData.ok === true && verifyData.email === signupEmail && signupCookie.includes("rs_session=") && signupCookie.includes("SameSite=Lax"),
+      JSON.stringify({ status: verifyRes.status, data: verifyData, cookie: signupCookie.slice(0, 30) })
+    );
+    const activeRow = db.prepare("SELECT status FROM users WHERE email = ?").get(signupEmail);
+    check("verified signup row becomes active", Boolean(activeRow) && activeRow.status === "active", JSON.stringify(activeRow));
+    const meRes = await request(env, "/api/auth/me?email=" + encodeURIComponent(signupEmail), { headers: { cookie: signupCookie.split(";")[0] } });
+    const meData = await meRes.json();
+    check("verified signup cookie authenticates /api/auth/me", meRes.status === 200 && meData.ok === true && meData.email === signupEmail, JSON.stringify(meData).slice(0, 140));
+    let meOkCount = 0;
+    for (let i = 0; i < 12; i += 1) {
+      const probe = await request(env, "/api/auth/me", { headers: { cookie: signupCookie.split(";")[0], "cf-connecting-ip": "198.51.100.77" } });
+      if (probe.status === 200) meOkCount += 1;
+    }
+    check("GET /api/auth/me accepts a normal burst of reloads (60/min bucket)", meOkCount === 12, "ok=" + meOkCount);
+    const logoutRes = await request(env, "/api/auth/logout", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: HOST, cookie: signupCookie.split(";")[0] },
+      body: {},
+    });
+    const replayRes = await request(env, "/api/auth/me", { headers: { cookie: signupCookie.split(";")[0] } });
+    const replayData = await replayRes.json();
+    check("logout revokes the presented session cookie", logoutRes.status === 200 && replayRes.status === 401 && replayData.code === "TOKEN_ROTATED", JSON.stringify({ status: replayRes.status, code: replayData.code }));
+    const signupUserRow = db.prepare("SELECT * FROM users WHERE email = ?").get(signupEmail);
+    const reloginCookie = await __test.sessionCookieFor(SECRET, signupUserRow);
+    const reloginMe = await request(env, "/api/auth/me", { headers: { cookie: reloginCookie.split(";")[0] } });
+    check("a fresh login cookie works after logout and differs from the revoked cookie", reloginMe.status === 200 && reloginCookie.split(";")[0] !== signupCookie.split(";")[0], "status=" + reloginMe.status);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
   const againRes = await request(env, "/api/auth/signup", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.41" },
@@ -1369,12 +1472,35 @@ async function cookieFor(email) {
     approveRes.status === 401 && approveData.ok === false && !db.prepare("SELECT id FROM users WHERE email = ?").get(oneEmail),
     JSON.stringify(approveData)
   );
-  const oneSignup = await request(envOpen, "/api/auth/signup", {
-    method: "POST",
-    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.53" },
-    body: { email: oneEmail },
-  });
-  const oneCookie = String(oneSignup.headers.get("set-cookie") || "").split(";")[0];
+  const oneEnv = { ...envOpen, RESEND_API_KEY: "e2e-one-key", BREVO_API_KEY: "" };
+  const realFetchOne = globalThis.fetch;
+  let oneMailText = "";
+  globalThis.fetch = async (target, init = {}) => {
+    if (String(target).includes("api.resend.com")) {
+      try { oneMailText = String(JSON.parse(init.body || "{}").text || ""); } catch (err) {}
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  let oneCookie = "";
+  try {
+    const oneSignup = await request(oneEnv, "/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.53" },
+      body: { email: oneEmail },
+    });
+    const oneSignupData = await oneSignup.json();
+    const oneCode = (oneMailText.match(/\b(\d{6})\b/) || [])[1] || "";
+    const oneVerify = await request(envOpen, "/api/auth/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.54" },
+      body: { email: oneEmail, code: oneCode },
+    });
+    const oneVerifyData = await oneVerify.json();
+    oneCookie = String(oneVerify.headers.get("set-cookie") || "").split(";")[0];
+    check("new signup verifies email before device approval", oneSignup.status === 200 && oneSignupData.verification_required === true && oneVerify.status === 200 && oneVerifyData.ok === true && oneCookie.startsWith("rs_session="), JSON.stringify({ signup: oneSignup.status, verify: oneVerify.status }));
+  } finally {
+    globalThis.fetch = realFetchOne;
+  }
   const approveAuth = await request(envOpen, "/api/auth/device/approve", {
     method: "POST",
     headers: { "content-type": "application/json", cookie: oneCookie, "cf-connecting-ip": "198.51.100.51" },
@@ -1718,6 +1844,12 @@ async function cookieFor(email) {
     const expCsv = await request(env, "/api/leads/export" + tq + "&format=csv", { headers: { cookie: toolsCookie } });
     const expCsvText = await expCsv.text();
     check("GET /api/leads/export csv returns a text/csv attachment", expCsv.status === 200 && String(expCsv.headers.get("content-type")).includes("text/csv") && expCsvText.includes("Manual Dental One") && String(expCsv.headers.get("content-disposition")).includes("attachment"), expCsvText.slice(0, 80));
+    db.prepare("UPDATE leads SET business_name = ? WHERE id = ?").run("=SUM(1,1)", addOneData.id);
+    db.prepare("UPDATE leads SET business_name = ? WHERE id = ?").run("+1+1", addTwoData.id);
+    const storedPhone = db.prepare("SELECT phone FROM leads WHERE id = ?").get(addOneData.id).phone;
+    const safeCsv = await request(env, "/api/leads/export" + tq + "&format=csv", { headers: { cookie: toolsCookie } });
+    const safeCsvText = await safeCsv.text();
+    check("CSV export neutralizes formula cells and keeps phone numbers", safeCsv.status === 200 && safeCsvText.includes("'=SUM(1,1)") && safeCsvText.includes("'+1+1") && Boolean(storedPhone) && safeCsvText.includes(storedPhone) && !safeCsvText.includes("'" + storedPhone), JSON.stringify({ phone: storedPhone, sample: safeCsvText.slice(0, 120) }));
 
     const del = await request(env, "/api/leads/delete" + tq, {
       method: "POST",
@@ -2171,6 +2303,112 @@ async function cookieFor(email) {
   }
   const pngRes = await request(env, "/icon-192.png");
   check("worker serves PNG icons from the static asset map", pngRes.status === 200 && String(pngRes.headers.get("content-type")).includes("image/png"), String(pngRes.status));
+}
+
+// ------------------------------------- pass 3 independent audit regressions
+
+{
+  const auditEmail = "audit_signed_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, name, plan, role, status, created_at) VALUES (?, ?, 'PRO', 'member', 'active', ?)")
+    .run(auditEmail, auditEmail, timestamp());
+  const replayQuery = await signedListQuery({ email: auditEmail, limit: "10" });
+  const replayFirst = await request(env, "/api/leads?" + replayQuery);
+  const replaySecond = await request(env, "/api/leads?" + replayQuery);
+  check("signed query nonce replay is rejected", replayFirst.status === 200 && replaySecond.status === 401, JSON.stringify({ first: replayFirst.status, second: replaySecond.status }));
+  const staleParams = { email: auditEmail, limit: "10", timestamp: "2020-01-01T00:00:00Z", nonce: nonce() };
+  staleParams.signature = await __test.hmacHex(SECRET, __test.canonical(staleParams));
+  const staleQuery = await request(env, "/api/leads?" + new URLSearchParams(staleParams).toString());
+  check("signed query with a stale timestamp is rejected", staleQuery.status === 401, String(staleQuery.status));
+  const missingNonceParams = { email: auditEmail, limit: "10", timestamp: timestamp() };
+  missingNonceParams.signature = await __test.hmacHex(SECRET, __test.canonical(missingNonceParams));
+  const missingNonce = await request(env, "/api/leads?" + new URLSearchParams(missingNonceParams).toString());
+  check("signed query without a nonce is rejected", missingNonce.status === 401, String(missingNonce.status));
+  const dncReplayBody = { email: auditEmail, domain: "audit-replay.example", timestamp: timestamp(), nonce: nonce() };
+  dncReplayBody.signature = await __test.hmacHex(SECRET, __test.canonical(dncReplayBody));
+  const dncFirst = await request(env, "/api/dnc", { method: "POST", headers: { "content-type": "application/json" }, body: dncReplayBody });
+  const dncSecond = await request(env, "/api/dnc", { method: "POST", headers: { "content-type": "application/json" }, body: dncReplayBody });
+  check("signed DNC body nonce replay is rejected", dncFirst.status === 200 && dncSecond.status === 401, JSON.stringify({ first: dncFirst.status, second: dncSecond.status }));
+  const syncNoNonce = { email: auditEmail, leads: [], timestamp: timestamp() };
+  syncNoNonce.signature = await __test.hmacHex(SECRET, __test.canonical(syncNoNonce));
+  const syncNoNonceRes = await request(env, "/api/leads/sync", { method: "POST", headers: { "content-type": "application/json" }, body: syncNoNonce });
+  check("signed sync without a nonce is rejected", syncNoNonceRes.status === 401, String(syncNoNonceRes.status));
+  const syncStale = { email: auditEmail, leads: [], timestamp: "2020-01-01T00:00:00Z", nonce: nonce() };
+  syncStale.signature = await __test.hmacHex(SECRET, __test.canonical(syncStale));
+  const syncStaleRes = await request(env, "/api/leads/sync", { method: "POST", headers: { "content-type": "application/json" }, body: syncStale });
+  check("signed sync with a stale timestamp is rejected", syncStaleRes.status === 401 && (await syncStaleRes.json()).code === "SESSION_EXPIRED", String(syncStaleRes.status));
+  const scorePayload = { email: auditEmail, plan: "PRO", device_id: "audit-score-device", timestamp: timestamp(), nonce: nonce(), leads: [] };
+  const scoreBody = { payload: scorePayload };
+  scoreBody.signature = await __test.hmacHex(SECRET, __test.canonical(scorePayload));
+  const scoreFirst = await request(env, "/api/score-and-filter", { method: "POST", headers: { "content-type": "application/json" }, body: scoreBody });
+  const scoreSecond = await request(env, "/api/score-and-filter", { method: "POST", headers: { "content-type": "application/json" }, body: scoreBody });
+  check("score-and-filter nonce replay is rejected", scoreFirst.status === 200 && scoreSecond.status === 401, JSON.stringify({ first: scoreFirst.status, second: scoreSecond.status }));
+
+  const suspendedEmail = "audit_susp_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, name, plan, role, status, disabled, created_at) VALUES (?, ?, 'PRO', 'member', 'suspended', 1, ?)")
+    .run(suspendedEmail, suspendedEmail, timestamp());
+  const suspQuery = await request(env, "/api/leads?" + await signedListQuery({ email: suspendedEmail }));
+  check("suspended account cannot read leads with a signed query", suspQuery.status === 403, String(suspQuery.status));
+  const suspDncBody = { email: suspendedEmail, domain: "audit-suspended.example", timestamp: timestamp(), nonce: nonce() };
+  suspDncBody.signature = await __test.hmacHex(SECRET, __test.canonical(suspDncBody));
+  const suspDnc = await request(env, "/api/dnc", { method: "POST", headers: { "content-type": "application/json" }, body: suspDncBody });
+  check("suspended account cannot add DNC with a signed body", suspDnc.status === 401, String(suspDnc.status));
+  const suspDncQuery = await request(env, "/api/dnc?" + await signedListQuery({ email: suspendedEmail }));
+  check("suspended account cannot read DNC with a signed query", suspDncQuery.status === 401, String(suspDncQuery.status));
+
+  const holdEmail = "audit_hold_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, name, plan, role, status, created_at) VALUES (?, ?, 'PRO', 'member', 'hold', ?)")
+    .run(holdEmail, holdEmail, timestamp());
+  const holdCookie = await cookieFor(holdEmail);
+  const holdDnc = await request(env, "/api/dnc", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: holdCookie },
+    body: { domain: "audit-hold.example" },
+  });
+  check("hold account cannot add DNC", holdDnc.status === 403 && (await holdDnc.json()).code === "ACCOUNT_ON_HOLD", String(holdDnc.status));
+  const holdDncList = await request(env, "/api/dnc", { headers: { cookie: holdCookie } });
+  check("hold account can still read DNC", holdDncList.status === 200, String(holdDncList.status));
+}
+
+{
+  const ownerEmail = "audit_owner_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, name, plan, role, status, created_at) VALUES (?, ?, 'OWNER', 'owner', 'active', ?)")
+    .run(ownerEmail, ownerEmail, timestamp());
+  const ownerCookie = await cookieFor(ownerEmail);
+  const freeEmail = "audit_free_" + Date.now() + "@rentagone.test";
+  db.prepare("INSERT INTO users (email, name, plan, role, status, created_at) VALUES (?, ?, 'FREE', 'member', 'active', ?)")
+    .run(freeEmail, freeEmail, timestamp());
+  const freeCookie = await cookieFor(freeEmail);
+  const anonGet = await request(env, "/hq", { noOrigin: true });
+  const anonHead = await request(env, "/hq", { method: "HEAD", noOrigin: true });
+  const freeHead = await request(env, "/hq", { method: "HEAD", headers: { cookie: freeCookie }, noOrigin: true });
+  const ownerGet = await request(env, "/hq", { headers: { cookie: ownerCookie } });
+  check("/hq cloaks anonymous GET and HEAD with 404", anonGet.status === 404 && anonHead.status === 404, JSON.stringify({ get: anonGet.status, head: anonHead.status }));
+  check("/hq cloaks non-owner HEAD with 404", freeHead.status === 404, String(freeHead.status));
+  check("/hq serves the owner", ownerGet.status === 200, String(ownerGet.status));
+}
+
+{
+  const failEmail = "audit_mailfail_" + Date.now() + "@rentagone.test";
+  const failEnv = { ...env, RESEND_API_KEY: "audit-fail-key", BREVO_API_KEY: "" };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (target) => {
+    if (String(target).includes("api.resend.com")) {
+      return new Response(JSON.stringify({ message: "provider unavailable" }), { status: 503, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("unexpected fetch in audit mail failure test: " + String(target));
+  };
+  try {
+    const res = await request(failEnv, "/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.50" },
+      body: { email: failEmail, name: "Mail Fail" },
+    });
+    const data = await res.json();
+    const row = db.prepare("SELECT status FROM users WHERE email = ?").get(failEmail);
+    check("signup reports 502 when the email provider rejects the message", res.status === 502 && data.code === "EMAIL_SEND_FAILED" && !String(res.headers.get("set-cookie") || "").includes("rs_session=") && Boolean(row) && row.status === "pending", JSON.stringify({ status: res.status, code: data.code, row }));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 // --------------------------------------------------------------------- done
