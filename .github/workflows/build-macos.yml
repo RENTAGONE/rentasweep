@@ -28,7 +28,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: python3 -m pip install --upgrade pip pyinstaller
+        run: |
+          python3 -m pip install --upgrade pip pyinstaller
+          python3 -m pip install -r client_v7_1/requirements.txt
 
       - name: Build with PyInstaller
         run: |
@@ -45,13 +47,21 @@ jobs:
       - name: Package release assets
         run: |
           tar -czf rentasweep-macos-arm64.tar.gz -C dist rentasweep
+          python3 tools/package_cli.py --out dist/rentasweep-client.tar.gz --verify
+          cp dist/rentasweep-client.tar.gz rentasweep-client.tar.gz
+          shasum -a 256 rentasweep-macos-arm64.tar.gz rentasweep-client.tar.gz > dist/SHA256SUMS.txt
           sh -n install.sh
 
       - name: Upload release asset
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.1' }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.2' }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "RentaSweep $TAG" --notes "Automated macOS arm64 build."
-          gh release upload "$TAG" rentasweep-macos-arm64.tar.gz --clobber
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "RentaSweep $TAG" --notes "Automated macOS arm64 build and CLI source bundle."
+          gh release upload "$TAG" rentasweep-macos-arm64.tar.gz rentasweep-client.tar.gz dist/SHA256SUMS.txt --clobber
+          mkdir -p /tmp/release-verify
+          for file in rentasweep-macos-arm64.tar.gz rentasweep-client.tar.gz SHA256SUMS.txt; do
+            gh release download "$TAG" -p "$file" -O "/tmp/release-verify/$file" --clobber
+          done
+          cd /tmp/release-verify && shasum -a 256 -c SHA256SUMS.txt
