@@ -103,7 +103,7 @@ class SerpApiProvider:
         for term in normalized_terms(niche):
             query_text = maps_query(term, place)
             for page in range(self.pages):
-                query = {"engine": "google_maps", "type": "search", "q": query_text.replace(" & ", " "),
+                query = {"engine": "google_maps", "type": "search", "q": query_text, "ll": ll,
                          "hl": "en", "api_key": self.api_key}
                 if page:
                     query["start"] = page * 20
