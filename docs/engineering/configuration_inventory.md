@@ -21,7 +21,7 @@ Status: source of truth for configuration review. Never put real secret values i
 | `PUBLIC_SIGNUP_ENABLED` | `true` | `true` | Gates signup | No | No | When false, signup returns 403 |
 | `EMAIL_AUTH_ENABLED` | `false` | `true` | Display/config hint; provider keys determine actual capability | No | No | Worker computes effective flag from provider keys and runtime override |
 | `HUNT_OWNER_AGENCY_ENABLED` | absent (false) | `false` | Allows AGENCY to use Hunt Owner | No | No | OWNER always allowed |
-| `NEW_FRONTEND_ENABLED` | absent | `true` | Makes exact `/workspace` serve new shell | No | No | `/workspace/*` sub-routes always serve new shell |
+| `NEW_FRONTEND_ENABLED` | removed | removed | Former feature flag; the React app is canonical at `/` and `/workspace/*` in all environments | No | No | Removed from Wrangler, dev server, verify script and docs in Pass 4 final |
 
 ## 2. Worker secrets
 
@@ -46,7 +46,7 @@ Status: source of truth for configuration review. Never put real secret values i
 
 ## 4. Frontend build configuration
 
-- `frontend/vite.config.ts`: base `/next/`, output `../cloudflare_app/public/next/`, empty output dir on build, dev proxy `/api`, `/verify`, `/p` to `http://localhost:8787`.
+- `frontend/vite.config.ts`: base `/`, inputs `index.html` and `workspace/index.html`, output `../cloudflare_app/public/`, cleaned by `frontend/scripts/clean-build.mjs` (keeps `hq.html`, `404.html`, shared legacy assets), dev proxy `/api`, `/verify`, `/p` to `http://localhost:8787`.
 - No frontend environment variables are required. All runtime settings come from `/api/config` and `/api/auth/me`; no secret may be placed in `VITE_*` variables.
 - `PUBLIC_ORIGIN` for the local dev server must include the Vite origin (`http://localhost:5173`) when using the proxy, because CSRF checks Origin.
 
@@ -65,7 +65,7 @@ Status: source of truth for configuration review. Never put real secret values i
 ## 6. Environment separation and startup checks
 
 - Test fixtures use only `.invalid` or `@rentagone.test` / `@example.com` synthetic addresses; production data must never be used for destructive tests.
-- `dev_server.mjs` defaults: `SESSION_HMAC_SECRET=dev-session-secret-change-me`, `ADMIN_SECRET=dev-admin-secret`, `PUBLIC_ORIGIN=http://localhost:3000`, `EMAIL_AUTH_ENABLED=false`, `NEW_FRONTEND_ENABLED=true` unless overridden. Startup prints the local secrets; never reuse them outside local tests. With email auth off, new-account signup returns 503 and the UI disables signup.
+- `dev_server.mjs` defaults: `SESSION_HMAC_SECRET=dev-session-secret-change-me`, `ADMIN_SECRET=dev-admin-secret`, `PUBLIC_ORIGIN=http://localhost:3000`, `EMAIL_AUTH_ENABLED=false`; optional `SERPER_API_KEY`/`SERPAPI_API_KEY` are passed through when set. Startup prints the local secrets; never reuse them outside local tests. With email auth off, new-account signup returns 503 and the UI disables signup.
 - Staging config sets `PAYMENT_INSTRUCTIONS` to a no-real-money warning and uses synthetic `.invalid` fixtures.
 - Missing `SESSION_HMAC_SECRET` fails signup/session explicitly. Missing email provider makes `request-code` and new-account `signup` return 503 `EMAIL_NOT_CONFIGURED`, and `/api/config` reports `email_auth_enabled: false`. Missing admin secret makes admin header auth fail closed.
 - Production `deploy-worker.yml` is manual only (`workflow_dispatch`). It runs tests, frontend build, installer syntax, and CLI bundle verification before applying `schema.sql` to production D1 and deploying. It needs GitHub secrets and owner approval; do not add a push trigger without review. `.github/workflows/ci.yml` runs the same gate on push and pull request.
