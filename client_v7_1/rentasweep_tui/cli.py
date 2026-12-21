@@ -21,6 +21,7 @@ from .discovery import FREE_RATE_LIMIT_MESSAGE, FreeProvider, SerpApiProvider
 from .engine import Engine
 from .net import Api, ApiError
 from .profile import detect_profile
+from .export_safety import safe_export_value
 from .ui import UI, Option, clip
 from . import keys as K
 
@@ -593,7 +594,7 @@ def cmd_export(app):
             w = csv.DictWriter(handle, fieldnames=cols)
             w.writeheader()
             for r in rows:
-                w.writerow({k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in r.items()})
+                w.writerow({k: safe_export_value(v) for k, v in r.items()})
     else:
         try:
             import openpyxl
@@ -603,7 +604,7 @@ def cmd_export(app):
         ws = wb.active
         ws.append(cols)
         for r in rows:
-            ws.append([json.dumps(r.get(c)) if isinstance(r.get(c), (dict, list)) else r.get(c) for c in cols])
+            ws.append([safe_export_value(r.get(c)) for c in cols])
         wb.save(str(path))
     if getattr(app.args, "json", False):
         emit(app, {"ok": True, "path": str(path), "rows": len(rows)})
