@@ -7,7 +7,7 @@
 - The illustrative lead preview is labelled as illustrative and contains no real businesses, scores, or counts.
 - Prices come from `/api/config` (`prices.PRO`, `prices.AGENCY`). Free is $0. Upgrade happens inside the workspace. Never show an unconfigured payment rail.
 - Public CTAs lead to real routes. The Docs page lists real install commands, device pairing, HMAC secret requirement, sweep, sync, status, leads, export, DNC, update, and troubleshooting instructions.
-- Public `/next/` is indexable with description, canonical `/next/`, OG/Twitter image `/og-card.png`, favicon, and manifest; workspace HTML stays `noindex`. Hash sections do not have separate canonical URLs. Brand assets follow `docs/design-system/brand_assets.md`; no screenshots or test bloat go into public assets.
+- The canonical public `/` is indexable with description, canonical `/`, OG/Twitter image `/og-card.png`, favicon, and manifest; workspace HTML stays `noindex`. Individual client-side sections do not have separate canonical URLs. The legacy frontend is removed; retired `/next*` paths return the branded 404. Brand assets follow `docs/design-system/brand_assets.md`; no screenshots or test bloat go into public assets.
 - When `email_auth_enabled=false`, hide Log in and Create account in the public header, hide the landing Create account CTA with an unavailable note, and disable the signup form with a truthful banner.
 
 ## 2. Authentication and accounts
