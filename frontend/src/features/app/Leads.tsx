@@ -288,7 +288,7 @@ export function Leads() {
             filtered ? (
               <EmptyState icon="filter" title="No leads match these filters" action={<Button onClick={() => setQuery(clearFilters(query))}>Clear filters</Button>}>Try fewer filters or a different search.</EmptyState>
             ) : (
-              <EmptyState icon="users" title="No leads yet" action={<div className="row"><Button variant="primary" icon="plus" disabledReason={writeOff} onClick={() => setDialog("add")}>Add a lead</Button><a className="btn" href="/next/#/docs">Run a sweep from the command line</a></div>}>
+              <EmptyState icon="users" title="No leads yet" action={<div className="row"><Button variant="primary" icon="plus" disabledReason={writeOff} onClick={() => setDialog("add")}>Add a lead</Button><a className="btn" href="/docs">Run a sweep from the command line</a></div>}>
                 Leads appear after a command line sweep syncs, or when you add one by hand.
               </EmptyState>
             )
