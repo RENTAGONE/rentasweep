@@ -9,7 +9,7 @@
 
 ## 2. Build steps
 
-1. `cd frontend && npm ci && npm test && npm run build` writes `cloudflare_app/public/next/`.
+1. `cd frontend && npm ci && npm test && npm run build` writes the canonical React build to `cloudflare_app/public/` (`index.html`, `workspace/index.html`, `assets/*`); `frontend/scripts/clean-build.mjs` keeps `hq.html`, `404.html` and shared Worker assets (ui.js, styles.css, sw.js, manifest, icons).
 2. `python3 tools/package_cli.py --out dist/rentasweep-client.tar.gz --verify` builds and checks the CLI source bundle.
 3. Run the full test list in `docs/engineering/testing_rules.md`.
 4. Confirm generated assets exist and old hashed assets were removed by Vite.
@@ -24,7 +24,7 @@
 4. Apply schema to staging D1 only: `npx wrangler d1 execute rentasweep-staging --remote --config wrangler.staging.toml --file=./schema.sql`.
 5. Set staging secrets with `npx wrangler secret put NAME --config wrangler.staging.toml`: `SESSION_HMAC_SECRET`, `ADMIN_SECRET`, email provider key, `EMAIL_FROM`, optional webhook/checkout secrets.
 6. Deploy staging only: `npx wrangler deploy --config wrangler.staging.toml`.
-7. Smoke test `/next/`, `/next/#/login`, `/workspace/leads`, `/workspace/device`, `/login`, `/hq` (cloaked for anon, 200 for OWNER), `/p/:id`, `/install.sh`, `/install.ps1`, `/robots.txt`, `/sitemap.xml`, CSP headers, API health/config, and a synthetic fixture sign-in.
+7. Smoke test `/`, `/docs`, `/login`, `/verify`, `/device`, `/workspace/leads`, `/workspace/discovery`, `/workspace/connections`, `/workspace/device`; confirm retired `/next/`, `/login.html`, `/workspace.html` and `/app` return the branded 404; `/hq` (cloaked for anon, 200 for OWNER), `/p/:id`, `/install.sh`, `/install.ps1`, `/robots.txt`, `/sitemap.xml`, `/og-card.png`, CSP headers, API health/config, and a synthetic fixture sign-in.
 8. Verify email OTP and magic-link delivery and expiry with a staging provider address.
 9. Do not deploy production until staging passes and the owner approves.
 
@@ -40,7 +40,7 @@
 
 - Cloud staging: `npx wrangler deployments list --config wrangler.staging.toml`, then `npx wrangler rollback <version-id> --config wrangler.staging.toml`, or delete staging resources.
 - Production Worker: Cloudflare dashboard -> Worker -> Deployments -> Rollback to the previous verified version (currently 1.1.0). Database changes in this codebase are additive; Worker rollback is the primary rollback.
-- Frontend opt-out: deploy with `NEW_FRONTEND_ENABLED=false` only affects exact `/workspace`; `/workspace/*` sub-routes still serve the new shell. Full rollback restores previous Worker and `public/next/` assets from the last verified package.
+- Frontend rollback: there is no feature flag and no second frontend in the product. Roll back the Worker deployment to the previous version, or restore source from `rentasweep-v1.1.2-pass4-final.zip` (pre-removal) or `rentasweep-v1.1.2-pass4.zip` (pre-migration). Restore the matching `cloudflare_app/public/` build when restoring source.
 - CLI: users rerun the installer to update; account and config files stay in the user's working folder. Roll back by reinstalling a previous release asset.
 
 ## 6. CLI release
