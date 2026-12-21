@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            cloudflare_app/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Install Worker dependencies
+        run: npm ci --prefix cloudflare_app
+
+      - name: Install CLI dependencies
+        run: python3 -m pip install -r client_v7_1/requirements.txt
+
+      - name: Run frontend tests and build
+        run: |
+          npm test --prefix frontend
+          npm run build --prefix frontend
+
+      - name: Run Worker and integration tests
+        run: |
+          node tests/test_worker.mjs
+          node tests/test_worker_e2e.mjs
+          node tests/test_staging_security.mjs
+          node tests/test_remediation.mjs
+          node tests/test_frontend_integration.mjs
+
+      - name: Run Python tests
+        run: |
+          python3 -m unittest discover -s tests -p 'test_v7_1.py'
+          python3 -m unittest discover -s client_v7_1/tests -p 'test_rentasweep_tui.py'
+
+      - name: Verify installers and CLI bundle
+        run: |
+          sh -n install.sh
+          python3 tools/package_cli.py --out /tmp/rentasweep-client.tar.gz --verify
