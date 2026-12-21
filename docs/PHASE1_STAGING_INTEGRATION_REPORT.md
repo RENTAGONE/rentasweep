@@ -1,7 +1,7 @@
-# RentaSweep Phase 1 — Real Worker Integration Report (local staging)
+# RentaSweep Phase 1 - Real Worker Integration Report (local staging)
 
 Date: 2026-12-20
-Environment: **local staging** — real `cloudflare_app/src/worker.js` served by `tools/dev_server.mjs` against SQLite (`tests/lib/d1_sqlite.mjs`, acting as D1) at `http://localhost:3000`; seeded via `tools/seed_staging.mjs`; `NEW_FRONTEND_ENABLED=true`; synthetic `.invalid` fixtures only. **Not Cloudflare staging** (no Cloudflare credentials available).
+Environment: **local staging** - real `cloudflare_app/src/worker.js` served by `tools/dev_server.mjs` against SQLite (`tests/lib/d1_sqlite.mjs`, acting as D1) at `http://localhost:3000`; seeded via `tools/seed_staging.mjs`; `NEW_FRONTEND_ENABLED=true`; synthetic `.invalid` fixtures only. **Not Cloudflare staging** (no Cloudflare credentials available).
 
 This report distinguishes real API calls from UI-only checks. Playwright drove the built Phase 1 frontend in Chromium; session cookies for fixture accounts were created with the staging session secret (email provider is not configured, so code e-mail could not be used). Raw outputs: `docs/phase1-staging-verification/*.json`, screenshots in the same folder.
 
@@ -70,7 +70,7 @@ This report distinguishes real API calls from UI-only checks. Playwright drove t
 - Proof Card: `/p/pf_staging_pro` returned 200 with real rendered Proof Card ("EXECUTIVE FORENSIC | AUDIT BRIEF | Staging Pro Lead ..."); screenshot `public-proof-card-1440.png`.
 - Version consistency note: local dev server env sets `LATEST_VERSION=1.0.0` and `EMAIL_AUTH_ENABLED=false` while staging verify uses `1.1.2-staging`/`EMAIL_AUTH_ENABLED=true`; this is harness configuration, not app behaviour.
 
-## FIXED-02 — Local staging harness dropped `rs_session` clear on sign-out (P2 infrastructure, fixed)
+## FIXED-02 - Local staging harness dropped `rs_session` clear on sign-out (P2 infrastructure, fixed)
 
 - **File:** `tools/dev_server.mjs`
 - **Repro:** click Sign out; response carried `set-cookie: rs_session=; Max-Age=0` and `set-cookie: rs_admin_session=; Max-Age=0`; local server forwarded only the last header, so `document.cookie` still contained `rs_session` and `/api/auth/me` stayed 200 after sign-out.
