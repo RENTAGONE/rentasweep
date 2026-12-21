@@ -1,24 +1,20 @@
 """Regenerate cloudflare_app/src/html_assets.js and installer_assets.js.
 
-Run from the repository root after editing public HTML or the installers.
+Run from the repository root after editing the owner console (hq.html), the
+branded 404 page, shared assets still used by /hq, or the installers.
+
+The canonical React site and workspace are built by Vite into
+cloudflare_app/public/ and are not embedded in the Worker.
 """
+import base64
 import json
 import os
 
 PUB = os.path.join("cloudflare_app", "public")
 SRC = os.path.join("cloudflare_app", "src")
-PAGES = {
-    "/login": "login.html", "/signup": "signup.html", "/verify": "verify.html",
-    "/logout": "logout.html", "/device": "device.html", "/workspace": "workspace.html",
-    "/hq": "hq.html", "/docs": "docs.html", "/changelog": "changelog.html",
-    "/status": "status.html", "/privacy": "privacy.html", "/terms": "terms.html",
-    "/404": "404.html", "/500": "500.html", "/offline": "offline.html",
-}
-NAMED = [("index.html", "indexHtml"), ("workspace.html", "workspaceHtml"),
-         ("hq.html", "hqHtml"), ("404.html", "notFoundHtml")]
+NAMED = [("hq.html", "hqHtml"), ("404.html", "notFoundHtml")]
 STATIC = {
     "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
-    "/lists.js": ("lists.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
@@ -41,18 +37,13 @@ def read(path):
 
 
 def main():
-    lines = ["// Generated from cloudflare_app/public/*.html. Do not edit by hand; run tools/build_html_assets.py."]
+    lines = ["// Generated from cloudflare_app/public/{hq.html,404.html,shared assets}. Do not edit by hand; run tools/build_html_assets.py."]
     for filename, var in NAMED:
         lines.append("export const %s = %s;" % (var, json.dumps(read(os.path.join(PUB, filename)), ensure_ascii=False)))
-    lines.append("export const pageHtml = {")
-    for path, filename in PAGES.items():
-        lines.append("  %s: %s," % (json.dumps(path), json.dumps(read(os.path.join(PUB, filename)), ensure_ascii=False)))
-    lines.append("};")
     lines.append("export const staticAssets = {")
     for path, (filename, ctype) in STATIC.items():
         full = os.path.join(PUB, filename)
         if os.path.splitext(filename)[1] in BINARY:
-            import base64
             with open(full, "rb") as handle:
                 encoded = base64.b64encode(handle.read()).decode("ascii")
             lines.append("  %s: { type: %s, encoding: \"base64\", body: %s }," % (
