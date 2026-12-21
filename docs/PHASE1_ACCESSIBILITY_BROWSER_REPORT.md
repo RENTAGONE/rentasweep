@@ -1,4 +1,4 @@
-# RentaSweep Phase 1 — Cross-browser and Accessibility Report
+# RentaSweep Phase 1 - Cross-browser and Accessibility Report
 
 Date: 2026-12-20
 
@@ -8,7 +8,7 @@ Date: 2026-12-20
 | --- | --- | --- | --- |
 | Chromium (headless shell) | 1148 (Playwright 1.49.1) | Full audit run: public pages, workspace routes, functional flows, axe, screenshots | `public-audit.json`, `workspace-audit-1.json`, `workspace-audit-2.json`, `functional-audit.json`, `a11y-audit.json` |
 | Firefox | 1466 (Playwright 1.49.1) | 9/9 checks pass, 0 page errors | `firefox-audit.json`, `firefox-landing-1440.png`, `firefox-overview-1440.png`, `firefox-leads-1440.png` |
-| WebKit / Safari | — | **NOT TESTED** | Playwright WebKit could not be installed/run: the sandbox has no root to install required system libraries and no Safari engine is available |
+| WebKit / Safari | - | **NOT TESTED** | Playwright WebKit could not be installed/run: the sandbox has no root to install required system libraries and no Safari engine is available |
 
 Firefox checks: landing renders + no horizontal overflow; signup creates a real account and lands in workspace; workspace overview; leads table; drawer opens; Escape closes desktop drawer; 390 px leads cards; 390 px no overflow; 0 page errors.
 
