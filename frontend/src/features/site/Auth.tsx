@@ -167,7 +167,7 @@ export function Verify() {
 
 export function Signup() {
   const { status, config } = useSession();
-  const { loc } = useRouter();
+  const { navigate, loc } = useRouter();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [ref, setRef] = useState((loc.search.get("ref") || "").slice(0, 40));
@@ -176,7 +176,8 @@ export function Signup() {
   const [error, setError] = useState<unknown>(null);
   const [existing, setExisting] = useState(false);
   if (status === "authed") return <SignedInNotice />;
-  const closed = config?.feature_flags?.PUBLIC_SIGNUP_ENABLED === false;
+  const emailOff = config?.email_auth_enabled === false;
+  const closed = config?.feature_flags?.PUBLIC_SIGNUP_ENABLED === false || emailOff;
   const submit = async () => {
     if (busy) return;
     const value = email.trim().toLowerCase();
@@ -194,7 +195,11 @@ export function Signup() {
         setExisting(true);
         return;
       }
-      // The server accepted signup and started a session; confirm it before leaving.
+      if (res.verification_required) {
+        pendingEmail = value;
+        navigate("/verify");
+        return;
+      }
       window.location.assign(appHref("/overview"));
     } catch (e) {
       setError(e);
@@ -204,7 +209,7 @@ export function Signup() {
   };
   return (
     <AuthCard title="Create your account" intro="Use your email. We sign you in with one-time codes, so there is no password to set.">
-      {closed ? <Banner tone="warning" title="Signup is closed right now">New accounts are not being accepted at the moment.</Banner> : null}
+      {closed ? <Banner tone="warning" title="Signup is unavailable right now">{emailOff ? "Account creation needs email verification, and email delivery is not configured on this deployment." : "New accounts are not being accepted at the moment."}</Banner> : null}
       <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <TextField label="Email" type="email" required value={email} onChange={setEmail} autoComplete="email" inputMode="email" error={err} disabled={closed} />
         <TextField label="Name" value={name} onChange={setName} autoComplete="name" maxLength={80} disabled={closed} />
