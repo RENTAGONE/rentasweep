@@ -1,6 +1,6 @@
 # RentaSweep terminal UI. Pure Python only, nothing compiles on Android Termux arm64.
 rich>=13.4,<15
-# Optional, pure Python: Free Mode through DuckDuckGo needs requests.
-# requests>=2.28
-# Optional, pure Python: needed only for "export --format xlsx"
-# openpyxl>=3.1
+# Free Mode uses DuckDuckGo over HTTP.
+requests>=2.28
+# Native XLSX export.
+openpyxl>=3.1
