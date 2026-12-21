@@ -479,6 +479,17 @@ class CliTests(unittest.TestCase):
             self.assertEqual(cli.main(["dnc", "add", "--domain", "https://www.Bad.example/x", "--json"], env=env, keysrc=None, stream=io.StringIO()), 0)
         self.assertEqual(json.loads(out.getvalue())["domains"], ["bad.example"])
 
+    def test_export_safety_neutralizes_formulas_but_keeps_phones(self):
+        from rentasweep_tui.export_safety import safe_export_value
+        self.assertEqual(safe_export_value("=SUM(1,1)"), "'=SUM(1,1)")
+        self.assertEqual(safe_export_value("-2+3"), "'-2+3")
+        self.assertEqual(safe_export_value("@cmd"), "'@cmd")
+        self.assertEqual(safe_export_value("+1+1"), "'+1+1")
+        self.assertEqual(safe_export_value("+880 1712-345678"), "+880 1712-345678")
+        self.assertEqual(safe_export_value("+1 (555) 123-4567"), "+1 (555) 123-4567")
+        self.assertEqual(safe_export_value(25), 25)
+        self.assertEqual(safe_export_value({"a": 1}), '{"a": 1}')
+
 
 class HygieneTests(unittest.TestCase):
     def sources(self):
@@ -502,10 +513,10 @@ class HygieneTests(unittest.TestCase):
             self.assertNotIn("green", style.lower(), name)
         self.assertEqual((theme.MAGENTA, theme.ORANGE, theme.CYAN), ("#FF3B9A", "#FF5500", "#00E5FF"))
 
-    def test_only_rich_is_a_hard_dependency(self):
+    def test_requirements_cover_the_imports(self):
         reqs = [l.strip() for l in (ROOT / "requirements.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
-        self.assertEqual(len(reqs), 1)
-        self.assertTrue(reqs[0].startswith("rich"))
+        names = [r.split(">=")[0].split("<")[0].strip().lower() for r in reqs]
+        self.assertEqual(names, ["rich", "requests", "openpyxl"])
 
 
 class PackPathTests(unittest.TestCase):
