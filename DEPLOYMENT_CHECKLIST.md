@@ -1,264 +1,101 @@
-# CLOUDFLARE + GITHUB DEPLOYMENT CHECKLIST
+# Deployment Checklist
 
-Work top to bottom. Each step states the exact command and what you should see.
-Nothing here needs a local web server: Cloudflare builds the Worker, and the
-GitHub workflow builds the client binaries.
+Use this checklist with `docs/engineering/deployment_rules.md` and `docs/STAGING.md`. Do not deploy production until staging has passed and the owner approves.
 
----
+## A. Preconditions
 
-## A. Repository
+- [ ] Owner approval for the target environment.
+- [ ] `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set in the deployment environment or secrets manager. Never commit them.
+- [ ] `frontend` dependencies installed from lockfile and `npm run build` passes.
+- [ ] All automated checks in `docs/engineering/testing_rules.md` pass on the exact commit, or `.github/workflows/ci.yml` is green.
+- [ ] Source version is `1.1.2` (`cloudflare_app/wrangler.toml` `LATEST_VERSION`); release tag is `v1.1.2`.
+- [ ] Archive contains no `node_modules`, `.staging`, `*.sqlite`, logs, secrets, screenshots, or test captures.
+- [ ] No open P0/P1 defects remain for the scope being deployed.
 
-**1. Create the GitHub repository**
-
-Push this folder as the repository root. The file `cloudflare_app/src/worker.js`
-and the folder `cloudflare_app/public/` must both be present at the paths shown.
-
-```bash
-git init
-git add .
-git commit -m "RentaSweep by RENTAGONE v7.1"
-git branch -M main
-git remote add origin git@github.com:YOUR-USER/rentasweep.git
-git push -u origin main
-```
-
-Expected: the repository shows `cloudflare_app`, `client_v7_1`, `owner_data`,
-`install.sh`, `install.ps1` and `.github/workflows`.
-
-**2. Confirm no secret is committed**
+## B. Build artifacts
 
 ```bash
-git ls-files | grep -E "\.env|serp_config|account|\.db$"
+cd frontend && npm ci && npm test && npm run build && cd ..
+python3 tools/package_cli.py --out /tmp/rentasweep-client.tar.gz --verify
 ```
 
-Expected: no output.
+Confirm `cloudflare_app/public/next/index.html`, `cloudflare_app/public/next/workspace/index.html`, and hashed JS/CSS assets exist. Vite removes old hashed assets on build.
 
----
+## C. Cloudflare staging (required before production)
 
-## B. Cloudflare Worker and D1
-
-**3. Create the D1 database**
+1. Create the isolated staging D1 database:
 
 ```bash
 cd cloudflare_app
-npx wrangler login
-npx wrangler d1 create rentasweep
+npx wrangler d1 create rentasweep-staging
 ```
 
-Expected: Wrangler prints a `database_id`. Copy it.
-
-**4. Paste the database id**
-
-Open `cloudflare_app/wrangler.toml` and replace
-`REPLACE_WITH_YOUR_D1_DATABASE_ID` with the id from step 3.
-
-**5. Apply the schema**
+2. Paste the printed `database_id` into `cloudflare_app/wrangler.staging.toml`. Set `PUBLIC_ORIGIN` to the staging URL. Keep `NEW_FRONTEND_ENABLED = "true"`.
+3. Apply the schema to staging only:
 
 ```bash
-npx wrangler d1 execute rentasweep --remote --file=./schema.sql
+npx wrangler d1 execute rentasweep-staging --remote --config wrangler.staging.toml --file=./schema.sql
 ```
 
-Expected: statements execute for `users`, `devices`, `leads`, `country_packs`,
-`payments`, `sessions`, `events` and `meta`, plus their indexes.
-
-**6. Set the Worker secrets**
+4. Set staging secrets with `npx wrangler secret put NAME --config wrangler.staging.toml`:
+   - `SESSION_HMAC_SECRET` (long random value)
+   - `ADMIN_SECRET` (long random value)
+   - `RESEND_API_KEY` or `BREVO_API_KEY` and `EMAIL_FROM` (test email provider)
+   - Optional: `DISCORD_WEBHOOK`, `LS_WEBHOOK_SECRET`, `CHECKOUT_URL`
+5. Deploy staging only:
 
 ```bash
-npx wrangler secret put SESSION_HMAC_SECRET
-npx wrangler secret put ADMIN_SECRET
-npx wrangler secret put DISCORD_WEBHOOK        # optional
-npx wrangler secret put LS_WEBHOOK_SECRET      # optional
-npx wrangler secret put CHECKOUT_URL           # optional
+npx wrangler deploy --config wrangler.staging.toml
 ```
 
-Use long random values. `SESSION_HMAC_SECRET` is the same value you paste into
-the thin client, so store it in your password manager now.
+6. Smoke test on the staging URL with synthetic `.invalid` accounts:
+   - `GET /api/health`, `GET /api/config`
+   - `/next/`, `/next/#/login`, `/next/#/signup`, `/next/#/device`, `/next/#/docs`, `/next/#/status`
+   - `/workspace/overview`, `/workspace/leads`, `/workspace/tools`, `/workspace/agency`, `/workspace/account`
+   - `/workspace/device?code=...` or `/device?code=...`
+   - `/login`, `/signup`, `/verify`, `/docs`, `/workspace/device` legacy fallback
+   - `/hq` cloaked 404 as anon/non-OWNER; 200 for OWNER
+   - `/p/seedpf78014` and a fixture Proof Card
+   - `/install.sh`, `/install.ps1`, `/robots.txt`, `/sitemap.xml`
+   - Security headers (CSP, frame, nosniff, referrer), cookie attributes, asset cache headers
+   - Sign-in code request, delivery, expiry, magic link, logout revocation, device pairing
+   - Signup creates a pending account with no cookie; verify activates and issues the session; pending cookie is rejected; signup without provider returns 503 and UI shows unavailable
+   - Public `/next/` metadata (`robots=index,follow`, canonical, OG image `/og-card.png`) and workspace `noindex`
+   - CSV export of a formula-like name neutralized and phone `+` preserved
+   - OWNER `/hq` unlock, lock, and old admin cookie replay 403
+7. Record actual staging results in `docs/TASK_TRACKER.md`.
 
-**7. Deploy once**
+## D. Production (only after staging passes and owner approves)
 
-```bash
-npx wrangler deploy
-```
+1. Set the real `database_id` and `PUBLIC_ORIGIN` in `cloudflare_app/wrangler.toml`.
+2. Confirm production secrets exist in the Worker environment (do not reuse staging secrets blindly).
+3. Review `.github/workflows/deploy-worker.yml`: it is manual only (`workflow_dispatch`), runs tests plus frontend build, then applies `schema.sql` to production D1 and deploys the Worker. Keep environment protection/owner approval in place; do not add a push trigger.
+4. Apply schema only after reviewing additive changes. Do not run destructive SQL.
+5. Deploy the Worker with `npx wrangler deploy` or the approved manual workflow. Keep the previous deployment id for rollback.
+6. Run post-deploy smoke tests listed above against production using a controlled OWNER test and no destructive data. Verify `/api/health` version and asset hashes.
+7. Keep the previous Worker deployment id for rollback.
 
-Expected: a `workers.dev` URL. Open `/api/health` and confirm
-`{"ok":true,"service":"rentasweep","version":"7.1.0"}`.
+## E. CLI release
 
-**8. Connect the Git integration**
+1. Tag `v1.1.2` from a commit that passed checks, or run `build-macos.yml` manually (default tag `v1.1.2`).
+2. The workflow builds the macOS binary, builds `rentasweep-client.tar.gz` with `tools/package_cli.py --verify`, writes flat `SHA256SUMS.txt`, and uploads assets to `RENTAGONE/rentasweep-releases`.
+3. The workflow downloads the uploaded assets back and runs `shasum -a 256 -c SHA256SUMS.txt`. Confirm both asset URLs return 200 and checksums match.
+4. Run `curl -fsSL https://YOUR-DOMAIN/install.sh | sh` in a clean test account and confirm `rentasweep --version` and `rentagone --version`. CLI package version stays `1.0.0`; the release tag is `v1.1.2`.
+5. On Windows, run `install.ps1` in a clean profile; on Termux, run the Termux guide.
 
-Cloudflare dashboard: Workers and Pages, Create, Connect to Git, choose the
-repository, then set:
+## F. Rollback
 
-- Build command: leave empty
-- Deploy command: `npx wrangler deploy`
-- Root directory: `cloudflare_app`
-
-Then, in the Worker settings, attach the D1 binding `DB` to `rentasweep` if the
-dashboard asks. Add each secret from step 6 again in Settings, Variables and
-Secrets if the Git build uses a separate environment.
-
-Expected: every push to `main` redeploys the Worker and the static portal.
-
-**9. Set the public origin**
-
-In `wrangler.toml`, set `PUBLIC_ORIGIN` to your final origin (custom domain or
-the workers.dev URL), then redeploy. This value controls CORS for the portal.
-
----
-
-## C. Owner data
-
-**10. Upload the country packs**
-
-Open `https://YOUR-DOMAIN/admin.html`, paste `ADMIN_SECRET`, click Connect, then
-drag `owner_data/country_packs.json` onto the uploader.
-
-Expected: `20 packs` and `400 zones` reported, and the edge cache is purged.
-
-**11. Verify the packs are served**
-
-A session request must carry an HMAC signature, so an unsigned curl call is
-rejected by design with `request signature required`. Verify through the portal
-instead: open `/app.html`, sign in with the backend URL, your email and the
-`SESSION_HMAC_SECRET`, and confirm the workspace loads with a plan badge.
-
-Expected: the portal verifies the response signature in the browser, the
-workspace opens, and the quota meters show the plan limit. In D1,
-`SELECT COUNT(*) FROM country_packs` must return 20.
-
-If you prefer curl, sign the body without the `signature` field:
-
-```bash
-python3 - <<'EOF'
-import hashlib, hmac, json, secrets, datetime
-secret = "YOUR_SESSION_HMAC_SECRET"
-body = {
-    "action": "session",
-    "email": "owner@example.com",
-    "license_key": "",
-    "device_id": "verify-device-1",
-    "device_name": "curl",
-    "timestamp": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-    "nonce": secrets.token_hex(16),
-    "requested_country": "",
-}
-canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-body["signature"] = hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
-print(json.dumps(body))
-EOF
-```
-
-Post that JSON to `/api/session`. Expected: `payload.unlocked_packs` with 20
-packs and `payload.account.plan`.
-
-**12. Promote your own account**
-
-In the owner console, use Key management with your email and plan `OWNER`.
-Sign in again on the client. Expected: unlimited quota and all packs.
-
----
-
-## D. Payments
-
-**13. Manual bKash and Nagad**
-
-No setup needed. The landing page checkout modal posts a TRX id to
-`/api/payments/submit`, and the owner console lists it as pending. Approving a
-row mints a license key and shows it once.
-
-**14. LemonSqueezy (optional)**
-
-In LemonSqueezy, create a webhook pointing at
-`https://YOUR-DOMAIN/api/webhooks/lemonsqueezy`, subscribe to `order_created`
-and `subscription_updated`, then set the signing secret with
-`npx wrangler secret put LS_WEBHOOK_SECRET`.
-
-Expected on a test purchase: the Worker mints a key, records the payment, and
-sends one Discord alert.
-
----
-
-## E. Client binaries
-
-**15. Point the installer at your release assets**
-
-In `cloudflare_app/wrangler.toml`, set `DOWNLOAD_BASE` to
-
-```
-https://github.com/YOUR-USER/rentasweep/releases/latest/download
-```
-
-Redeploy.
-
-**16. Build the binaries**
-
-Create a tag:
-
-```bash
-git tag v7.1.0
-git push origin v7.1.0
-```
-
-Expected: GitHub Actions runs `build-client-binaries`, compiles four Nuitka
-binaries (Windows x64, macOS arm64, Linux x64, Linux arm64) and publishes a
-release with all four attached.
-
-**17. Verify the install line**
-
-```bash
-curl -fsSL https://YOUR-DOMAIN/install.sh | sh
-rentagone --version
-rg --version
-```
-
-Expected: `RentaSweep by RENTAGONE v7.1.0` twice, and the binaries are compiled
-executables with no readable `.py` files.
-
----
-
-## F. End to end acceptance
-
-**18. Free plan redaction**
-
-Run a sweep in the client, open Cloud sync, confirm the panel reports unlocked
-and locked counts. In the portal, Track C and GOD-TIER rows must show
-`[LOCKED ...]` teasers with a bucketed follower count and no name, phone or
-email.
-
-**19. Quota reset**
-
-Run 15 unlocked leads, then one more. The 16th must come back locked until
-00:00 UTC. Confirm `daily_reset_at` in D1 moved to today.
-
-**20. Device lock**
-
-Sign in from a third browser or machine with the same license. Expected: HTTP
-403 with "Device limit reached". Reset the slot in the owner console.
-
-**21. Fact sheet**
-
-Open one CRM row and click JSON. Expected: `fact_sheet_<name>.json` with
-`conversion_friction`, `defect_evidence` and no revenue estimate, no pitch copy.
-
-**22. Installer on Windows**
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
-
-Expected: install into `%LOCALAPPDATA%\RentaSweep`, and `rentagone` plus `rg`
-resolve in a new terminal.
-
----
+- Cloud staging: `npx wrangler deployments list --config wrangler.staging.toml`, then `npx wrangler rollback <version-id> --config wrangler.staging.toml`.
+- Production Worker: Cloudflare dashboard -> Worker -> Deployments -> Rollback to the last verified version (currently 1.1.0).
+- Frontend opt-out: `NEW_FRONTEND_ENABLED=false` returns exact `/workspace` to legacy; `/workspace/*` sub-routes still serve the new shell. Full rollback needs the previous Worker and `public/next/` assets.
+- No schema migration is part of candidate `1.1.2`. If future additive schema changes ship, keep Worker rollback compatible with existing columns.
+- Database: this codebase uses additive schema changes. Restore from backup only if data corruption occurred; do not run destructive rollback SQL without approval.
+- CLI: rerun the installer with a previous release asset if needed. Account/config files stay in the user's folder.
 
 ## Troubleshooting
 
-- `SESSION_HMAC_SECRET is not configured`: set the secret in step 6, then
-  redeploy.
-- `signature rejected`: the client secret and the Worker secret differ, or the
-  client clock is more than 15 minutes out.
-- Empty `unlocked_packs`: the pack upload in step 10 did not run, or
-  `allowed_countries` on the user excludes every pack.
-- `assets binding missing`: `wrangler.toml` must keep `binding = "ASSETS"` under
-  `[assets]`.
-- A 403 from the Git build but success from local deploy: the secrets were set
-  on a different Worker environment. Set them again in the dashboard.
+- `SESSION_HMAC_SECRET is not configured`: set the Worker secret and redeploy.
+- `Email sign-in is unavailable` or `EMAIL_NOT_CONFIGURED`: provider key or `EMAIL_FROM` is missing for that environment; `/api/config` reports `email_auth_enabled: false`.
+- CSRF rejected in local dev: `PUBLIC_ORIGIN` must match the browser origin or Vite proxy origin.
+- Assertion/asset 404 for `/p/:id`: confirm `run_worker_first` includes `/p/*` in the deployed Wrangler config.
+- Installer fails: check `DOWNLOAD_BASE` / release asset exists, Python 3.9+ is installed, and network access works.
