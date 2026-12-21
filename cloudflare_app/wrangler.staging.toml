@@ -15,7 +15,7 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
-run_worker_first = ["/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*", "/p/*", "/workspace", "/workspace/*", "/next", "/next/", "/next/*", "/robots.txt", "/sitemap.xml", "/install.sh", "/install.ps1", "/app", "/app.html"]
+run_worker_first = ["/", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/*.html", "/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*", "/p/*", "/assets/*", "/workspace", "/workspace/*", "/index.html", "/robots.txt", "/sitemap.xml", "/install.sh", "/install.ps1"]
 
 [observability]
 enabled = true
@@ -44,7 +44,6 @@ PAYMENTS_ENABLED = "true"
 PUBLIC_SIGNUP_ENABLED = "true"
 EMAIL_AUTH_ENABLED = "true"
 HUNT_OWNER_AGENCY_ENABLED = "false"
-NEW_FRONTEND_ENABLED = "true"
 
 # Separate staging D1. Replace with the id printed by `wrangler d1 create rentasweep-staging`.
 [[d1_databases]]
