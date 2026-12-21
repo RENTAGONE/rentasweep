@@ -11,15 +11,21 @@ import { Device, Login, Logout, Signup, Verify } from "./Auth.tsx";
 import { CHANGELOG, PRIVACY, TERMS } from "./content.ts";
 import type { Block, Part } from "./content.ts";
 
-function Parts({ parts }: { parts: Part[] }) {
+function Parts({ parts, support }: { parts: Part[]; support: string }) {
   return (
     <>
-      {parts.map((p, i) => (typeof p === "string" ? <span key={i}>{p}</span> : <a key={i} href={`mailto:${p.mail}`}>{p.mail}</a>))}
+      {parts.map((p, i) => {
+        if (typeof p === "string") return <span key={i}>{p}</span>;
+        const address = p.mail === "support@rentasweep.com" ? support : p.mail;
+        return <a key={i} href={`mailto:${address}`}>{address}</a>;
+      })}
     </>
   );
 }
 
 function Legal({ doc }: { doc: { title: string; blocks: Block[] } }) {
+  const { config } = useSession();
+  const support = config?.support_email || "support@rentasweep.com";
   return (
     <div className="pub-main">
       <article className="doc">
@@ -27,7 +33,7 @@ function Legal({ doc }: { doc: { title: string; blocks: Block[] } }) {
         {doc.blocks.map((b) => (
           <section key={b.h}>
             <h2>{b.h}</h2>
-            <p><Parts parts={b.p} /></p>
+            <p><Parts parts={b.p} support={support} /></p>
           </section>
         ))}
       </article>
@@ -41,17 +47,32 @@ function Docs() {
     <div className="pub-main">
       <article className="doc">
         <h1>Docs</h1>
-        <p>RentaSweep sweeps run from a command line tool on your own machine and sync to your workspace.</p>
+        <p>RentaSweep sweeps run from a command line tool on your own machine and sync to your workspace. The tool needs Python 3.9 or newer. The installer uses an isolated virtual environment and does not need administrator rights.</p>
         <h2>Install on macOS, Linux or Termux</h2>
         <p><code>curl -fsSL {origin}/install.sh | sh</code></p>
+        <p>On Android Termux, install Python first with <code>pkg install python</code>, then run the same command. The installer adds <code>rentasweep</code> and <code>rentagone</code> to <code>~/.local/bin</code>.</p>
         <h2>Install on Windows PowerShell</h2>
         <p><code>irm {origin}/install.ps1 | iex</code></p>
+        <p>Install Python 3.9 or newer first. The installer creates <code>%LOCALAPPDATA%\RentaSweep</code> and adds <code>rentasweep</code> and <code>rentagone</code> commands to your user PATH.</p>
         <h2>Pair your device</h2>
-        <p>Run <code>rentasweep login</code>, then approve the code on the <Link to="/device">device page</Link>.</p>
+        <p>Run <code>rentasweep login</code>. Open the approval link it prints, or use the <Link to="/device">device page</Link>, and enter the code from your terminal.</p>
+        <p>Signing API calls also needs the HMAC secret that came with your account. Pass it with <code>--hmac-secret</code>, set <code>RENTASWEEP_HMAC_SECRET</code>, or enter it when the tool asks.</p>
         <h2>Run a sweep</h2>
-        <p><code>rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --yes</code></p>
-        <h2>Check your session</h2>
-        <p><code>rentasweep status</code></p>
+        <p><code>rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --free --yes</code></p>
+        <p>Use <code>--country</code> and <code>--zone</code> with a pack from your session, or <code>--place</code> with coordinates such as <code>"23.79,90.40"</code>. Without <code>--serp-key</code>, the tool uses Free Mode.</p>
+        <h2>Send leads to your workspace</h2>
+        <p><code>rentasweep sync</code></p>
+        <p>Queued leads are sent in batches of up to 100. The command exits with an error if the server rejects the batch.</p>
+        <h2>Check your session and leads</h2>
+        <p><code>rentasweep status</code> shows your plan and allowance. <code>rentasweep leads --limit 20</code> lists synced leads. <code>rentasweep --doctor</code> checks the API, secret, account and export folder.</p>
+        <h2>Export</h2>
+        <p><code>rentasweep export --format xlsx</code> writes a spreadsheet to the current folder. CSV and JSON are also supported with <code>--format csv</code> or <code>--format json</code>.</p>
+        <h2>Do Not Contact</h2>
+        <p><code>rentasweep dnc list</code> shows entries. <code>rentasweep dnc add --domain example.com</code> adds one. Entries added in the workspace can be removed on the Tools page.</p>
+        <h2>Update</h2>
+        <p>Run the install command again. It replaces the program in <code>~/.rentasweep</code>. Your account file and settings stay where you run the tool, so an update does not erase them.</p>
+        <h2>Troubleshooting</h2>
+        <p>If a signed request fails, check that the HMAC secret matches the one given with your account and that your clock is correct. If pairing fails, run <code>rentasweep logout</code> and pair again. For account help, use the support email shown on the legal pages.</p>
       </article>
     </div>
   );
@@ -66,6 +87,7 @@ function Changelog() {
           <section key={e.title}>
             <h2>{e.title}</h2>
             <p>{e.when}</p>
+            <p>{e.body}</p>
           </section>
         ))}
       </article>
@@ -130,6 +152,8 @@ function Simple({ title, children }: { title: string; children: React.ReactNode 
 
 function Routes() {
   const { loc } = useRouter();
+  const { config } = useSession();
+  const support = config?.support_email || "support@rentasweep.com";
   switch (loc.path) {
     case "/": return <Landing />;
     case "/login": return <Login />;
@@ -147,7 +171,7 @@ function Routes() {
     case "/500":
       return (
         <Simple title="500: something broke on our side">
-          <p>Reload in a moment. If it keeps happening, email <a href="mailto:support@rentasweep.com">support@rentasweep.com</a>.</p>
+          <p>Reload in a moment. If it keeps happening, email <a href={`mailto:${support}`}>{support}</a>.</p>
           <div><Link to="/status" className="btn">Check status</Link></div>
         </Simple>
       );
@@ -167,7 +191,14 @@ function Frame() {
   useEffect(() => {
     const titles: Record<string, string> = { "/": "RentaSweep", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
     const t = titles[loc.path] || "Page not found";
-    document.title = loc.path === "/" ? "RentaSweep" : `${t} | RentaSweep`;
+    document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement("link");
+      canonical.rel = "canonical";
+      document.head.appendChild(canonical);
+    }
+    canonical.href = window.location.origin + window.location.pathname;
   }, [loc.path]);
   return (
     <SiteShell minimal={["/login", "/signup", "/verify", "/device", "/logout"].includes(loc.path)}>
