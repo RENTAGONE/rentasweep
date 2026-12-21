@@ -1,7 +1,7 @@
 # RentaSweep API Contract (BE-01)
 
 Verified against:
-- Current source: `cloudflare_app/src/worker.js`, `cloudflare_app/schema.sql` (archive `rentasweep-v1.1.2-final.zip`).
+- Current source: `cloudflare_app/src/worker.js`, `cloudflare_app/schema.sql` (archive `rentasweep-v1.1.2-rc-certified.zip`, independent audit report `docs/quality/independent_release_audit_v1.1.2.md`).
 - Local isolated staging: seeded SQLite fixtures via `tools/seed_staging.mjs`, exercised by `tools/verify_staging.mjs`, `tests/test_staging_security.mjs`, `tests/test_remediation.mjs`.
 - Read-only checks against production `https://rentasweep.re-edge.workers.dev` (GET/health/config/me/leads/hq/p/workspace/ui/styles/404 and one non-existent-account request-code).
 
@@ -10,10 +10,11 @@ Verified against:
 ## 1. Conventions
 
 ### Authentication
-- Browser session cookie: `rs_session=<userId>.<hmac>` (`HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`). HMAC = `HMAC-SHA256(SESSION_HMAC_SECRET, "<userId>:<token_version>")`.
-- Suspended accounts (`status = 'suspended'` or `disabled = 1`) are rejected on session routes (`403 ACCOUNT_SUSPENDED`).
-- Accounts on hold (`status = 'hold'`) can sign in and read `/api/auth/me`; write/export routes that call `isAccountOnHold` return `403 ACCOUNT_ON_HOLD`.
-- CLI routes authenticate with HMAC-signed body or query (`SESSION_HMAC_SECRET`), or device token for `/api/session`.
+- Browser session cookie: new cookies are `rs_session=<userId>.<nonce>.<hmac>` (`HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`), where `<nonce>` is 32 lowercase hex characters and `hmac = HMAC-SHA256(SESSION_HMAC_SECRET, "<userId>:<token_version>:<nonce>")`. Legacy two-part `rs_session=<userId>.<hmac>` cookies over `"<userId>:<token_version>"` are still accepted. Logout stores `revoked_session:<sha256(hmac)>` in `sessions`; later replay returns `401 TOKEN_ROTATED`.
+- Pending accounts (`status = 'pending'`, created by new-account signup before email verification) are rejected on session routes (`403 ACCOUNT_PENDING`). `/api/auth/me` maps this to `403 EMAIL_NOT_VERIFIED`. Only `/api/auth/request-code` and `/api/auth/verify` are allowed for pending accounts; existing-account signup still answers `existing: true`.
+- Suspended accounts (`status = 'suspended'` or `disabled = 1`) are rejected on session routes (`403 ACCOUNT_SUSPENDED`) and on signed CLI routes (generic `session not found` / `SESSION_MISSING`).
+- Accounts on hold (`status = 'hold'`) can sign in and read `/api/auth/me`, leads list, DNC list, and branches summary; write/export routes that call `isAccountOnHold` return `403 ACCOUNT_ON_HOLD` (includes DNC add/delete and DNC bulk suppress).
+- CLI routes authenticate with HMAC-signed body or query (`SESSION_HMAC_SECRET`) or a device token for `/api/session`. Every signed request requires `timestamp` and a single-use `nonce` in addition to `signature`: `/api/session`, `/api/leads/sync`, `/api/score-and-filter`, signed `GET /api/leads`, signed `GET /api/dnc`, and signed `POST /api/dnc`. Timestamp windows are ±120 s for `/api/leads/sync` and ±15 minutes for the other signed routes. Missing, stale, or repeated nonces are rejected; nonce rows are stored in `sessions` with a 7-day cleanup.
 - Admin routes use `x-admin-secret` or an OWNER admin-vault cookie.
 - Session routes ignore `?email=` and body `email` for identity. `?email=` is still required for signed CLI query routes (`GET /api/leads`, `GET /api/dnc`) and body `email` for signed `/api/leads/sync`, `/api/session`, legacy `/api/payments/submit`.
 
@@ -30,7 +31,8 @@ Current handlers use:
 - Body size: 256 KB default; 5 MB for `/api/admin/packs`. Over limit: `413 {"ok":false,"code":"PAYLOAD_TOO_LARGE","message":"Request body too large."}`.
 - Maintenance mode (`POST/PATCH/PUT/DELETE` only, non-admin routes): `503 {"ok":false,"code":"MAINTENANCE_MODE","message":"Service is under maintenance. Try again shortly."}`. Reads, `/api/config`, and `/api/admin/*` remain available.
 - Rate limits are in-memory per isolate (not durable across cold starts or regions), keyed by `cf-connecting-ip` (fallback `unknown`):
-  - Outer limiter: 10 requests/min per IP for `/api/auth/*` (one shared `/api/auth` bucket), `/api/admin/*`, `/api/sandbox`, `/api/payments/submit` → `429 {"ok":false,"code":"RATE_LIMITED","message":"too many requests","retry_after":60}`.
+  - Outer limiter: 10 requests/min per IP for `/api/auth/*` (per-path bucket), `/api/admin/*`, `/api/sandbox`, `/api/payments/submit` → `429 {"ok":false,"code":"RATE_LIMITED","message":"too many requests","retry_after":60}`.
+  - `GET /api/auth/me` uses a separate `auth-me` bucket at 60 requests/min per IP so normal workspace reloads are not blocked.
   - `POST /api/auth/request-code`: 3 requests per email / 15 min → `429 {"ok":false,"code":"RATE_LIMITED","message":"Too many codes requested. Wait 15 minutes, then retry.","retry_after":900}`.
   - `GET/POST /api/sandbox`: 20/min per IP → `429 {"ok":false,"code":"RATE_LIMITED","error":"rate limited, try again in a minute"}`.
   - No rate limit on leads, branches, DNC, agency profile, referrals, upgrades (except `/api/payments/submit`).
@@ -79,25 +81,28 @@ Current handlers use:
 - Auth: public. Body `{email}`. Rate limit: outer `/api/auth` 10/min/IP + 3/email/15 min.
 - 400 `INVALID_INPUT` (bad email); 503 `EMAIL_NOT_CONFIGURED` (no provider); 429 `RATE_LIMITED`.
 - Success 200 (always generic for any syntactically valid email): `{"ok":true,"sent":true,"message":"If an account exists, a sign-in code was sent."}`.
-- No user or suspended user: same generic response, no token created. Existing active user: stores OTP+magic token (15 min) and emails the invitee. Synchronous.
+- No user or suspended user: same generic response, no token created. Existing active or pending user: stores OTP+magic token (15 min) and emails the invitee. Synchronous.
 
 ### `POST /api/auth/signup`
 - Auth: public. Body `{email, name?, referral_code?|referred_by?}`. CSRF not triggered (no cookie).
-- Gate: `PUBLIC_SIGNUP_ENABLED=false` → `403 SIGNUP_DISABLED`.
-- 400 `INVALID_INPUT` (bad email/invalid JSON); existing account → 200 `{"ok":true,"existing":true,"email":...,"plan":...}` (no session); new → 200 `{"ok":true,"created":true,"email":...,"name":...,"plan":"FREE","redirect":"/workspace"}` + `Set-Cookie: rs_session=...`.
-- Note: signup currently issues a session without email verification (open V112 item, not changed here). 503 if `SESSION_HMAC_SECRET` missing. Sync.
+- Gate: `PUBLIC_SIGNUP_ENABLED=false` → `403 SIGNUP_DISABLED`; `SESSION_HMAC_SECRET` missing → 503 legacy `{"ok":false,"error":"SESSION_HMAC_SECRET is not configured"}`.
+- 400 `INVALID_INPUT` (bad email/invalid JSON); existing account (any status) → 200 `{"ok":true,"existing":true,"email":...,"plan":...}` (no session, no email).
+- New account: creates `users.status='pending'` (FREE), stores OTP+magic token (15 min), and sends the verification email. Success 200: `{"ok":true,"created":true,"verification_required":true,"email":...,"name":...,"plan":"FREE","redirect":"/verify","message":"..."}`. **No session cookie is set.**
+- Email delivery not configured (`RESEND_API_KEY`/`BREVO_API_KEY` missing or `EMAIL_AUTH_ENABLED=false`) → `503 EMAIL_NOT_CONFIGURED`; provider send failure → `502 EMAIL_SEND_FAILED`. No account is activated until verification. Sync.
 
 ### `POST /api/auth/verify`
 - Auth: public. Body `{email?, code?, magic?|token?}`. `email` optional when `magic` resolves the token row.
 - 400 `SESSION_MISSING` (no credential); 403 `SESSION_MISSING` (no user or suspended); 401 `INVALID_CODE` / `SESSION_EXPIRED` (bad, used, expired token).
-- Success 200: `{"ok":true,"email":"...","plan":"FREE"}` + session cookie. Token single-use. Rate-limited outer `/api/auth`. Sync.
+- Success 200: `{"ok":true,"email":"...","plan":"FREE"}` + session cookie. If the user is `pending`, verification sets `status='active', disabled=0` before the cookie is issued, so first verify or sign-in after verification activates the account. Token single-use. Rate-limited outer `/api/auth`. Sync.
 
 ### `POST /api/auth/logout`
 - Auth: public (also accepts session cookie). Clears `rs_session` and `rs_admin_session` (Max-Age=0). Returns 200 `{"ok":true}`. CSRF applies when a session cookie is sent. Sync.
+- Session cookie format: new sign-in, signup, and verify cookies use `rs_session=<userId>.<32-hex nonce>.<64-hex signature>`, signed over `<userId>:<tokenVersion>:<nonce>`. The legacy two-part format `<userId>.<signature>` (signed over `<userId>:<tokenVersion>`) remains accepted so existing sessions stay valid. Test fixtures and CLI cookie helpers may still construct the legacy form.
+- Revocation: when a syntactically valid `rs_session` cookie is presented, the Worker inserts `revoked_session:<sha256(signature)>` into `sessions` (user id, created time). `sessionUserDetailed` rejects that signature, so replaying the logged-out cookie returns 401 `TOKEN_ROTATED`. Because new cookies have a random nonce, the next sign-in gets a different cookie that works normally. Revocation rows are kept for 31 days. No schema change.
 
 ### `GET /api/auth/me`
 - Auth: session cookie required. CSRF n/a.
-- Errors: 401 `SESSION_MISSING` / `TOKEN_ROTATED`; 403 `ACCOUNT_SUSPENDED`.
+- Errors: 401 `SESSION_MISSING` / `TOKEN_ROTATED`; 403 `ACCOUNT_SUSPENDED`; 403 `EMAIL_NOT_VERIFIED` for pending accounts (mapped from `ACCOUNT_PENDING`).
 - Response fields: `ok, email, plan, role, status, branch_id, branch_info{id,name,region_code,default_channels,commission_split_pct}|null, quota_used, quota_limit, quota_reset_at, god_tier_used, god_tier_limit, daily_stats{pitched_today,replied_today,demos_today,followups_due,proof_views_today}, agency_profile{agency_name,agency_contact,booking_url,webhook_url}, capabilities{...}, devices[{device_hash,device_id,device_name,last_seen_at}], feature_overrides{}, payout_hold, custom_daily_limit, custom_monthly_limit, custom_god_limit, max_devices, pending_upgrade_count, feature_flags{...}, preview_tier, territory_stats[{country,zone,c}], account{email,name,plan,role,status}, quota{plan,limit,remaining,daily_used,monthly_used}, flags{...lowercase}`.
 - `capabilities` (BE-26, new): `{plan, quotas{limit,remaining,daily_used,monthly_used,daily_reset_at,monthly_reset_at}, god_tier{limit,used}, max_devices, branch_management, referral_cap, features{export,webhooks,hunt_owner,cli_sync,proof_branding,referrals,payments}}`.
 - Plan gate: all plans; `x-preview-tier` for OWNER changes preview plan and capability `plan` (role/branch checks still use the real user). Quota read only. Sync.
@@ -120,15 +125,15 @@ Device start/poll/approve/revoke count toward outer `/api/auth` 10/min/IP.
 ## 3. Leads routes
 
 ### `POST /api/leads/sync` (alias `POST /api/ingest`)
-- Auth: CLI HMAC signed body `{email, leads[], timestamp, nonce, signature}`. Signature = HMAC over canonical JSON without `signature`.
-- Errors: 400 invalid JSON; 401 `SESSION_MISSING` "request signature required"; 401 `INVALID_CODE` bad signature; 401 `SESSION_EXPIRED` (timestamp window ±120 s); 401 `NONCE_REPLAY`; 403 `SESSION_MISSING` unknown/suspended user; 403 `ACCOUNT_ON_HOLD`; 403 `FEATURE_DISABLED` (`cli_sync` override); 503 if secret missing.
+- Auth: CLI HMAC signed body `{email, leads[], timestamp, nonce, signature}`. Signature = HMAC over canonical JSON without `signature`. `timestamp` is required and must be within ±120 s; `nonce` is required and single-use.
+- Errors: 400 invalid JSON; 401 `SESSION_MISSING` "request signature required" or "request nonce required"; 401 `INVALID_CODE` bad signature; 401 `SESSION_EXPIRED` (missing/stale timestamp outside ±120 s); 401 `NONCE_REPLAY`; 403 `SESSION_MISSING` unknown/suspended/pending user; 403 `ACCOUNT_ON_HOLD`; 403 `FEATURE_DISABLED` (`cli_sync` override); 503 if secret missing.
 - Limits: max 100 leads per call (`LEAD_BATCH_LIMIT`). DNC matches skipped (`skipped_dnc`). Dedupe by normalized domain+phone inside batch. Upsert `(user_id, place_hash)`. Does not change quota counters.
 - Success 200: `{"ok":true,"synced":<n>,"skipped_dnc":<n>,"god_tier":<n>}`. Synchronous.
 - `/api/leads/batch` is NOT a live route (404).
 
 ### `GET /api/leads`
-- Auth: session cookie OR signed CLI query (`email, timestamp, nonce, signature`; signature covers all query params except `signature`).
-- Errors: 401 `{"ok":false,"error":"request signature required"|...}`; 403 `{"ok":false,"error":"session not found"}`.
+- Auth: session cookie OR signed CLI query (`email, timestamp, nonce, signature`; signature covers all query params except `signature`). `timestamp` must be within ±15 minutes and `nonce` is single-use.
+- Errors: 401 `{"ok":false,"error":"request signature required"|"request timestamp outside the 15 minute window"|"request nonce required"|"nonce replay rejected"|...}`; 403 `{"ok":false,"error":"session not found"}` for unknown, pending, or suspended accounts.
 - Query params: `limit` 1..200 (default 50), `offset` ≥0, `track`, `zone`, `status` (`Demo` includes `Demo Sent`; `Lost` includes `Dropped`), `channel`, `hot_view=1|true`, `sniper=BURNING_AD_SPEND|RICH_NO_WEBSITE|DIRECT_MOBILE|RECEPTION`, `followup_due=1|true` (Pitched and pitched_at ≥3 days old), `q` (business_name/zone/normalized_domain LIKE), `sort=newest|views_desc|followup|friction_desc` (default friction_score DESC).
 - Success 200: `{ok:true,leads:[...],count,total,monthly_used}`. Lead row fields from `LEAD_SELECT_COLUMNS` plus merged `payload_json`, `sniper_tags[]`, `followup_due`. Redaction: FREE hides Track C and GOD-TIER rows (`locked:true`, identity fields emptied, follower bucket/teaser); `quota.remaining===0` hides all rows; GOD-TIER over limit hidden. Branch members scoped to `branch_id`.
 - Plan gate: FREE/PRO/AGENCY/OWNER (preview header for OWNER). Quota read only. Sync.
@@ -144,7 +149,7 @@ Device start/poll/approve/revoke count toward outer `/api/auth` 10/min/IP.
 ### `POST /api/leads/status`
 - Auth: session. CSRF. Body `{place_hash?|proof_id?|id?, status, note?, deal_value?, deal_currency?, advance_followup?}`.
 - 401 `SESSION_MISSING`; 400 `INVALID_INPUT` (invalid status or missing identifier). Statuses: `New, Pitched, Replied, Demo, Demo Sent, Closed, Lost, Dropped`.
-- Effects: sets `pipeline_status`, `notes`, `deal_value`, `deal_currency`; on `Pitched` sets `pitched_at` (if null), `next_followup_at` = now+2d (or +5d with `advance_followup`) and `followup_step` 1 (or 2); any other status clears `next_followup_at` and sets `followup_step=0` while preserving `pitched_at`.
+- Effects: sets `pipeline_status`; `notes`, `deal_value` and `deal_currency` are changed only when present in the body (explicit empty value clears, omitted value is preserved). On `Pitched` sets `pitched_at` (if null), `next_followup_at` = now+2d (or +5d with `advance_followup`) and `followup_step` 1 (or 2); any other status clears `next_followup_at` and sets `followup_step=0` while preserving `pitched_at`.
 - Success 200: `{ok:true,status,note,deal_value,deal_currency,followup_cleared,pitched_at,followup_due:false,next_followup_at,followup_step}`. No quota effect. Not rate limited. Sync.
 
 ### `POST /api/leads/bulk` (BE-23 fixed)
@@ -161,7 +166,7 @@ Device start/poll/approve/revoke count toward outer `/api/auth` 10/min/IP.
 ### `GET /api/leads/export`
 - Auth: session only. 401 `SESSION_MISSING`; 403 `ACCOUNT_ON_HOLD`; 403 `FEATURE_DISABLED` (`export` override false); 400 `INVALID_INPUT` bad format.
 - Query: `format=json|csv` (default json), plus same filters/sort as `GET /api/leads`; max 2000 rows; redaction/plan gates apply (quota 0 hides all → empty export).
-- JSON 200: `{ok:true,format:"json",count,leads}`. CSV 200: `text/csv`, `content-disposition: attachment; filename="rentasweep-leads.csv"`. Sync. No `?email=` accepted.
+- JSON 200: `{ok:true,format:"json",count,leads}`. CSV 200: `text/csv`, `content-disposition: attachment; filename="rentasweep-leads.csv"`. CSV text cells that start with `=`, `-`, `@`, tab, or CR get a leading `'`; `+` cells get the same prefix unless they are phone-like (`^\+[0-9][0-9() .-]*$`, 6-20 digits, max 32 chars), so phone numbers stay exact. Sync. No `?email=` accepted.
 
 ### `POST /api/leads/pitch`
 - Auth: session. CSRF. Body `{id?, business_name?, language?}` (`english|banglish|taglish`, default english).
@@ -190,15 +195,15 @@ Device start/poll/approve/revoke count toward outer `/api/auth` 10/min/IP.
 ### DNC
 | Route | Auth | Body / query | Success | Errors / notes |
 | --- | --- | --- | --- | --- |
-| `POST /api/dnc` | Session OR signed CLI body (`email,timestamp,nonce,signature`) | `{domain?\|website?, phone?, reason?, branch_id?}` | 200 `{ok:true,domain,phone}` | 401 `SESSION_MISSING`; 400 `INVALID_INPUT` ("domain or phone is required"); inserts `dnc_list` with user id and branch id (explicit or user's). No tier gate/quota. CSRF for session. |
-| `GET /api/dnc` | Session OR signed CLI query | none | 200 `{ok:true,entries:[{id,normalized_domain,phone,reason,created_at}]}` (max 200) | 401 `SESSION_MISSING`; scoped to `user_id`. |
-
-No DNC delete/duplicate endpoint exists (BE-25, not implemented).
+| `POST /api/dnc` | Session OR signed CLI body (`email,timestamp,nonce,signature`; ±15 min, single-use nonce) | `{domain?\|website?, phone?, reason?, branch_id?}` | 200 `{ok:true,domain,phone}`; duplicate returns `{ok:true,duplicate:true,id}` | 401 `SESSION_MISSING` (bad/missing signature, stale timestamp, missing/replayed nonce, unknown or pending/suspended user); 403 `ACCOUNT_ON_HOLD`; 400 `INVALID_INPUT` ("domain or phone is required"); dedupes per user by normalized domain or phone; inserts `dnc_list` with user id and branch id (explicit or user's). No tier gate/quota. CSRF for session. |
+| `GET /api/dnc` | Session OR signed CLI query (±15 min, single-use nonce) | none | 200 `{ok:true,entries:[{id,normalized_domain,phone,reason,created_at}]}` (max 200) | 401 `SESSION_MISSING` (bad/missing signature, stale timestamp, missing/replayed nonce, unknown or pending/suspended user); scoped to `user_id`; hold accounts can read. |
+| `POST /api/dnc/delete` | Session only; CSRF | `{ids:number[]}` (max 100) | 200 `{ok:true,deleted:<changes>}` | 401 `SESSION_MISSING`; 403 `ACCOUNT_ON_HOLD`; 400 `INVALID_INPUT`; deletes only rows with matching `user_id` and id. |
 
 ### Agency profile
-`POST /api/agency/profile` — session, CSRF.
+`POST /api/agency/profile` - session, CSRF.
 - Body: `{agency_name? (80), agency_contact? (120), booking_url? (300), webhook_url? (300), rotate_api_key?}`.
 - BE-24: explicit empty string clears a field. Non-empty `webhook_url` must be a safe `http(s)` URL (no loopback/private/metadata/credentials) or `400 INVALID_INPUT`; AGENCY/OWNER only (`403 TIER_LOCKED` for other plans when a non-empty webhook is sent); `webhooks` override false + `webhook_url` present → `403 FEATURE_DISABLED`.
+- Tier rules: FREE → `403 TIER_LOCKED` for the whole route. PRO may save Proof Card branding fields (`agency_name`, `agency_contact`, `booking_url`) and clear `webhook_url`, but a non-empty `webhook_url` or `rotate_api_key` → `403 TIER_LOCKED`. AGENCY/OWNER have full access, including safe webhook URL and API key rotation.
 - Success 200 `{ok:true,agency_name,agency_contact,booking_url,webhook_url,api_key?}` (`api_key` only when `rotate_api_key`). `api_key_hash` stored, raw key returned once. No quota.
 
 ### Branches
@@ -206,22 +211,22 @@ No DNC delete/duplicate endpoint exists (BE-25, not implemented).
 | --- | --- | --- | --- | --- |
 | `POST /api/branches/mint` | Session manager (plan OWNER/AGENCY or role owner) | `{name (required), region_code?, default_channels?[], monthly_lead_cap?, branding_name?, branding_contact?, booking_url?, commission_split_pct? (clamped 0..100)}` | 200 `{ok:true,branch_id,branch{id,name,region_code,default_channels,commission_split_pct,status}}` | 401 `SESSION_MISSING`; 403 `TIER_LOCKED`; 400 `INVALID_INPUT`; CSRF. |
 | `POST /api/branches/members` (BE-20/21 fixed) | Session manager; branch must be owned unless OWNER | `{branch_id, email, role:"branch_lead"\|"rep"}` | New account only: 200 `{ok:true,invited:true,email,role,branch_id,email_sent:true,expires_at}` | 401; 403 `TIER_LOCKED` non-manager; 404/403 `BRANCH_FORBIDDEN`; 400 `INVALID_INPUT`; 409 `ACCOUNT_EXISTS` for ANY existing account (role/branch/status untouched, suspended stays suspended); 503 `EMAIL_NOT_CONFIGURED`; 502 `EMAIL_SEND_FAILED` (rolls back new user/token). Never returns OTP, magic URL or token. Sends OTP + `PUBLIC_ORIGIN/verify?magic=...&email=...` to invitee email only. CSRF. |
-| `GET /api/branches/summary` | Session manager OR admin secret | — | 200 `{ok:true,branches:[{branch_id,name,region_code,leads,pitched,closed_value,split_payout,commission_split_pct}]}` | 401 `SESSION_MISSING`; 403 `TIER_LOCKED`; OWNER/admin see all branches, AGENCY sees own only. `closed_value` sums `deal_value` for Closed with no currency split (BE-25 note). |
+| `GET /api/branches/summary` | Session manager OR admin secret | - | 200 `{ok:true,branches:[{branch_id,name,region_code,leads,pitched,closed_value,split_payout,commission_split_pct}]}` | 401 `SESSION_MISSING`; 403 `TIER_LOCKED`; OWNER/admin see all branches, AGENCY sees own only. `closed_value` sums `deal_value` for Closed with no currency split (BE-25 note). |
 
 ### Referrals
-`GET /api/referrals` — session.
+`GET /api/referrals` - session.
 - 401 `SESSION_MISSING`. Success 200 `{ok:true, code:"RS-REF-XXXX", count, cap, credited, credits:[{referred_user_id,credit_kind,credit_amount,created_at}]}` (last 20). No tier gate. Sync.
 
 ### Upgrade request and payment history
 | Route | Auth | Body / query | Success | Errors / notes |
 | --- | --- | --- | --- | --- |
 | `POST /api/upgrades/request` (canonical; alias `POST /api/upgrade-requests`) | Session; CSRF | `{plan? (normalPlan, default PRO), method?, transaction_id?\|trx_id?, contact_handle?, note?, amount?}` | 200 `{ok:true,status:"PENDING",transaction_id,method,methods{4},user_id}` | 401 `SESSION_MISSING`; 403 `FEATURE_DISABLED` if `PAYMENTS_ENABLED=false`; 409 `DUPLICATE_TRX` (provider=method or "manual" + trx_id); email always from session; inserts `upgrade_requests` PENDING and, with a transaction id, `payments` PENDING. Sync. |
-| `GET /api/upgrades/mine` | Session | — | 200 `{ok:true,upgrade_requests:[...],payments:[...]}` (last 100 each, full rows) | 401 `SESSION_MISSING`. Sync. |
+| `GET /api/upgrades/mine` | Session | - | 200 `{ok:true,upgrade_requests:[...],payments:[...]}` (last 100 each, full rows) | 401 `SESSION_MISSING`. Sync. |
 | `POST /api/payments/submit` (legacy; also legacy action `submit_payment`) | Public body `email` | `{email, trx_id, plan?, amount?}` | 200 `{ok:true,status:"PENDING",message}` | 403 `FEATURE_DISABLED` if `PAYMENTS_ENABLED=false`; 400 `{ok:false,error:"invalid json"\|"email and trx_id are required"}`; 404 `{ok:false,error:"create an account first"}`; 409 `{ok:false,error:"this TRX ID is already submitted"}`; writes `payments` provider `bkash_nagad`; optional Discord notify. Legacy shape has no `code`. |
 
 ### Proof cards and pages (not JSON API, preserved)
 - `GET /p/:proof_id`: public Worker-rendered HTML; `seedpf78014` built-in demo; increments `proof_views` via `waitUntil` for non-bot GET; 403 if owner not active; 404 missing; plan-based branding/CTA. Source `run_worker_first` now includes `/p/*` so Cloudflare does not shadow it with the assets 404 page.
-- `GET /hq`, `/hq.html`, `/admin`, `/admin.html`: OWNER session required, otherwise branded cloaked 404; `/admin` redirects to `/hq` for OWNER.
+- `GET`/`HEAD` `/hq`, `/hq.html`, `/admin`, `/admin.html`: OWNER session required, otherwise branded cloaked 404; `/admin` redirects to `/hq` for OWNER.
 - `GET /api/sandbox`: public, `niche/city/url`; outer 10/min + inner 20/min per IP; returns teasers or live audit; not a priority frontend route.
 
 ## 5. Error catalogue
@@ -231,6 +236,7 @@ No DNC delete/duplicate endpoint exists (BE-25, not implemented).
 | No/invalid session | 401 | `{"ok":false,"code":"SESSION_MISSING","message":"..."}` (legacy leads list uses `error`) |
 | Rotated session | 401 | `TOKEN_ROTATED` |
 | Suspended session | 403 | `ACCOUNT_SUSPENDED` |
+| Pending (unverified) session route | 403 | `ACCOUNT_PENDING`; `/api/auth/me` returns `EMAIL_NOT_VERIFIED` |
 | Account on hold | 403 | `ACCOUNT_ON_HOLD` |
 | Maintenance (unsafe method, non-admin) | 503 | `MAINTENANCE_MODE` |
 | Payload too large | 413 | `PAYLOAD_TOO_LARGE` |
@@ -245,13 +251,13 @@ No DNC delete/duplicate endpoint exists (BE-25, not implemented).
 | Existing account invitation | 409 | `ACCOUNT_EXISTS` |
 | Email provider missing/send failed | 503/502 | `EMAIL_NOT_CONFIGURED` / `EMAIL_SEND_FAILED` |
 | Superseded token/expired device code | 401/410 | `INVALID_CODE` / `SESSION_EXPIRED` |
-| Internal error | 500 | `{"ok":false,"error":"INTERNAL_ERROR","detail":"..."}` for unhandled; handler-specific `INTERNAL` on sync |
+| Internal error | 500 | `{"ok":false,"error":"INTERNAL_ERROR"}` for unhandled (logged server-side, no `detail` exposed); handler-specific `INTERNAL` on sync |
 
 ## 6. Sanitized staging fixtures
 
 All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs`. No real customer data or credentials are shown.
 
-### `GET /api/auth/me` — FREE fixture (abridged)
+### `GET /api/auth/me` - FREE fixture (abridged)
 ```json
 {
   "ok": true,
@@ -284,7 +290,7 @@ All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs
 }
 ```
 
-### `GET /api/leads?limit=2` — FREE fixture (redaction + locked row)
+### `GET /api/leads?limit=2` - FREE fixture (redaction + locked row)
 ```json
 {
   "ok": true,
@@ -298,7 +304,7 @@ All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs
 }
 ```
 
-### `GET /api/branches/summary` — AGENCY fixture
+### `GET /api/branches/summary` - AGENCY fixture
 ```json
 {
   "ok": true,
@@ -308,17 +314,17 @@ All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs
 }
 ```
 
-### `GET /api/dnc` — AGENCY fixture
+### `GET /api/dnc` - AGENCY fixture
 ```json
 { "ok": true, "entries": [ { "id": 1, "normalized_domain": "donotcontact.example.invalid", "phone": "+639170000111", "reason": "asked on call", "created_at": "2026-12-19T..." } ] }
 ```
 
-### `GET /api/referrals` — AGENCY fixture
+### `GET /api/referrals` - AGENCY fixture
 ```json
 { "ok": true, "code": "RS-REF-AG01", "count": 0, "cap": 5, "credited": false, "credits": [ { "referred_user_id": 5, "credit_kind": "unlocks", "credit_amount": 50, "created_at": "..." } ] }
 ```
 
-### `GET /api/upgrades/mine` — PRO fixture (keys)
+### `GET /api/upgrades/mine` - PRO fixture (keys)
 ```json
 {
   "ok": true,
@@ -330,6 +336,6 @@ All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs
 ## 7. Known contract gaps / risks (not changed without approval)
 
 - `POST /api/payments/submit` accepts body `email` and is not session-authenticated (legacy). Use `/api/upgrades/request` for the new frontend.
-- `POST /api/auth/signup` issues a session before email verification (open V112 item).
+- `POST /api/auth/signup` now requires email verification before a session; new accounts stay `pending` until `/api/auth/verify` succeeds. Signup returns 503 if no email provider is configured. Real provider delivery is NOT-VERIFIED locally.
 - `GET /api/referrals` fixture earlier in handoff showed `count: 0` although a referral row exists because `count` reads `users.referrals_count` (fixture seed inserted referral row directly without incrementing the counter). Frontend should treat `count` as credited referral count.
-- BE-25 (DNC deletion/duplicates, currency-aware branch totals) intentionally not implemented.
+- BE-25 DNC dedupe and delete are now implemented (`POST /api/dnc` duplicate rule, `POST /api/dnc/delete`). Currency-aware branch totals remain not implemented; branch closed value adds deal values as entered and the UI says so.
