@@ -26,6 +26,7 @@ STATIC = {
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/logo-lockup.svg": ("logo-lockup.svg", "image/svg+xml"),
     "/og-card.svg": ("og-card.svg", "image/svg+xml"),
+    "/og-card.png": ("og-card.png", "image/png"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
     "/logo.png": ("logo.png", "image/png"),
