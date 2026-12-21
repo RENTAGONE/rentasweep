@@ -24,8 +24,8 @@ export interface ContactView {
   receptionNumber: string;
 }
 
-export const LABEL_DIRECT_MOBILE = "DIRECT MOBILE \u2014 WhatsApp Ready";
-export const LABEL_RECEPTION = "RECEPTION / LANDLINE \u2014 Call Only";
+export const LABEL_DIRECT_MOBILE = "DIRECT MOBILE: WhatsApp Ready";
+export const LABEL_RECEPTION = "RECEPTION / LANDLINE: Call Only";
 export const LABEL_UNKNOWN = "Contact route not verified";
 
 function tagSet(raw: unknown): Set<string> {
