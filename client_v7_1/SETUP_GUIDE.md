@@ -1,117 +1,119 @@
-# RentaSweep by RENTAGONE v7.1 - Client Setup Guide
+# RentaSweep CLI Setup Guide
 
-The thin client finds local businesses, audits their real websites, and scores
-verifiable conversion friction. It is pure Python: `requests`, `rich`,
-`beautifulsoup4` and the bundled `ddgs.py`. There is no web server, no Flask, no
-FastAPI and no native wheel.
+The CLI finds local businesses, audits their public websites, scores verifiable conversion friction, syncs leads to your workspace, and exports results. It is pure Python: `rich`, `requests`, and `openpyxl`, plus the bundled modules. There is no web server and no native wheel.
 
-Requires Python 3.8 or newer. Python 3.8, 3.9, 3.10 and 3.11 are supported.
+Requires Python 3.9 or newer. The installer uses an isolated virtual environment and does not need administrator rights.
 
 ## 1. Install
 
-**Compiled binary (recommended, no Python needed)**
+**macOS, Linux, or Termux**
 
 ```bash
 curl -fsSL https://YOUR-DOMAIN/install.sh | sh
 ```
 
-Windows:
+On Android Termux, install Python first:
+
+```bash
+pkg install python
+```
+
+Then run the install command above.
+
+**Windows PowerShell**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Both register the global commands `rentagone` and `rg`.
+Install Python 3.9 or newer first. The Windows installer downloads the source bundle, creates an isolated virtual environment under `%LOCALAPPDATA%\RentaSweep`, and adds `rentasweep` and `rentagone` commands to your user PATH.
+
+Both installers register `rentasweep` and the compatibility alias `rentagone`. They do not register `rg`, because that name usually belongs to ripgrep.
 
 **From source**
 
 ```bash
 cd client_v7_1
 python -m pip install -r requirements.txt
-python main.py
+python rentasweep_cli.py
 ```
 
-## 2. First run
+## 2. Pair and configure
+
+1. Run `rentasweep login`.
+2. Open the approval link it prints, or go to the device page (`/next/#/device` or `/device`) while signed in.
+3. Enter the code shown in your terminal and approve it.
+
+Signing API calls needs the HMAC secret that came with your account. You can pass it with `--hmac-secret`, set `RENTASWEEP_HMAC_SECRET`, or enter it when prompted and choose to save it to the local config file (mode 0600).
+
+The account file (`rentagone_account.json`) and config file (`serp_config.json`) live in the folder where you run the CLI, or at paths you set with `--account`, `RENTASWEEP_ACCOUNT_FILE`, or `RENTASWEEP_CONFIG`.
+
+## 3. Check the setup
 
 ```bash
-python main.py --doctor --plain
+rentasweep --doctor
 ```
 
-Every line should be OK, or a WARN that is expected on a fresh install (no API
-key, no account, no country pack before the first cloud session). Failures must
-be zero.
+`--doctor` checks Python version, API reachability, HMAC secret, account file mode, signed session, signed lead/DNC reads, and export folder. Before you configure the API, secret, and account, those checks report `FAIL`. When setup is complete, all checks should pass and the command exits 0.
 
-## 3. Connect to your cloud backend
+## 4. Run commands
 
-1. Run the client and choose `13 QUICK SETUP`.
-2. Paste your backend URL, your email and the session secret from your receipt
-   email.
-3. Choose `6 SETTINGS` for the engine mode:
-   - `free`: DuckDuckGo plus local directory parsing, no key required.
-   - `hybrid`: paid Maps discovery, zero-cost organic verification.
-   - `api`: paid providers only.
-4. Choose `14 TRACK C` or `1 SWEEP` and pick a country pack.
+```bash
+rentasweep status
+rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --free --yes
+rentasweep sweep --country dhaka_bd --zone "Banani" --niche "dental clinic" --limit 25 --free --yes
+rentasweep sync
+rentasweep leads --limit 20
+rentasweep dnc list
+rentasweep dnc add --domain example.com
+rentasweep export --format xlsx
+rentasweep export --format csv --out out
+rentasweep logout
+```
 
-Zones and coordinates come from the cloud session, not from the shipped files.
-The bundled `markets/country_packs.json` is a `remote_only` stub on purpose.
+- Free Mode uses DuckDuckGo and needs no key. It uses the optional `--free` flag or no SERP key.
+- SerpApi mode needs `--serp-key` or `SERPAPI_KEY`; the key is not stored by the tool.
+- `--place` accepts a city/area name or coordinates such as `"23.79,90.40"`. With a signed session, `--country` and `--zone` use the country pack from your account.
+- `sync` sends queued leads in batches of up to 100. A server rejection exits nonzero and leaves queued leads in the local outbox.
+- `export` writes CSV, JSON, or XLSX to `--out` (default `out`).
+- `logout` removes the local account file. It does not revoke the paired device on the server; use the Account page to revoke a device.
 
-## 4. Daily loop
+## 5. Interactive TUI
 
-1. `1 SWEEP` for a niche and zone set. The client stores leads locally in SQLite.
-2. `15 CLOUD SYNC` scores and redacts rows on the server, then pushes unlocked
-   rows into Cloudflare D1.
-3. Open your portal, review the leak cards, and export XLSX or CSV.
-4. `O FACT SHEETS` writes one `fact_sheet_<slug>.json` per lead. Hand that file
-   to a client as evidence: it holds measured facts and the defect list only.
+Run `rentasweep` with no command to open the guided menu. Run `rentasweep --demo` for an offline simulated flow. Use `--compact` for the Termux layout or `--wide` for desktop layout. See `RENTASWEEP_TUI.md`.
 
-## 5. What the friction score means
+## 6. Scores and routing
 
 | Defect | Points | Evidence |
 | --- | --- | --- |
-| No website at all | Maximum, 100 | No site on Maps and none in organic search |
-| HTTP without TLS | 20 | The fetched URL scheme |
+| No website at all | 100 | No site on Maps and none in organic search |
+| HTTP without TLS | 20 | Fetched URL scheme |
 | No mobile viewport | 17 | Missing viewport meta tag |
 | Slow mobile response | 14 | Measured fetch above 3.5 seconds |
-| No conversion path | 22 | No form, booking, tel or WhatsApp element |
+| No conversion path | 22 | No form, booking, tel, or WhatsApp element |
 | No LocalBusiness schema | 9 | No JSON-LD block |
 | Wasted ad pixel | 10 | Pixel firing with no conversion path |
 | Local Alpha gap | 8 | Competitor has more review proof |
 
-A live site can reach 100. A missing site is always 100. There is no revenue
-estimate anywhere: v7.1 removed that invented number.
+Higher score means more friction. A missing website is always 100. There is no revenue estimate.
 
-## 6. Contact routing rules
-
-- WhatsApp links are generated only when the number matches the country mobile
-  pattern, for example `017` to `019` in Bangladesh.
-- Landlines get a `tel:` link plus Messenger and Instagram DM links instead.
-- US and Canadian numbers are treated as unconfirmed, because number
-  portability makes a mobile impossible to prove from the digits alone.
+Contact routing: WhatsApp links are generated only when the number is confirmed mobile by the server classification. Landlines get `tel:` and alternative channels. US and Canadian numbers are treated as unconfirmed because number portability makes mobile status unprovable from digits alone.
 
 ## 7. Quality floor
 
-The default floor is 3.8 stars and 3 reviews, changeable in Settings. This keeps
-high opportunity clinics in Dhaka, Manila and similar markets from being
-silently filtered out.
+Default minimum is 3.8 stars and 3 reviews; change it in `serp_config.json` (`min_rating`, `min_reviews`). This keeps real local businesses from being filtered out silently.
 
-## 8. Useful commands
+## 8. Updating
 
-```bash
-python main.py --version
-python main.py --doctor
-python main.py --sweep --country dhaka_bd --model aura-medical-flagship --niche dental
-python main.py --cron-auto
-python main.py --teasers
-python main.py --export-client
-```
+Run the install command again. It replaces the program and virtual environment under `~/.rentasweep` (or `%LOCALAPPDATA%\RentaSweep` on Windows). Your account file and config file stay where you run the tool, so they are not erased. No secrets are placed in the release bundle.
 
 ## 9. Troubleshooting
 
-- `session HMAC secret missing or placeholder`: paste the secret in Quick Setup.
-- `signature rejected`: the client secret does not match the Worker secret, or
-  the device clock is off by more than 15 minutes.
-- `No live API keys`: switch mode to `free`, or add a Serper key in Settings.
-- `Device limit reached`: ask the owner to reset the device slot in the owner
-  console.
-- `Country packs: 1 markets, 0 zones` in the doctor means no cloud session has
-  run yet. Sign in once.
+- `No API URL`: pass `--api`, set `RENTASWEEP_API_URL`, or enter it when prompted.
+- `No usable HMAC secret`: pass `--hmac-secret`, set `RENTASWEEP_HMAC_SECRET`, or add `session_hmac_secret` to the config file.
+- `signature rejected` / `INVALID_CODE`: the secret does not match the Worker secret, or the device clock is off by more than the allowed window.
+- `SESSION_MISSING` / `SESSION_EXPIRED`: run `rentasweep login` again.
+- `TIER_LOCKED`: device limit reached or plan gate. Revoke an unused device on the Account page or check your plan.
+- `No results` in Free Mode: DuckDuckGo may be rate limited or blocked. Retry later or use a SerpApi key.
+- `xlsx export needs openpyxl`: the installer includes it; for a manual source setup run `pip install openpyxl`.
+- `--doctor` reports account file mode: on macOS/Linux, the account file must be mode 0600. The tool creates it that way; do not share it.
