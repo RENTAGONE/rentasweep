@@ -1,3 +1,5 @@
+> Historical snapshot (2026-12-19). Current behavior is tracked in `docs/TASK_TRACKER.md`, `docs/API_CONTRACT.md`, `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md`, and `docs/pass4/PASS4_CANONICAL_FRONTEND_MIGRATION_REPORT.md`. Pre-migration `/next/` and legacy page references below are superseded: the React app is canonical at `/` and `/workspace/*`; the legacy frontend is removed and retired `/next*` or old `*.html` paths return the branded 404. See `docs/pass4/PASS4_LEGACY_REMOVAL_REPORT.md`.
+
 # RentaSweep Frontend Rebuild - Backend Verification & Integration Handoff
 
 > Historical snapshot from 2026-12-19. Current behavior is tracked in `docs/TASK_TRACKER.md`, `docs/API_CONTRACT.md`, and `docs/quality/release_candidate_v1.1.2.md`. Items listed as open in this snapshot (signup verification, DNC delete, deploy trigger) have since changed in source.
