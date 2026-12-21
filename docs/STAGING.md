@@ -80,12 +80,15 @@ Before any deployment change, this is the proposed workflow:
    - `node tests/test_remediation.mjs`
    - `node tests/test_frontend_integration.mjs`
    - `node tools/verify_staging.mjs`
+   - `sh -n install.sh` and `python3 tools/package_cli.py --out /tmp/rentasweep-client.tar.gz --verify`
+   - `.github/workflows/ci.yml` is green (workflow file exists; first GitHub run pending)
 3. Frontend builds are never pushed directly to production. The Worker serves the `/next/` public build and the `/workspace/*` app shell from the deployed asset bundle. `/workspace` itself switches to the new shell only when `NEW_FRONTEND_ENABLED=true` (staging config), so production stays on the legacy workspace until explicitly approved.
 4. Rollback:
    - Cloud staging: `npx wrangler deployments list --config wrangler.staging.toml`, then `npx wrangler rollback <version-id> --config wrangler.staging.toml` (or delete the staging Worker/D1; it holds no production data).
-   - Production: if an approved production deploy fails, use Cloudflare dashboard → Worker → Deployments → Rollback to the previous version (`rentasweep` currently reports version `1.1.0`). Because D1 migrations in this change are additive/Worker-created, no destructive schema rollback is needed; `ensureSchema` only creates missing tables/columns/indexes.
+   - Production: if an approved production deploy fails, use Cloudflare dashboard → Worker → Deployments → Rollback to the previous version (`rentasweep` currently reports version `1.1.0`). Source candidate is `1.1.2`. Because D1 migrations in this change are additive/Worker-created, no destructive schema rollback is needed; `ensureSchema` only creates missing tables/columns/indexes.
    - Keep production `wrangler.toml` changes (run_worker_first `/p/*`, `/workspace`, `/next`) staged until approved; they take effect only on deploy.
 5. No destructive D1 migration, secret change, or production configuration change is made without explicit approval.
+6. Production deploy workflow `.github/workflows/deploy-worker.yml` is manual only (`workflow_dispatch`) and runs tests plus frontend build before remote schema/deploy. It is not triggered by push.
 
 ## Current production check (read-only)
 - `GET https://rentasweep.re-edge.workers.dev/api/health` → `200 {"ok":true,"service":"rentasweep","version":"1.1.0","sandbox":"ok"}`.
