@@ -1,10 +1,10 @@
 # Interaction Acceptance Matrix
 
-Scope: every interactive control on the new frontend and public Worker routes. Status reflects the latest local staging Chromium probe (2026-12-20 independent certification, 53/53 checks) plus prior audits where noted. Browser checks cover Chromium only; no screen reader or WebKit run. Full evidence: `docs/quality/independent_release_audit_v1.1.2.md`. Re-run the browser probe after UI changes.
+Scope: every interactive control on the canonical frontend and public Worker routes. Status reflects local staging Chromium probes (Pass 3: 53/53; Pass 4 original: 23/23; Pass 4 final canonical probe: 48/48) plus prior audits where noted. Browser checks cover Chromium only; no screen reader or WebKit run. Full evidence: `docs/pass4/PASS4_FRONTEND_ROUTE_AND_INTERACTION_REPORT.md`, `docs/pass4/PASS4_CANONICAL_FRONTEND_MIGRATION_REPORT.md` and `docs/quality/independent_release_audit_v1.1.2.md`. Re-run the browser probe after UI changes.
 
 | Page / component | Control | Expected behavior | Backend dependency | Auth | Test status | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Public header | Brand link | Opens `/next/#/` | none | no | PASS (current browser) | aria-label removed |
+| Public header | Brand link | Opens canonical `/` | none | no | PASS (final browser probe) | `/next/` is retired (branded 404) |
 | Public header | Docs, Changelog, Status links | Route to real pages | `/api/health`, `/api/config` for status | no | PASS | |
 | Public header | Theme toggle | Switch dark/light, persist | localStorage | no | PASS | accessible label |
 | Public header | Log in / Create account | Route to auth; both hidden when email auth off | `/api/config` | no | PASS (local staging browser, 2026-12-20) | S-02 fixed; landing shows unavailable note |
@@ -68,4 +68,33 @@ Scope: every interactive control on the new frontend and public Worker routes. S
 8. HQ anon cloaked 404; OWNER gate; unlock; admin cookie HttpOnly and SameSite=Strict; lock; old admin cookie replay 403 - PASS.
 9. Console errors and page errors - PASS (0 unexpected; expected 401/403 auth responses filtered).
 
-Still to check on a later browser/device pass: drawer status/note save then reload, signup with live email provider, Firefox/WebKit, screen readers, real touch devices, and `/hq` on Cloudflare staging.
+## Pass 4 interaction checks completed on 2026-12-20 (Chromium headless, local staging, 23/23)
+
+| Page | Control | Expected behavior | Backend dependency | Auth | Test status | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Workspace nav | Discovery and Connections | Open new workspace routes | none | yes | PASS (browser) | 6 nav items, 0 overflow 360-1440 |
+| Discovery | Empty submit | Show field errors, send no request | none | yes | PASS (browser) | Location and category errors shown |
+| Discovery | Run discovery | Send `{location, category, mode, limit}`; show loading then terminal job | `POST /api/discovery/jobs` | yes | PASS (browser, real request) | Real run returned Failed with DuckDuckGo HTTP 403; UI showed error and provider attempts |
+| Discovery | Recent runs / View results | Persist job across reload; reopen stored result | `GET /api/discovery/jobs`, `GET /api/discovery/jobs/:id` | yes | PASS (browser) | Job `#` and Failed state persisted; reopened |
+| Discovery | Save to workspace | Create lead and consume quota; duplicate is free | `POST /api/leads/add-manual` | yes | PASS (API tests); browser save NOT EXERCISED | No candidates were returned in the browser run |
+| Connections | Provider table | Show Serper/SerpApi/DuckDuckGo state and no key inputs | `GET /api/providers` | yes | PASS (browser) | Local env: Serper/SerpApi not configured, DuckDuckGo always available; axe 0 |
+
+Still to check on a later browser/device pass: Discovery Save with real provider candidates, drawer status/note save then reload, signup with live email provider, Firefox/WebKit, screen readers, real touch devices, and `/hq` on Cloudflare staging.
+
+## Final legacy-removal browser checks (2026-12-21, Chromium headless, local staging, 48/48)
+
+- `/`, `/docs`, `/changelog`, `/status`, `/privacy`, `/terms`, `/login`, `/signup`, `/device` load directly and on refresh.
+- `/next/`, `/login.html`, `/workspace.html`, `/app` return branded 404 with no redirect.
+- Magic link sign-in, workspace routes direct/refresh, Discovery job and two saves with persistence, Leads reload, Connections modes/error alert/no secret, Back/Forward, device deep links, keyboard skip link, axe 0, 0 overflow at 1440/768/390/360, sign-out, no console errors.
+
+## Earlier canonical migration browser checks (2026-12-20, Chromium headless, local staging, 48/48)
+
+- Canonical `/` renders React landing with canonical link `/`; no `/next/` links; `/docs` direct load and refresh; `/privacy`; `/changelog`.
+- Signed-out `/workspace/leads` -> `/login?return=%2Fworkspace%2Fleads`; `/next/` and old `*.html` paths -> branded 404.
+- Magic link -> `/workspace/overview` with token removed from URL; one-time code with `return=/workspace/tools` -> `/workspace/tools`.
+- Discovery page: provider readiness, Run discovery with mocked provider ("Found 3, unique 2, audited 1"), two candidate rows (scores 48 and 100), Save both, duplicate save message, reload/reopen persists, Leads page shows both.
+- Connections: configured/not-configured/always-available states, modes line, no server key value.
+- Back/Forward history; 0 overflow at 1440/768/390/360 on `/`, Discovery, Connections; axe WCAG A/AA 0 on all three.
+- Sign out -> `/login?return=/workspace/overview`; workspace visit after sign-out redirects to login.
+- `/workspace/device?code=RS-ABCD` and `/device?code=RS-WXYZ` prefilled; `/api/auth/me` 200 same-origin cookie; no unexpected console/page errors.
+- SQLite evidence: one completed discovery job with 2 candidates; saved leads `Browser Dental` (48) and `No Site Browser Clinic` (100).
