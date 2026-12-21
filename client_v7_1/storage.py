@@ -987,10 +987,14 @@ class Store:
         return rows
 
     def export_csv(self, leads, path):
+        try:
+            from rentasweep_tui.export_safety import safe_export_value
+        except ImportError:
+            safe_export_value = lambda value: value
         buffer = io.StringIO()
         writer = csv.writer(buffer, quoting=csv.QUOTE_MINIMAL)
         writer.writerow(CSV_COLUMNS)
-        writer.writerows(self.to_sheet_rows(leads))
+        writer.writerows([[safe_export_value(value) for value in row] for row in self.to_sheet_rows(leads)])
         atomic_write_text(path, buffer.getvalue())
         return path
 
