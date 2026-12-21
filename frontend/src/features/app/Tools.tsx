@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { addDnc, getReferrals, listDnc, testWebhook } from "../../api/endpoints.ts";
+import { addDnc, deleteDnc, getReferrals, listDnc, testWebhook } from "../../api/endpoints.ts";
+import type { DncEntry } from "../../api/types.ts";
 import { formatDate } from "../../lib/format.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
-import { Banner, Button, CopyButton, EmptyState, ErrorBanner, PageHead, Skeleton, TextField } from "../../ui/kit.tsx";
+import { Banner, Button, ConfirmDialog, CopyButton, EmptyState, ErrorBanner, PageHead, Skeleton, TextField } from "../../ui/kit.tsx";
 import { useLoad } from "./data.ts";
 
 function Dnc() {
@@ -16,13 +17,28 @@ function Dnc() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [fieldErr, setFieldErr] = useState("");
+  const [target, setTarget] = useState<DncEntry | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeErr, setRemoveErr] = useState<unknown>(null);
+  const remove = async () => {
+    if (!target || removing) return;
+    setRemoving(true); setRemoveErr(null);
+    try {
+      const res = await deleteDnc([target.id]);
+      if (res.deleted) toast.push("success", "Removed from Do Not Contact.");
+      else toast.push("info", "That entry was already removed.");
+      setTarget(null);
+      reload();
+    } catch (e) { setRemoveErr(e); } finally { setRemoving(false); }
+  };
   const add = async () => {
     if (busy) return;
     if (!domain.trim() && !phone.trim()) { setFieldErr("Enter a website or a phone number."); return; }
     setFieldErr(""); setErr(null); setBusy(true);
     try {
-      await addDnc({ domain: domain.trim() || undefined, phone: phone.trim() || undefined, reason: reason.trim() || undefined });
-      toast.push("success", "Added to Do Not Contact.");
+      const res = await addDnc({ domain: domain.trim() || undefined, phone: phone.trim() || undefined, reason: reason.trim() || undefined });
+      if (res.duplicate) toast.push("info", "That entry is already on the Do Not Contact list.");
+      else toast.push("success", "Added to Do Not Contact.");
       setDomain(""); setPhone(""); setReason("");
       reload();
     } catch (e) { setErr(e); } finally { setBusy(false); }
@@ -32,7 +48,7 @@ function Dnc() {
     <section className="panel stack" aria-labelledby="dnc-h">
       <div>
         <h2 id="dnc-h">Do Not Contact</h2>
-        <p className="secondary small">Businesses on this list are skipped by your sweeps. Entries cannot be removed in this version, so add only what you mean to keep out.</p>
+        <p className="secondary small">Businesses on this list are skipped by your sweeps. Remove an entry when a business has agreed to be contacted again.</p>
       </div>
       <form className="form-grid two" noValidate onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <TextField label="Website" value={domain} onChange={setDomain} placeholder="example.com" error={fieldErr} />
@@ -47,11 +63,15 @@ function Dnc() {
         <div className="table-wrap">
           <table className="tbl">
             <caption className="sr-only">Do Not Contact entries</caption>
-            <thead><tr><th scope="col">Website</th><th scope="col">Phone</th><th scope="col">Reason</th><th scope="col">Added</th></tr></thead>
-            <tbody>{entries.map((e) => <tr key={e.id}><td className="wrap-any">{e.normalized_domain || ""}</td><td className="num">{e.phone || ""}</td><td>{e.reason || ""}</td><td>{formatDate(e.created_at)}</td></tr>)}</tbody>
+            <thead><tr><th scope="col">Website</th><th scope="col">Phone</th><th scope="col">Reason</th><th scope="col">Added</th><th scope="col">Action</th></tr></thead>
+            <tbody>{entries.map((e) => <tr key={e.id}><td className="wrap-any">{e.normalized_domain || ""}</td><td className="num">{e.phone || ""}</td><td>{e.reason || ""}</td><td>{formatDate(e.created_at)}</td><td><Button variant="danger" disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => { setRemoveErr(null); setTarget(e); }}>Remove</Button></td></tr>)}</tbody>
           </table>
         </div>
       )}
+      {target ? (
+        <ConfirmDialog title="Remove from Do Not Contact" confirmLabel="Remove entry" busy={removing} error={removeErr} onClose={() => setTarget(null)} onConfirm={() => void remove()}
+          scope={<>This removes <strong>{target.normalized_domain || target.phone || "this entry"}</strong> from your Do Not Contact list. Future sweeps may include this business again.</>} />
+      ) : null}
     </section>
   );
 }
