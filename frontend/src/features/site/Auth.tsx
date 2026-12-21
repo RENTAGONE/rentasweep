@@ -9,7 +9,7 @@ import { ApiError, describeError } from "../../lib/errors.ts";
 // In-memory only: the email carried from sign-in to code entry. Never stored; OTPs are never kept.
 let pendingEmail = "";
 
-const RETURN_PREFIXES = ["/workspace"] as const;
+const RETURN_PREFIXES = ["/workspace", "/device"] as const;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function goToWorkspace(raw: string | null) {
@@ -53,7 +53,7 @@ export function Login() {
   const [error, setError] = useState<unknown>(null);
   if (status === "authed") return <SignedInNotice />;
   const disabled = config?.email_auth_enabled === false;
-  const ret = loc.search.get("return");
+  const ret = loc.search.get("return") || loc.search.get("next");
   const submit = async () => {
     if (busy) return;
     const value = email.trim().toLowerCase();
@@ -90,16 +90,37 @@ export function Login() {
 export function Verify() {
   const { status, markSignedIn } = useSession();
   const { loc } = useRouter();
-  const [email, setEmail] = useState(pendingEmail);
+  const magic = loc.search.get("magic") || loc.search.get("token") || "";
+  const magicEmail = loc.search.get("email") || "";
+  const [email, setEmail] = useState(pendingEmail || magicEmail);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(magic));
   const [resending, setResending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<unknown>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const magicRan = useRef(false);
   useEffect(() => {
-    if (pendingEmail) codeRef.current?.focus();
-  }, []);
+    if (pendingEmail || magicEmail) codeRef.current?.focus();
+  }, [magicEmail]);
+  // Email magic links land here as /verify?magic=...&email=.... Process the
+  // token once, remove it from the address bar, then sign in and redirect.
+  useEffect(() => {
+    if (!magic || magicRan.current || status === "loading") return;
+    magicRan.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    setBusy(true);
+    setError(null);
+    verifyCode({ magic, email: magicEmail || undefined })
+      .then(async () => {
+        pendingEmail = "";
+        setCode("");
+        await markSignedIn();
+        goToWorkspace(loc.search.get("return"));
+      })
+      .catch((err) => setError(err))
+      .finally(() => setBusy(false));
+  }, [magic, magicEmail, status, markSignedIn]);
   if (status === "authed") return <SignedInNotice />;
   const submit = async () => {
     if (busy) return;
@@ -236,7 +257,7 @@ export function Device() {
   const [error, setError] = useState<unknown>(null);
   if (status === "loading") return <AuthCard title="Approve a device"><p className="secondary">Checking your session.</p></AuthCard>;
   if (status !== "authed") {
-    const back = `/next/#/device${code ? `?code=${encodeURIComponent(code)}` : ""}`;
+    const back = `/device${code ? `?code=${encodeURIComponent(code)}` : ""}`;
     return (
       <AuthCard title="Approve a device" intro="Sign in first, then approve the code shown in your terminal.">
         <Link to={`/login?return=${encodeURIComponent(back)}`} className="btn btn-primary btn-lg">Log in</Link>
