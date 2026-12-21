@@ -1,7 +1,7 @@
 # RentaSweep API Contract (BE-01)
 
 Verified against:
-- Current source: `cloudflare_app/src/worker.js`, `cloudflare_app/schema.sql` (archive `rentasweep-v1.1.2-rc-certified.zip`, independent audit report `docs/quality/independent_release_audit_v1.1.2.md`).
+- Current source: `cloudflare_app/src/worker.js`, `cloudflare_app/schema.sql` (Pass 4 audit report `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md`; Pass 3 report `docs/quality/independent_release_audit_v1.1.2.md`).
 - Local isolated staging: seeded SQLite fixtures via `tools/seed_staging.mjs`, exercised by `tools/verify_staging.mjs`, `tests/test_staging_security.mjs`, `tests/test_remediation.mjs`.
 - Read-only checks against production `https://rentasweep.re-edge.workers.dev` (GET/health/config/me/leads/hq/p/workspace/ui/styles/404 and one non-existent-account request-code).
 
@@ -190,6 +190,31 @@ Device start/poll/approve/revoke count toward outer `/api/auth` 10/min/IP.
 - Same gates as push-webhook; synchronous ping `POST {event:"webhook.test",timestamp}` via SSRF guard.
 - 400 `INVALID_INPUT` blocked host; 502 `WEBHOOK_FAILED`; success 200 `{ok:true,sent:true,status,ping}`.
 
+## 3A. Web discovery and provider status (Pass 4)
+
+### `GET /api/providers`
+- Auth: session cookie. CSRF n/a. Any signed-in account.
+- Success 200: `{ok:true, key_storage:"server", user_keys_supported:false, priority:["serper","serpapi","duckduckgo"], modes:["api","hybrid","free"], providers:[{id,label,priority,configured,free,key_storage}]}`.
+- The response never contains a provider key value. `configured` is a boolean from server environment secrets (`SERPER_API_KEY`, `SERPAPI_API_KEY`); DuckDuckGo is always `configured:true`, `free:true`. No user BYOK storage exists.
+
+### `POST /api/discovery/jobs`
+- Auth: session cookie + CSRF. Hold accounts get `403 ACCOUNT_ON_HOLD`. Creation is limited to 10 runs/minute/IP (`429 RATE_LIMITED`, `retry_after:60`).
+- Body: `{location, category, country?, limit? (1..10, default 5), mode? ("api"|"hybrid"|"free", default "hybrid")}`. `location` and `category` are required and cleaned; invalid values give `400 INVALID_INPUT`.
+- `mode=api` uses Serper then SerpApi only; with no server key it returns `503 PROVIDER_NOT_CONFIGURED` before creating a job. `hybrid` adds DuckDuckGo as free fallback. `free` uses DuckDuckGo only.
+- Server behavior: inserts a `jobs` row (`job_type='discovery'`, status `queued` -> `running` -> `completed` or `failed`), runs the provider waterfall with a 10 s timeout per provider, normalizes and deduplicates results (place id, domain, phone digits, or name + address), skips Do Not Contact matches, and audits each website through the SSRF-guarded `auditExternal` / `scoreLead` / `auditLead` path (audit concurrency 3). Lead quota is not consumed until a candidate is saved.
+- Success 200: `{ok:true, job:{id, job_type, status, location, category, country, mode, limit, query, provider_used, provider_attempts:[{provider,status,results?,reason?,error?}], counts:{found,unique,dnc_skipped,already_saved,audited}, error_summary, created_at, updated_at, candidates:[...]}}`.
+- Candidate fields: `place_id, place_hash, proof_id, business_name, category, address, location, country, phone, website, normalized_domain, rating, reviews, source_provider, audit_status, friction_score, friction_band, leak_summary, defect_codes, money_leaks, primary_channel, already_saved`.
+- `audit_status`: `audited` (score and findings from fetched HTML), `no_website` (canonical score 100, `no_site`), `blocked` (URL rejected by SSRF guard; `friction_score:null`, no findings), `unreachable` (fetch failed or empty body; `friction_score:null`, no findings). Score bands: 70-100 critical, 40-69 amber, below 40 green; higher is more friction.
+- Provider failures do not claim success: failed attempts are recorded with controlled codes (`http_<status>`, `timeout`, `network_error`, `provider_error`). If every attempted provider fails, the response is still HTTP 200 with `ok:true`, `job.status:"failed"`, an `error_summary`, and no candidates. No key, provider body, stack trace, or SQL is returned.
+- Saving a candidate uses the existing `POST /api/leads/add-manual` route, which applies quota, dedupe, hold checks, and audit policy.
+
+### `GET /api/discovery/jobs`
+- Auth: session cookie. Query `limit` 1..20 (default 5).
+- Success 200: `{ok:true, jobs:[job summary without candidates]}` for the session user only, newest first.
+
+### `GET /api/discovery/jobs/:id`
+- Auth: session cookie. Success 200: `{ok:true, job:{..., candidates[]}}` only when `id` belongs to the session user; otherwise `404 NOT_FOUND`.
+
 ## 4. Other workspace features
 
 ### DNC
@@ -339,3 +364,11 @@ All fixtures are synthetic `.invalid` records created by `tools/seed_staging.mjs
 - `POST /api/auth/signup` now requires email verification before a session; new accounts stay `pending` until `/api/auth/verify` succeeds. Signup returns 503 if no email provider is configured. Real provider delivery is NOT-VERIFIED locally.
 - `GET /api/referrals` fixture earlier in handoff showed `count: 0` although a referral row exists because `count` reads `users.referrals_count` (fixture seed inserted referral row directly without incrementing the counter). Frontend should treat `count` as credited referral count.
 - BE-25 DNC dedupe and delete are now implemented (`POST /api/dnc` duplicate rule, `POST /api/dnc/delete`). Currency-aware branch totals remain not implemented; branch closed value adds deal values as entered and the UI says so.
+
+## Pass 4 final notes (canonical frontend migration)
+
+- No API contract changed in the canonical frontend migration: all `/api/*`, `/p/:id`, `/hq`, `/install.sh`, `/install.ps1`, `/robots.txt`, `/sitemap.xml` paths and payloads are unchanged.
+- `POST /api/discovery/jobs` additional behavior: a JSON body that is `null` or an array returns `400 INVALID_INPUT`; `limit` is an integer clamped to 1-10; a failing candidate audit becomes `audit_status: "unreachable"` (null score, no findings) without failing the job; provider HTTP/network/timeout/malformed-JSON failures and empty results are recorded as provider attempts before fallback; an all-failed provider run returns HTTP 200 with `job.status: "failed"` and `error_summary`.
+- `GET /api/providers` returns `modes` (for example `["api","hybrid","free"]`) and `user_keys_supported: false` alongside configured booleans and priority; no key values.
+- Front-end canonical routes (not API): `/`, `/docs`, `/privacy`, `/changelog`, `/status`, `/terms`, `/login`, `/signup`, `/verify`, `/device`, `/logout` serve the React public shell; `/workspace/*` serves the React workspace shell (except `/workspace/device` -> public shell); `/index.html` serves the public shell. The legacy frontend is removed; retired `/next*`, `/app*` and old `*.html` paths return the branded 404. Magic links (`/verify?magic=...&email=...`) are processed by the React Verify page; `return` and legacy `next` parameters are honored. `/hq`, `/hq.html`, `/admin`, `/admin.html`, `/p/:id` and shared Worker assets keep their routes.
+- Final test counts: `tests/test_pass4.mjs` 51/51; `tests/test_html_audit.mjs` 16/16; `tests/test_worker_e2e.mjs` 394/394; `tests/test_frontend_integration.mjs` 57/57; `tools/verify_staging.mjs` 21/21.
