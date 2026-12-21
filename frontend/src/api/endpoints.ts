@@ -6,6 +6,8 @@ import type {
   AddManualResponse,
   Branch,
   BulkResponse,
+  DiscoveryJobResponse,
+  DiscoveryJobsResponse,
   DncEntry,
   HealthResponse,
   Lead,
@@ -13,6 +15,7 @@ import type {
   Me,
   PaymentRow,
   PitchResponse,
+  ProvidersResponse,
   PublicConfig,
   ReferralsResponse,
   SandboxResponse,
@@ -44,6 +47,12 @@ export const approveDevice = (user_code: string) =>
 export const revokeDevice = (device_hash: string) => api.post<{ ok: boolean; revoked?: number }>("/api/auth/device/revoke", { device_hash });
 
 export const sandboxAudit = (url: string, o?: RequestOptions) => api.get<SandboxResponse>("/api/sandbox", { ...o, query: { url } });
+
+export const getProviders = () => api.get<ProvidersResponse>("/api/providers");
+export const startDiscovery = (body: { location: string; category: string; country?: string; limit?: number; mode?: string }) =>
+  api.post<DiscoveryJobResponse>("/api/discovery/jobs", body, { timeoutMs: 120000 });
+export const getDiscoveryJob = (id: number) => api.get<DiscoveryJobResponse>(`/api/discovery/jobs/${id}`);
+export const listDiscoveryJobs = (limit = 5) => api.get<DiscoveryJobsResponse>("/api/discovery/jobs", { query: { limit } });
 
 export const listLeads = (query: LeadQuery, o?: RequestOptions) => api.get<LeadsResponse>("/api/leads", { ...o, query: queryToApiParams(query) });
 export const setLeadStatus = (body: { id: number; status: string; note?: string; advance_followup?: boolean }) =>
