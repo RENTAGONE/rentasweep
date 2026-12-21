@@ -1,6 +1,6 @@
 # RentaSweep TUI
 
-Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`.
+Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`. The requirements file installs `rich`, `requests`, and `openpyxl`. The one-line installer adds `rentasweep` and alias `rentagone`; it does not install `rg`.
 
 No flags are needed. With no command it opens a menu, pairs the device if needed, and walks you through a scan.
 
@@ -32,8 +32,10 @@ Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--
 
 - Scores, channels and phone types shown in the scan table are the server values, read back after each sync batch.
 - The Sniper Tag column is a label built from those server values: AD BURN, RICH NO SITE, DIRECT MOBILE, RECEPTION.
-- `dnc list` merges the device signed `GET /api/dnc` list into `rentasweep_state.json`. `dnc add` writes the local list first, then sends the same entry to `POST /api/dnc` when an account and HMAC secret are present. An offline add still works and stays local.
+- `dnc list` merges the device signed `GET /api/dnc` list into `rentasweep_state.json`. `dnc add` writes the local list first, then sends the same entry to `POST /api/dnc` when an account and HMAC secret are present. An offline add still works and stays local. Workspace DNC entries can be removed on the Tools page.
 - The HMAC secret comes from `--hmac-secret`, `RENTASWEEP_HMAC_SECRET` or the config file. It is never written to the account file.
+- `logout` removes the local account file only. It does not revoke the paired device on the server; revoke it on the Account page.
+- `--doctor` has no `--plain` flag. Before API, secret, and account setup it reports those missing items as FAIL. When setup is complete all checks pass and it exits 0.
 
 ## Discovery
 
@@ -56,4 +58,4 @@ The TUI signs every call the same way as `cloudflare_app/src/worker.js`:
 
 ## Tests
 
-`python -m unittest discover -s tests -v` from this folder. The tests run offline.
+`python -m unittest discover -s tests -v` from this folder. With `--doctor` and `--demo`, no network is needed. Unit tests run offline.
