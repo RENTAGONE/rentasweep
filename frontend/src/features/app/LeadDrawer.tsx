@@ -3,6 +3,7 @@ import { pitchFor, setLeadStatus } from "../../api/endpoints.ts";
 import type { Lead, PitchResponse } from "../../api/types.ts";
 import { contactView, telHref, whatsappHref } from "../../lib/contact.ts";
 import { formatDateTime, hostOf } from "../../lib/format.ts";
+import { leadFindings } from "../../lib/findings.ts";
 import { safeExternalUrl } from "../../lib/safeUrl.ts";
 import { SCORE_POLARITY_NOTE, scoreView } from "../../lib/score.ts";
 import { useSession } from "../../state/session.tsx";
@@ -162,7 +163,8 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
   const callMobile = telHref(contact.mobileNumber);
   const callReception = telHref(contact.receptionNumber);
   const score = scoreView(lead.friction_score);
-  const leaks = Array.isArray(lead.money_leaks) ? lead.money_leaks : [];
+  const findings = leadFindings(lead);
+  const leaks = findings.leaks;
   const proofPath = lead.proof_id ? `/p/${encodeURIComponent(lead.proof_id)}` : "";
   const proofUrl = proofPath ? `${window.location.origin}${proofPath}` : "";
   const summary = lead.leak_summary || lead.money_leak_summary || "";
@@ -211,7 +213,7 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
           ) : (
             <p className="muted small">No audit findings were returned for this lead.</p>
           )}
-          {Array.isArray(lead.defect_codes) && lead.defect_codes.length > 0 && leaks.length === 0 ? <p className="small muted wrap-any" style={{ marginTop: 8 }}>Finding codes: {lead.defect_codes.join(", ")}</p> : null}
+          {findings.codes.length > 0 && leaks.some((l) => !l.code) ? <p className="small muted wrap-any" style={{ marginTop: 8 }}>Finding codes: {findings.codes.join(", ")}</p> : null}
         </Section>
 
         <Section title="Contact">
