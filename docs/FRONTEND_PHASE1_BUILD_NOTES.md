@@ -1,3 +1,5 @@
+> Historical Pass 4 Phase 1 record (2026-12-19/20). References to `/next/` and `NEW_FRONTEND_ENABLED` below describe the pre-migration state and no longer match the delivered app. Current canonical behavior: React at `/`, `/workspace/*`, `/next/*` and legacy `*.html` redirect 301, legacy pages in `legacy_frontend/public/`, assets in `cloudflare_app/public/assets/`. See `docs/pass4/PASS4_CANONICAL_FRONTEND_MIGRATION_REPORT.md`.
+
 # Frontend Phase 1: build notes
 
 Scope: the new React + Vite + TypeScript frontend in `frontend/` (owner decision D1). The Worker, backend logic, schema, CLI, `/hq` and the legacy frontend under `cloudflare_app/public/` are unchanged.
@@ -36,7 +38,7 @@ frontend/src/
   features/   site/ (landing, auth, static pages) and app/ (shell, overview, leads, drawer, tools, agency, account)
   styles/     tokens.css (Abyss + Pearl + accent candidates), app.css
 frontend/tests/   node:test suites (22 tests)
-tools/frontend_verify/   browser harness against a MOCK API (see its README)
+(tools/frontend_verify/ mock harness was removed in Pass 4 finalization; real browser probe evidence is in PASS4_LEGACY_REMOVAL_REPORT.md)
 ```
 
 ## Decision records (candidates, pending owner approval)
