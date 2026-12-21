@@ -24,12 +24,12 @@ Every integration must define input shape, output shape, auth, authorization, va
 
 - Do not migrate frameworks or rewrite the Worker without a written technical justification and an owner decision.
 - Prefer repairing the existing path over adding a parallel one.
-- Keep legacy pages and rollback controls intact until production cutover is approved.
+- Keep the single canonical React frontend; the legacy frontend is removed. Rollback uses Git history, Worker deployment rollback or the earlier archives.
 - New dependencies need a real need. Frontend runtime dependencies are React and React DOM only. CLI dependencies are pure Python packages listed in `client_v7_1/requirements.txt`. Worker runtime uses Cloudflare bindings plus existing `libphonenumber-js`.
 
 ## 4. Routing rules
 
-- `/next/` is a hash-routed public app. `/workspace/*` is a history-routed app. Do not mix the two modes without changing Worker routing and tests.
+- The canonical React app at `/` and `/workspace/*` uses history routing; the Worker serves the matching shell (`public/index.html` for public/auth routes and `/workspace/device`; `public/workspace/index.html` for other `/workspace/*`). Retired `/next*` and old legacy `*.html` paths return the branded 404. Do not reintroduce a second frontend; keep API contracts, auth/session, `/hq`, DNC, quotas and tenant isolation unchanged when touching routing.
 - Do not add a public URL that the Worker does not route in `wrangler.toml` `run_worker_first` and `handleFetch`.
 - Every new API route needs explicit method checks, CORS/CSP handling through the common `/api/*` branch, validation, auth, tests, and a contract entry.
 - Unknown workspace paths must show a clear not-found state, not a blank screen.
