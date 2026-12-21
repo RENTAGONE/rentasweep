@@ -9,7 +9,7 @@ These are the only public brand assets in the source tree. They contain no test 
 | `icon.svg` | `cloudflare_app/public/icon.svg` | SVG, 212 bytes | Favicon and scalable PWA icon |
 | `icon-192.png` | `cloudflare_app/public/icon-192.png` | PNG 192x192 | PWA manifest icon |
 | `icon-512.png` | `cloudflare_app/public/icon-512.png` | PNG 512x512 | PWA manifest icon |
-| `logo.png` | `cloudflare_app/public/logo.png` | PNG | Raster logo for legacy pages and cards |
+| `logo.png` | `cloudflare_app/public/logo.png` | PNG | Raster logo for the owner console, 404 page and Proof Cards |
 | `og-card.svg` | `cloudflare_app/public/og-card.svg` | SVG 1200x630, 419 bytes | Source for the social card |
 | `og-card.png` | `cloudflare_app/public/og-card.png` | PNG 1200x630, 20 KB | Open Graph and Twitter card image |
 
@@ -19,11 +19,11 @@ These are the only public brand assets in the source tree. They contain no test 
 - Colors: Dark Abyss `#080A0F`, surface `#0F131B`, rose accent `#FF2E8B`, paper text `#FFFFFF` / `#EEF1F6`.
 - Do not add non-brand images to `cloudflare_app/public/`. Screenshots and UI captures must stay out of the repository and release archive.
 - `og-card.png` was rendered from `og-card.svg` with headless Chromium at 1200x630 and checked visually. Regenerate it from the SVG if the card changes.
-- The public `/next/` page declares `/og-card.png` for Open Graph and Twitter, `/icon.svg` as favicon, and `/manifest.json` for PWA install.
-- The app HTML in `frontend/workspace/index.html` stays `noindex`; only the public site `/next/` is indexable.
+- The canonical public page at `/` declares `/og-card.png` for Open Graph and Twitter, `/icon.svg` as favicon, and `/manifest.json` for PWA install.
+- The workspace HTML in `frontend/workspace/index.html` (built to `cloudflare_app/public/workspace/index.html`) stays `noindex`; only the canonical public site `/` is indexable.
 
 ## Metadata checklist
 
-- Public `/next/`: `robots=index,follow`, description, Open Graph title/description/type/image, Twitter card/title/description/image, canonical `/next/`, favicon, manifest.
+- Canonical public `/`: `robots=index,follow`, description, Open Graph title/description/type/image, Twitter card/title/description/image, canonical `/`, favicon, manifest. Retired `/next*` paths return the branded 404.
 - Workspace and owner console: `noindex` (workspace HTML) or cloaked (HQ, owner session required).
 - `cloudflare_app/public/manifest.json` lists `/icon.svg`, `/icon-192.png`, and `/icon-512.png`, with `start_url: /workspace` and dark theme colors.
