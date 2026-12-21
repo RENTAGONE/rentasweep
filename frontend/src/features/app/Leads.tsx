@@ -377,7 +377,7 @@ export function Leads() {
       ) : null}
       {dialog === "dnc" ? (
         <ConfirmDialog title="Add to Do Not Contact" confirmLabel={`Add ${chosen.length} to Do Not Contact`} busy={busy} error={actionError} onClose={() => setDialog(null)} onConfirm={() => void runDnc()}
-          scope={<>This adds the website and phone of <strong>{chosen.length}</strong> selected leads to your Do Not Contact list. <strong>Entries cannot be removed afterwards</strong> because RentaSweep has no remove action yet. The leads themselves are kept.</>} />
+          scope={<>This adds the website and phone of <strong>{chosen.length}</strong> selected leads to your Do Not Contact list. You can remove entries later on the Tools page. The leads themselves are kept.</>} />
       ) : null}
       {dialog === "delete" ? (
         <ConfirmDialog title="Delete leads" confirmLabel={`Delete ${chosen.length} leads`} busy={busy} error={actionError} onClose={() => setDialog(null)} onConfirm={() => void runDelete()}
