@@ -2,6 +2,44 @@
 
 Only behavior, contract, documentation, and release-relevant changes are listed. Dates are work dates in this workspace.
 
+## 2026-12-21 - Pass 4 finalization: legacy frontend removed, runnable Starter
+
+### Changed
+
+- Removed the legacy frontend completely: `legacy_frontend/` folder, old HTML pages/assets, `cloudflare_app/public/lists.js`, and the obsolete `tools/frontend_verify/` mock harness.
+- Removed obsolete Worker redirects and compatibility code: `LEGACY_HTML_REDIRECTS`, `/next*` 301, `/app` and `/app.html` 301, hash-router mode and the old hash URL shim. Retired paths now return the branded 404.
+- Wrangler `run_worker_first` for both environments: removed `/next`, `/next/`, `/app`, `/app.html`; added `/index.html`. Kept `/hq`, `/hq.html`, `/admin*`, `/p/*`, `/workspace/*`, `/assets/*`, `/api/*`, `/hq` cloaking and shared Worker assets.
+- React rebuilt with history-only routing: `app-C0yZ50tj.css`, `app-Djm0f0Fv.js`, `site-BUqSlmNG.js`, `workspace-Ohq8KIi8.js`. `hq.html`, `404.html`, `ui.js`, `styles.css`, `sw.js`, `manifest.json`, icons and OG image remain Worker-served.
+- Tests updated for the removal: retired URLs and `lists.js` must be 404; active public HTML is only the shells, `hq.html` and `404.html`; the React bundles carry docs/legal/status copy.
+- New reports: `docs/pass4/PASS4_LEGACY_REMOVAL_REPORT.md` (route inventory, integration audit, final results) and `docs/pass4/PASS4_OWNER_TESTING_GUIDE.md` (Android-first owner test plan and staging steps).
+
+### Verification
+
+- Worker 10/10; Worker e2e 394/394; staging security 39/39; remediation 40/40; Pass 4 51/51; HTML audit 16/16; frontend integration 57/57; frontend unit 24/24; production build passed; Python 58/58; TUI 77/77; staging 21/21; CLI bundle 57 files verified; `sh -n install.sh` exit 0.
+- Chromium headless browser probe on local staging with mocked provider/website fetch: 48/48. Retired paths 404, magic link sign-in, direct/refresh workspace routes, Discovery job + two saves + persistence, Leads reload, Connections error alert and no secret, Back/Forward, device deep links, keyboard focus, 0 overflow at 1440/768/390/360, axe 0 on `/`, Discovery and Connections, sign-out, no console errors.
+- Cloudflare staging/D1, real email, live providers, OWNER `/hq` on staging, Windows/Termux/macOS, Firefox/WebKit/Safari, real devices, screen readers, GitHub Actions and production deploy remain unverified or blocked.
+
+## 2026-12-20 - Pass 4 Phase 1 Starter completion (v1.1.2)
+
+### Added
+
+- Web discovery jobs: `POST /api/discovery/jobs`, `GET /api/discovery/jobs`, `GET /api/discovery/jobs/:id`. Jobs persist in the existing `jobs` table (`queued` -> `running` -> `completed`/`failed`) with provider attempts, counts, candidates, and error summary. Session auth, CSRF, hold block, tenant-scoped reads, and 10 runs/minute/IP creation limit apply.
+- Server provider waterfall: Serper Maps -> SerpApi Maps -> DuckDuckGo HTML, with modes `api`, `hybrid` (default), and `free`. Candidate results are normalized, deduplicated, DNC-filtered, and audited through the existing SSRF-guarded `auditExternal` / `scoreLead` / `auditLead` path. Missing, blocked, and unreachable websites receive honest status; blocked/unreachable sites get no score.
+- `GET /api/providers`: session-authenticated provider status with configured booleans only, no key values. Key storage is server-only; no user BYOK storage.
+- Workspace `/workspace/discovery` and `/workspace/connections` pages with nav entries. Discovery saves candidates through `/api/leads/add-manual`; Connections shows provider state, setup secret names, and cost notes.
+- `tests/test_pass4.mjs` (37 checks); added to `ci.yml` and `deploy-worker.yml`.
+- `docs/pass4/` report set (14 files).
+
+### Fixed
+
+- `auditExternal` always returned `html: ""` due to a block-scope bug; live `/api/sandbox`, `/api/leads/add-manual`, and discovery audits now receive fetched HTML and produce evidence-backed findings. Existing suites pass unchanged.
+- Discovery finding merge no longer duplicates scored and audit equivalents.
+
+### Verification and archive
+
+- Worker unit 10/10; e2e 396/396; staging security 39/39; remediation 40/40; Pass 4 37/37; frontend integration 37/37; frontend unit 24/24; production build passed; Python legacy 58/58; TUI 77/77; local staging 19/19; CLI bundle 57 files verified; `sh -n install.sh` exit 0; Chromium browser probe 23/23 with axe 0 on Discovery and Connections.
+- Final archive: `rentasweep-v1.1.2-pass4.zip` with `.sha256` sidecar. Pass 3 archive `rentasweep-v1.1.2-rc-certified.zip` is unchanged. Decision: Ready with owner blockers; no production deploy.
+
 ## 2026-12-20 - Pass 3 independent release certification (v1.1.2)
 
 ### Security and behavior fixes found by the independent audit
@@ -35,7 +73,7 @@ Only behavior, contract, documentation, and release-relevant changes are listed.
 
 ### Frontend and public metadata
 
-- Public `/next/` is indexable: `robots=index,follow`, description, canonical `/next/`, Open Graph and Twitter tags, `/og-card.png`, `/icon.svg` favicon, and `/manifest.json`. Workspace HTML stays `noindex`.
+- Public `/` is indexable: `robots=index,follow`, description, canonical `/`, Open Graph and Twitter tags, `/og-card.png`, `/icon.svg` favicon, and `/manifest.json`. Workspace HTML stays `noindex`.
 - `cloudflare_app/public/manifest.json` lists `/icon.svg`, `/icon-192.png`, and `/icon-512.png`.
 - Stripped embedded C2PA metadata from `logo.svg`, `logo-lockup.svg`, `icon.svg`, and `og-card.svg`. Rendered `og-card.png` (1200x630, 20 KB) from `og-card.svg` with headless Chromium and checked it visually. Added `docs/design-system/brand_assets.md`.
 - Changelog now includes the current `v1.1.2` entry plus descriptions in the new site and legacy HTML.
@@ -88,3 +126,12 @@ Only behavior, contract, documentation, and release-relevant changes are listed.
 - Phase 1 React/Vite/TS frontend integrated with real build (`npm ci`, `tsc --noEmit`, Vite).
 - Fixed BUG-01 status partial update, BUG-02 768 px header overflow, BUG-04 findings parser, BUG-05 brand accessible name, BUG-06 DNC dedupe, BUG-08 month formatting, BUG-09 device name and device id, BUG-10 mobile header spacing, N-01 device list `device_id`.
 - Fixed real React 18 ref typing build blocker and local dev server multi-`Set-Cookie` forwarding.
+
+## Pass 4 final delivery (2026-12-20, archive `rentasweep-v1.1.2-pass4-final.zip`)
+
+- Canonical frontend migration (partly superseded 2026-12-21: legacy frontend, redirects and hash compatibility removed): React app at `/` and `/workspace/*`; `/next/*` and legacy `*.html` redirect 301; hash URL and magic-link compatibility; `/device` and `/workspace/device`; legacy pages in `legacy_frontend/public/`; `NEW_FRONTEND_ENABLED` removed; Vite base `/` into `cloudflare_app/public/` (`assets/app-C0yZ50tj.css`, `app-BoXpzMWf.js`, `site-B4cn8xcb.js`, `workspace-SPYm55sA.js`); `html_assets.js` exports only `hqHtml`, `notFoundHtml`, `staticAssets`; Wrangler/dev/verify tooling and docs updated.
+- Audit fixes: `auditExternal` already returned HTML from the original Pass 4 fix; `stale_copyright` now parses all `20xx` years and flags max year < 2024. Added `tests/test_html_audit.mjs` 16/16 fixtures.
+- Discovery hardening: `null`/array body -> 400; per-candidate audit failure -> `unreachable` fallback; timeout/malformed/empty-first/partial provider fallbacks tested. `tests/test_pass4.mjs` 51/51.
+- Connections displays server `modes` and `user_keys_supported`; no key values.
+- Tests: Worker 10/10; e2e 394/394; staging security 39/39; remediation 40/40; Pass 4 51/51; HTML audit 16/16; frontend integration 57/57; frontend unit 24/24; Python 58/58; TUI 77/77; staging 21/21; CLI bundle 57 files verified; `sh -n install.sh` exit 0; browser probe 48/48.
+- Final archive `rentasweep-v1.1.2-pass4-final.zip` + `.sha256`; previous `rentasweep-v1.1.2-pass4.zip` and Pass 3 archive unchanged. Decision: Ready with owner blockers; no production deploy.
