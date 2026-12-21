@@ -2,17 +2,28 @@
 
 Legend: YES = observed with evidence; PARTIAL = some paths verified; NO = not verified; BLOCKED = external dependency; FIXTURES = synthetic local data; LOCAL-STAGING = real Worker + SQLite D1 shim, not Cloudflare.
 
-Last updated: 2026-12-20, independent certification pass. Full evidence is in `docs/quality/independent_release_audit_v1.1.2.md`.
+Last updated: 2026-12-20, Pass 4. Full evidence is in `docs/pass4/PASS4_QA_ACCEPTANCE_MATRIX.md` and `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md`; Pass 3 evidence remains in `docs/quality/independent_release_audit_v1.1.2.md`.
+
+## Pass 4 additions
+
+| Criterion | Implemented | Tested locally | Tested staging | Production | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Web discovery by location and category | YES | YES (mocked providers 37/37; real browser request recorded honest DuckDuckGo 403 failure; Save/quota/dedupe tested) | NO (blocked) | NO | `tests/test_pass4.mjs`, browser probe 23/23 |
+| Discovery job persistence and owner scoping | YES | YES (jobs table queued/running/completed/failed; other user 404; recent runs persist) | NO | NO | `tests/test_pass4.mjs`, browser probe |
+| Provider waterfall and status | YES | YES (Serper -> SerpApi -> DuckDuckGo mocked; `/api/providers` booleans only; Connections page) | NO | NO | `tests/test_pass4.mjs`, browser probe |
+| Live audit HTML findings | YES | YES (`auditExternal` scope fix; discovery and add-manual produce evidence findings) | NO | NO | `tests/test_pass4.mjs`, existing suites |
+| CSV/XLSX/JSON exports (Pass 4 rerun) | YES | NOT RE-RUN in Pass 4; unchanged since Pass 3 parsed evidence | NO | NO | Pass 3 parsed check retained |
+
 
 ## Public experience
 
 | Criterion | Implemented | Tested locally | Tested staging | Production | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | Landing page loads and navigation works | YES | YES (Chromium headless shell, 2026-12-20) | NO (blocked) | NO | Browser probe 53/53: landing loaded, 0 overflow at 1440/768/390/360, axe 0 |
-| Public metadata and SEO | YES | YES (local staging, Chromium) | NO | NO | `/next/` has `robots=index,follow`, description, canonical `/next/`, OG/Twitter image `/og-card.png`; workspace stays `noindex` |
+| Public metadata and SEO | YES | YES (local staging, Chromium) | NO | NO | Canonical `/` has `robots=index,follow`, description, canonical `/`, OG/Twitter image `/og-card.png`; workspace stays `noindex`; workspace stays `noindex` |
 | Pricing matches `/api/config` | YES | PARTIAL (API/config tested, browser pre-fix) | NO | NO | `useSession`/`prices`, e2e config checks |
 | Docs page lists real install/CLI commands | YES | YES (local staging, Chromium) | NO | NO | Docs text checks for `install.ps1`, `export --format xlsx`, `rentasweep --doctor`; axe 0 |
-| Changelog shows current entries | YES | YES (local staging, Chromium) | NO | NO | Current `v1.1.2` entry renders on `/next/#/changelog` |
+| Changelog shows current entries | YES | YES (local staging, Chromium) | NO | NO | Current `v1.1.2` entry renders on `/changelog` |
 | Auth links and signup truth when email off | YES | YES (local staging, Chromium) | NO | NO | Header hides Log in/Create account; landing shows unavailable note; signup disabled with truthful banner |
 | Signup with email provider and verification | YES | FIXTURES + mocked provider only | BLOCKED | BLOCKED | E2E pending signup, no cookie, verify activation, provider 503 gives 502 `EMAIL_SEND_FAILED`; live delivery NOT-VERIFIED |
 | CLI discovery, install commands, and downloads | YES | PARTIAL (source bundle + Linux install test) | NO | NO | `tools/package_cli.py`, install smoke test; public release `v1.0.1` needs refresh |
@@ -90,3 +101,14 @@ Last updated: 2026-12-20, independent certification pass. Full evidence is in `d
 ## Release decision
 
 Status: **B. RELEASE CANDIDATE READY WITH EXPLICIT OWNER BLOCKERS** (independent certification audit, 2026-12-20). The source candidate and local staging behavior pass the full suite, an independent 54-check security probe, a 53-check Chromium browser/accessibility probe, and parsed export checks across every export path. Eight defects from the prior report were fixed and covered by regression tests. Production is NOT launch-ready until the owner closes Cloudflare staging, real email delivery, real Windows/Termux/macOS checks, GitHub release publishing, and production approval. Do not promote to production before those are closed.
+
+## Pass 4 final status (2026-12-20)
+
+| Area | Implemented | Verified locally | Externally verified | Production approved | Evidence / notes |
+| --- | --- | --- | --- | --- | --- |
+| Canonical React app at root (`/`, `/workspace/*`), legacy frontend removed | YES | YES (local Chromium, 48/48; integration 57/57) | NO | NO | Root landing/docs/auth/workspace; retired paths return branded 404; one broadcast UI |
+| Discovery hardened (empty/failure/timeout/partial/duplicate/DNC/quota/tenant/validation) | YES | YES (`test_pass4.mjs` 51/51, HTML audit 16/16) | NO (live providers blocked) | NO | DuckDuckGo HTTP 403 in sandbox; Serper/SerpApi keys absent |
+| Connections truthfulness | YES | YES (browser + 51 tests) | NO | NO | Shows configured booleans, modes, server key boundary; no secret |
+| CLI parity and packaging | YES | YES (58/58, 77/77, 57-file bundle, `sh -n`) | NO (Windows/Termux/macOS blocked) | NO | No CLI code changed |
+| Legacy frontend removal | YES | YES (`legacy_frontend/` absent; retired URLs 404; earlier archives kept) | n/a | NO | No schema change |
+| Final archive | YES | YES (`rentasweep-v1.1.2-pass4-final.zip` extracted, diffed, SHA-256 sidecar) | n/a | NO | 15 reports; owner blockers documented |
