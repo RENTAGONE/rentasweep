@@ -82,18 +82,19 @@ function Cli() {
     <section className="panel stack" aria-labelledby="cli-h">
       <div>
         <h2 id="cli-h">Command line</h2>
-        <p className="secondary small">Discovery sweeps by place and niche run on your own machine and sync to this workspace.</p>
+        <p className="secondary small">Use the workspace Discovery page for server-side discovery, or run multi-lead sweeps on your own machine with the command line and sync them to this workspace.</p>
+        <div><a className="btn btn-primary" href="/workspace/discovery">Open Discovery</a></div>
       </div>
       <div className="stack-sm"><span className="small muted">macOS, Linux or Termux</span><div className="row"><code>curl -fsSL {origin}/install.sh | sh</code><CopyButton text={`curl -fsSL ${origin}/install.sh | sh`} /></div></div>
       <div className="stack-sm"><span className="small muted">Windows PowerShell</span><div className="row"><code>irm {origin}/install.ps1 | iex</code><CopyButton text={`irm ${origin}/install.ps1 | iex`} /></div></div>
-      <p className="small secondary">Then run <code>rentasweep login</code> and approve the code on the <a href="/next/#/device">device page</a>.</p>
+      <p className="small secondary">Then run <code>rentasweep login</code> and approve the code on the <a href="/device">device page</a>.</p>
     </section>
   );
 }
 
 function Referrals() {
   const { data, loading, error, reload } = useLoad(() => getReferrals(), []);
-  const link = data?.code ? `${window.location.origin}/next/#/signup?ref=${encodeURIComponent(data.code)}` : "";
+  const link = data?.code ? `${window.location.origin}/signup?ref=${encodeURIComponent(data.code)}` : "";
   return (
     <section className="panel stack" aria-labelledby="ref-h">
       <h2 id="ref-h">Referrals</h2>
