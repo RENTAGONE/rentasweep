@@ -134,7 +134,7 @@ function Preview() {
               <div className="skel" style={{ height: 12, width: 24 }} />
               <span className={`badge ${["badge-critical", "badge-amber", "badge-green"][i]}`}>{["Critical", "Amber", "Green"][i]}</span>
             </div>
-            <span className="small secondary">{["DIRECT MOBILE \u2014 WhatsApp Ready", "RECEPTION / LANDLINE \u2014 Call Only", "Contact route not verified"][i]}</span>
+            <span className="small secondary">{["DIRECT MOBILE: WhatsApp Ready", "RECEPTION / LANDLINE: Call Only", "Contact route not verified"][i]}</span>
             <div className="skel" style={{ height: 12, width: "60%" }} />
           </div>
         ))}
@@ -148,6 +148,7 @@ export function Landing() {
   const auditInput = useRef<HTMLInputElement>(null);
   const pro = config?.prices?.PRO;
   const agency = config?.prices?.AGENCY;
+  const canSignup = config?.email_auth_enabled !== false;
   const focusAudit = () => {
     document.getElementById("audit")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     auditInput.current?.focus({ preventScroll: true });
@@ -161,9 +162,10 @@ export function Landing() {
             RentaSweep audits a business website, scores its Conversion Friction, and helps you prepare outreach backed by findings you can show.
           </p>
           <div className="hero-cta">
-            <Link to="/signup" className="btn btn-primary btn-lg">Create account</Link>
+            {canSignup ? <Link to="/signup" className="btn btn-primary btn-lg">Create account</Link> : null}
             <Button size="lg" icon="scan" onClick={focusAudit}>Audit a website</Button>
           </div>
+          {!canSignup && config ? <p className="small secondary">Account creation is unavailable because email verification is not configured on this deployment. The public website audit still works.</p> : null}
         </div>
         <Preview />
       </section>
