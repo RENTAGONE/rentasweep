@@ -79,7 +79,7 @@ def walk_files(base):
     # Vendored dependencies are not our source. Skip them so the style rules
     # apply to the code we ship, not to third party changelogs.
     for folder, dirs, files in os.walk(base):
-        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__", ".wrangler")]
+        dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__", ".wrangler", ".staging")]
         for name in files:
             yield os.path.join(folder, name)
 
@@ -565,8 +565,10 @@ class TestWorkerSource(unittest.TestCase):
         self.assertIn("open ", shell)
         self.assertNotIn("apt-get", shell)
         self.assertNotIn("pkg ", shell)
-        self.assertIn("rentasweep.exe", ps1)
-        self.assertIn("rsw.exe", ps1)
+        self.assertIn("rentasweep-client.tar.gz", ps1)
+        self.assertIn("rentasweep.cmd", ps1)
+        self.assertIn("rentagone.cmd", ps1)
+        self.assertNotIn("rentasweep-windows-x64.exe", ps1)
 
 
 class TestPortalContract(unittest.TestCase):
