@@ -63,9 +63,8 @@ if (existsSync(packsFile)) {
 
 const env = {
   DB: makeD1(db),
-  LATEST_VERSION: "1.0.0",
-  PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN || "",
-  NEW_FRONTEND_ENABLED: process.env.NEW_FRONTEND_ENABLED || "false",
+  LATEST_VERSION: "1.1.2",
+  PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN || "http://localhost:" + port,
   ASSETS: {
     async fetch(input) {
       const request = new Request(input);
@@ -90,6 +89,8 @@ const env = {
   PAYMENTS_ENABLED: "true",
   PUBLIC_SIGNUP_ENABLED: "true",
   EMAIL_AUTH_ENABLED: "false",
+  SERPER_API_KEY: process.env.SERPER_API_KEY || "",
+  SERPAPI_API_KEY: process.env.SERPAPI_API_KEY || "",
 };
 
 const TYPES = {
@@ -104,28 +105,19 @@ const TYPES = {
   ".xml": "application/xml; charset=utf-8",
 };
 
-const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/workspace/device", "/hq", "/hq.html", "/admin", "/admin.html"]);
+const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/hq", "/hq.html", "/admin", "/admin.html"]);
+const PUBLIC_APP_PATHS = new Set(["/", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/index.html"]);
 
 function isWorkerPath(pathname) {
   return pathname.startsWith("/api/") || pathname.startsWith("/p/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
-    pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname === "/workspace" || pathname.startsWith("/workspace/") ||
-    pathname === "/next" || pathname === "/next/";
+    PUBLIC_APP_PATHS.has(pathname) || pathname.endsWith(".html") ||
+    pathname === "/robots.txt" || pathname === "/sitemap.xml" || pathname === "/workspace" || pathname.startsWith("/workspace/");
 }
 
-const CLEAN_PAGES = {
-  "/login": "/login.html", "/signup": "/signup.html", "/verify": "/verify.html",
-  "/logout": "/logout.html", "/device": "/device.html", "/workspace": "/workspace.html",
-  "/hq": "/hq.html", "/docs": "/docs.html", "/changelog": "/changelog.html",
-  "/status": "/status.html", "/privacy": "/privacy.html", "/terms": "/terms.html",
-  "/404": "/404.html", "/500": "/500.html", "/offline": "/offline.html",
-};
-
 function staticFile(pathname) {
-  const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/ , "");
   let target = pathname;
   if (pathname === "/") target = "/index.html";
-  else if (CLEAN_PAGES[pathname]) target = CLEAN_PAGES[pathname];
-  const resolved = join(publicDir, target === "/" ? "index.html" : target.replace(/^\//, ""));
+  const resolved = join(publicDir, target.replace(/^\//, ""));
   if (!resolved.startsWith(publicDir)) return null;
   if (existsSync(resolved) && statSync(resolved).isFile()) return resolved;
   return null;
@@ -164,17 +156,6 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // Clean URL redirects
-    if (url.pathname === "/app" || url.pathname === "/app.html") {
-      res.writeHead(301, { location: "/workspace" });
-      res.end();
-      return;
-    }
-    if (url.pathname === "/admin" || url.pathname === "/admin.html") {
-      res.writeHead(301, { location: "/hq" });
-      res.end();
-      return;
-    }
     const file = staticFile(url.pathname);
     if (!file) {
       // Custom 404
