@@ -1,6 +1,7 @@
 """Device pairing and the signed session round trip."""
 
 import platform
+import socket
 import time
 import urllib.parse
 
@@ -21,7 +22,12 @@ def approval_url(base_url, user_code):
 
 
 def start_pairing(api, device_id):
-    data = api.post("/api/auth/device/start", {"device_id": device_id, "os_info": os_info()})
+    host = (socket.gethostname() or "device").strip()[:40]
+    data = api.post("/api/auth/device/start", {
+        "device_id": device_id,
+        "os_info": os_info(),
+        "device_name": ("RentaSweep CLI on " + host)[:60],
+    })
     for key in ("device_code", "user_code"):
         if not data.get(key):
             raise ApiError("INTERNAL", "pairing response is missing " + key, 200, None, data)
