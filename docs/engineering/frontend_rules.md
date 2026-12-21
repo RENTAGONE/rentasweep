@@ -2,7 +2,7 @@
 
 ## 1. Structure
 
-- Entry points: `frontend/src/site.tsx` (public/auth, hash router, base `/next/`) and `frontend/src/workspace.tsx` (app, history router, base `/workspace`).
+- Entry points: `frontend/src/site.tsx` (public/auth, history router at canonical `/`) and `frontend/src/workspace.tsx` (app, history router at `/workspace/*`). The Worker serves `public/index.html` for public/auth routes and `/workspace/device`, and `public/workspace/index.html` for other `/workspace/*` routes. Retired `/next*`, `/app*` and old legacy `*.html` paths return the branded 404; the legacy frontend is removed.
 - Shared code lives in `api/`, `lib/`, `state/`, `ui/`, and `styles/`. Feature screens live in `features/site/` and `features/app/`.
 - All HTTP goes through `api/client.ts` and `api/endpoints.ts`. All response types live in `api/types.ts` and must match real Worker JSON, including JSON-string fields such as `defect_flags_json` and `payload_json`.
 - Icons come from `ui/Icon.tsx`. Shared controls come from `ui/kit.tsx`. Extend an existing component before adding a duplicate.
@@ -45,7 +45,7 @@
 
 ## 6. Build rules
 
-- Run `cd frontend && npm test` and `npm run build` for any frontend change. `npm run build` runs `tsc --noEmit` and writes `cloudflare_app/public/next/`.
-- Commit rebuilt `public/next/` assets only with the source that produced them. Do not hand-edit hashed assets.
+- Run `cd frontend && npm test` and `npm run build` for any frontend change. `npm run build` runs `tsc --noEmit`, `scripts/clean-build.mjs`, and writes `cloudflare_app/public/` (`index.html`, `workspace/index.html`, `assets/*`).
+- Commit rebuilt `cloudflare_app/public/` shells and `assets/` only with the source that produced them. Do not hand-edit hashed assets, and keep `hq.html`, `404.html` and shared Worker assets in `public/`. Do not add a second frontend or old HTML pages back.
 - Keep `frontend/package-lock.json` in sync with `package.json`. Do not upgrade dependencies as part of an unrelated fix.
 - Frontend tests use Node's built-in test runner on TypeScript files. Add focused tests for pure helpers under `frontend/tests/`.
