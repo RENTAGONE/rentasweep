@@ -222,6 +222,46 @@ const nowMs = Date.now();
     body: { webhook_url: "https://hooks.example.invalid/free" },
   });
   check("BE-24 FREE cannot set a webhook URL", freeHook.status === 403 && (await freeHook.json()).code === "TIER_LOCKED", String(freeHook.status));
+  const freeProfile = await request(env, "/api/agency/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: freeCookie },
+    body: { agency_name: "Free Hijack" },
+  });
+  const freeProfileRow = db.prepare("SELECT agency_name FROM users WHERE email = ?").get(freeEmail);
+  check("BE-24 FREE cannot use the agency profile route", freeProfile.status === 403 && (await freeProfile.json()).code === "TIER_LOCKED" && freeProfileRow.agency_name === "", JSON.stringify({ status: freeProfile.status, row: freeProfileRow }));
+
+  const proEmail = "be24pro_" + nowMs + "@staging.rentasweep.invalid";
+  addUser(proEmail, "PRO", "member");
+  const proCookie = await cookieFor(proEmail);
+  const proBrand = await request(env, "/api/agency/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: proCookie },
+    body: { agency_name: "PRO Branding", agency_contact: "pro@example.invalid", booking_url: "https://cal.example.invalid/pro" },
+  });
+  const proBrandRow = db.prepare("SELECT agency_name, api_key_hash FROM users WHERE email = ?").get(proEmail);
+  check("S-01 PRO can save Proof Card branding fields", proBrand.status === 200 && proBrandRow.agency_name === "PRO Branding", JSON.stringify(proBrandRow));
+  db.prepare("UPDATE users SET webhook_url = ? WHERE email = ?").run("https://legacy-hook.example.invalid/p", proEmail);
+  const proClear = await request(env, "/api/agency/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: proCookie },
+    body: { webhook_url: "" },
+  });
+  const proClearRow = db.prepare("SELECT webhook_url FROM users WHERE email = ?").get(proEmail);
+  check("S-01 PRO can clear an old webhook URL", proClear.status === 200 && proClearRow.webhook_url === "", JSON.stringify({ status: proClear.status, row: proClearRow }));
+  const proHook = await request(env, "/api/agency/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: proCookie },
+    body: { webhook_url: "https://hooks.example.invalid/pro" },
+  });
+  const proHookRow = db.prepare("SELECT webhook_url FROM users WHERE email = ?").get(proEmail);
+  check("S-01 PRO cannot set a new webhook URL", proHook.status === 403 && (await proHook.json()).code === "TIER_LOCKED" && proHookRow.webhook_url === "", JSON.stringify({ status: proHook.status, row: proHookRow }));
+  const proRotate = await request(env, "/api/agency/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: proCookie },
+    body: { rotate_api_key: true },
+  });
+  const proRotateRow = db.prepare("SELECT api_key_hash FROM users WHERE email = ?").get(proEmail);
+  check("S-01 PRO cannot rotate an agency API key and gets no silent success", proRotate.status === 403 && (await proRotate.json()).code === "TIER_LOCKED" && !proRotateRow.api_key_hash, JSON.stringify({ status: proRotate.status, row: proRotateRow }));
 }
 
 // ---------------------------------------------------------------- BE-26
