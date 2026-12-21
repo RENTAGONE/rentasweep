@@ -150,5 +150,15 @@ check("request signature excludes the signature field", () => {
   assert.equal(body.signature, "abc");
 });
 
+check("CSV export neutralizes formula cells and keeps phone numbers", () => {
+  assert.equal(__test.csvCell("=1+1"), "'=1+1");
+  assert.equal(__test.csvCell("-2+3"), "'-2+3");
+  assert.equal(__test.csvCell("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+  assert.equal(__test.csvCell("+1+1"), "'+1+1");
+  assert.equal(__test.csvCell("+880 1712-345678"), "+880 1712-345678");
+  assert.equal(__test.csvCell("+1 (555) 123-4567"), "+1 (555) 123-4567");
+  assert.equal(__test.csvCell("normal value"), "normal value");
+});
+
 console.log("");
 console.log("worker tests passed: " + passed);
