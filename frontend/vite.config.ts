@@ -2,16 +2,18 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 
-// Output stays under /next/ in the Worker public folder so the legacy landing
-// page and workspace remain untouched (owner decisions D1 and D4). Files are
-// content-hashed, so a rebuilt frontend never serves stale assets, and the
-// entry HTML is served by the Worker, not cached by the service worker.
+// Canonical build: the public React site is served from the site root and the
+// React workspace from /workspace/*. Output goes directly into the Worker
+// public folder with content-hashed assets under /assets/. emptyOutDir stays
+// false so shared files (hq.html, 404.html, icons, manifest, legacy ui.js and
+// styles.css used by /hq) are not deleted; scripts/clean-build.mjs removes
+// only the previous React outputs before each build.
 export default defineConfig({
-  base: "/next/",
+  base: "/",
   plugins: [react()],
   build: {
-    outDir: resolve(__dirname, "../cloudflare_app/public/next"),
-    emptyOutDir: true,
+    outDir: resolve(__dirname, "../cloudflare_app/public"),
+    emptyOutDir: false,
     target: "es2020",
     sourcemap: false,
     rollupOptions: {
