@@ -1,3 +1,5 @@
+> Historical Pass 4 Phase 1 record (2026-12-19/20). References to `/next/`, legacy pages in `legacy_frontend/` and `NEW_FRONTEND_ENABLED` below describe the pre-migration state and no longer match the delivered app. Current canonical behavior: React at `/` and `/workspace/*`; the legacy frontend is removed and retired `/next*`, `/app*` or old `*.html` URLs return the branded 404. Assets are in `cloudflare_app/public/assets/`. See `docs/pass4/PASS4_LEGACY_REMOVAL_REPORT.md`.
+
 # Independent Release Certification Audit - v1.1.2
 
 Date: 2026-12-20. Auditor role: independent pass after the reported Phase 1.1 fixes.
@@ -93,7 +95,7 @@ Environment: Linux container, Node v24.22.1, npm 11.19.1, Python 3.12.3; fronten
 | Frontend integration | `node tests/test_frontend_integration.mjs` | 35/35 passed | PASS |
 | Frontend unit | `npm test` (in `frontend/`) | 24/24 passed, 0 skipped | PASS |
 | Production build | `npm run build` (in `frontend/`) | Passed; assets `app-C0yZ50tj.css`, `site-JNbudcMO.js`, `workspace-EOiLJHrz.js`, `app-qXvLL-o1.js` | PASS |
-| Python legacy | `python3 -m unittest discover -s tests -p 'test_v7_1.py'` | 59/59 passed | PASS |
+| Python legacy | `python3 -m unittest discover -s tests -p 'test_v7_1.py'` | 58/58 passed | PASS |
 | Python TUI | `python3 -m unittest discover -s client_v7_1/tests -p 'test_rentasweep_tui.py'` | 77/77 passed | PASS |
 | Staging verification | `node tools/seed_staging.mjs` then `node tools/verify_staging.mjs` | 19/19 passed | PASS (local staging) |
 | CLI bundle | `python3 tools/package_cli.py --out /tmp/rc-cli.tar.gz --verify` | 57 files, verified `RentaSweep CLI 1.0.0 (python)` | PASS |
