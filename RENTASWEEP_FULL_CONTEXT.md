@@ -271,7 +271,7 @@ Serving order in `worker.js` `handleFetch`:
 
 1. `ensureSchema(env)` runs on every request (memoized per isolate and DB binding).
 2. `OPTIONS` returns CORS preflight `204`.
-3. Redirects: `/app.html` and `/app` -> `301 /workspace`; `/admin.html` and `/admin` -> `301 /hq`.
+3. Pass 4 finalization: `/app.html` and `/app` redirect removed (branded 404; use `/workspace`). `/admin.html` and `/admin` keep the OWNER check and 301 to `/hq`.
 4. `/workspace/device` serves `pageHtml["/device"]` with status `200` and `content-type: text/html; charset=utf-8`.
 5. `GET /p/*` goes to `handleProofCard`.
 6. `/install.sh` and `/install.ps1` are served from generated installer assets with `__DOWNLOAD_BASE__` replaced by `env.DOWNLOAD_BASE` or the default GitHub Releases base.
@@ -320,8 +320,8 @@ It seeds `country_packs` from the packs file when present. It uses development p
 | GET | `/404` | Serves `pageHtml["/404"]`, 200 HTML |
 | GET | `/500` | Serves `pageHtml["/500"]`, 200 HTML |
 | GET | `/offline` | Serves `pageHtml["/offline"]`, 200 HTML |
-| GET | `/app`, `/app.html` | 301 redirect to `/workspace` |
-| GET | `/admin`, `/admin.html` | 301 redirect to `/hq` |
+| GET | `/app`, `/app.html` | Removed in Pass 4 finalization: branded 404 (use `/workspace`) |
+| GET | `/admin`, `/admin.html` | OWNER session required; redirect 301 to `/hq`; non-owners get cloaked 404 |
 | GET | `/p/:proof_id` | Server-rendered proof card; 200, 403 if owner suspended, 404 if not found |
 | GET | `/install.sh` | Generated shell installer, 200 `text/x-shellscript; charset=utf-8` |
 | GET | `/install.ps1` | Generated PowerShell installer, 200 `text/plain; charset=utf-8` |
