@@ -49,8 +49,8 @@ export function Overview() {
 
       {newAccount && !dismissed ? (
         <Banner tone="info" title="Get your first lead into the workspace" actions={<Button onClick={dismiss}>Dismiss</Button>}>
-          1. Run a sweep from the command line, or add one lead by hand. 2. Open Leads and select a lead to see its Conversion Friction Score and findings. 3. Check the contact route (direct mobile or reception) before you reach out. 4. Generate a pitch template and copy it.
-          <div className="banner-actions"><Link to="/leads" className="btn">Open leads</Link><a className="btn" href="/next/#/docs">Command line setup</a></div>
+          1. Run discovery by location and category, run a sweep from the command line, or add one lead by hand. 2. Open Leads and select a lead to see its Conversion Friction Score and findings. 3. Check the contact route (direct mobile or reception) before you reach out. 4. Generate a pitch template and copy it.
+          <div className="banner-actions"><Link to="/discovery" className="btn">Open discovery</Link><Link to="/leads" className="btn">Open leads</Link><a className="btn" href="/docs">Command line setup</a></div>
         </Banner>
       ) : null}
 
@@ -93,8 +93,8 @@ export function Overview() {
       ) : null}
 
       {newAccount ? (
-        <EmptyState icon="users" title="No leads yet" action={<div className="row"><Link to="/leads" className="btn btn-primary">Add a lead</Link><a className="btn" href="/next/#/docs">Run a sweep from the command line</a></div>}>
-          Leads appear here after a command line sweep syncs, or when you add one by hand. Nothing is shown until real data exists.
+        <EmptyState icon="users" title="No leads yet" action={<div className="row"><Link to="/discovery" className="btn btn-primary">Run discovery</Link><Link to="/leads" className="btn">Add a lead</Link><a className="btn" href="/docs">Command line setup</a></div>}>
+          Leads appear here after a discovery run is saved, after a command line sweep syncs, or when you add one by hand. Nothing is shown until real data exists.
         </EmptyState>
       ) : null}
     </div>
