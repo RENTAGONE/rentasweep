@@ -86,7 +86,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
 
   const site = await request(env, "/next/");
   const siteBody = await site.text();
-  check("built public site served at /next/", site.status === 200 && siteBody.includes("<title>RentaSweep</title>") && siteBody.includes("/next/assets/"), String(site.status));
+  check("built public site served at /next/", site.status === 200 && siteBody.includes("<title>RentaSweep | Website audit and lead workspace</title>") && siteBody.includes('name="robots" content="index,follow"') && siteBody.includes('property="og:image" content="/og-card.png"') && siteBody.includes("/next/assets/"), String(site.status));
   check("built public site has HTML security headers", site.headers.get("content-security-policy") && site.headers.get("x-content-type-options") === "nosniff" && site.headers.get("x-frame-options") === "DENY" && site.headers.get("referrer-policy") === "no-referrer" && site.headers.get("cache-control") === "no-cache", JSON.stringify({ csp: Boolean(site.headers.get("content-security-policy")), cache: site.headers.get("cache-control") }));
 
   if (hashedMatch) {
