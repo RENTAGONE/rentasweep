@@ -111,9 +111,10 @@ fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 if [ -f "$SRC_DIR/client_v7_1/requirements.txt" ]; then
   "$VENV/bin/python" -m pip install --quiet -r "$SRC_DIR/client_v7_1/requirements.txt"
-else
-  "$VENV/bin/python" -m pip install --quiet "rich>=13.4,<15"
 fi
+# Always install the packages the CLI imports. Older release bundles listed
+# requests and openpyxl as optional comments only.
+"$VENV/bin/python" -m pip install --quiet "rich>=13.4,<15" "requests>=2.28" "openpyxl>=3.1"
 
 launcher="$BIN_DIR/rentasweep"
 cat > "$launcher" <<EOF
@@ -121,6 +122,9 @@ cat > "$launcher" <<EOF
 exec "$VENV/bin/python" "$CLI" "\$@"
 EOF
 chmod +x "$launcher"
+# Compatibility alias for older instructions. Do not install "rg": that name
+# belongs to ripgrep on many machines.
+ln -sf "$launcher" "$BIN_DIR/rentagone"
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
@@ -140,5 +144,6 @@ fi
 
 echo ""
 echo "Installed to $launcher"
-echo "Next: rentasweep --doctor"
-echo "Pair a device: rentasweep login"
+echo "Commands: rentasweep (alias: rentagone)"
+echo "Next: rentasweep login"
+echo "Then check the setup: rentasweep --doctor"
