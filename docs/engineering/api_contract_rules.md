@@ -38,4 +38,4 @@
 
 - Keep backwards-compatible aliases (`/api/ingest`, `/api/upgrade-requests`) unless an owner approves removal.
 - Do not remove `?email=` from signed CLI routes. Do not accept it as browser identity.
-- Do not break legacy pages while the new frontend rolls out. Legacy pages remain rollback and fallback.
+- Keep one canonical React frontend. The legacy HTML pages are removed; retired URLs return the branded 404. Do not add a second user-facing frontend.
