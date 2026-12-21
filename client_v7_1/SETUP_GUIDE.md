@@ -41,7 +41,7 @@ python rentasweep_cli.py
 ## 2. Pair and configure
 
 1. Run `rentasweep login`.
-2. Open the approval link it prints, or go to the device page (`/next/#/device` or `/device`) while signed in.
+2. Open the approval link it prints, or go to the device page (`/device`) while signed in.
 3. Enter the code shown in your terminal and approve it.
 
 Signing API calls needs the HMAC secret that came with your account. You can pass it with `--hmac-secret`, set `RENTASWEEP_HMAC_SECRET`, or enter it when prompted and choose to save it to the local config file (mode 0600).
