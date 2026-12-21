@@ -11,7 +11,7 @@ interface NavItem { to: string; label: string; icon: IconName; show: boolean }
 
 function Brand() {
   return (
-    <Link to="/overview" className="brand" aria-label="RentaSweep workspace">
+    <Link to="/overview" className="brand">
       <span className="brand-mark" aria-hidden="true">R</span>
       <span>RentaSweep</span>
     </Link>
@@ -35,7 +35,7 @@ function AccountMenu() {
     <div className="account-menu" ref={root}>
       <button type="button" className="btn btn-ghost" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="user" />
-        <span className="truncate" style={{ maxWidth: 160 }}>{me?.account?.name || me?.email}</span>
+        <span className="truncate account-name">{me?.account?.name || me?.email}</span>
         <Icon name="down" size={16} />
       </button>
       {open ? (
