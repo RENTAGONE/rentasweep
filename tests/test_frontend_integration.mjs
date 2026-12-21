@@ -1,13 +1,14 @@
-// BE-08 frontend integration test: built assets, app shell, CSP and preserved
-// legacy routes, using the Worker and a local ASSETS binding shim.
+// Canonical frontend integration test: the React public site and workspace are
+// served from the site root and /workspace/*, the legacy frontend is removed,
+// and owner/API routes are unchanged.
 //
 //   node tests/test_frontend_integration.mjs
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../cloudflare_app/src/worker.js";
-import { workspaceHtml, pageHtml } from "../cloudflare_app/src/html_assets.js";
+import { hqHtml } from "../cloudflare_app/src/html_assets.js";
 import { makeD1, openDatabase } from "./lib/d1_sqlite.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -74,36 +75,58 @@ async function request(targetEnv, path, options = {}) {
   );
 }
 
-const siteHtmlPath = join(publicDir, "next", "index.html");
-const shellHtmlPath = join(publicDir, "next", "workspace", "index.html");
-check("Vite spike build output exists", existsSync(siteHtmlPath) && existsSync(shellHtmlPath), siteHtmlPath);
+const siteHtmlPath = join(publicDir, "index.html");
+const shellHtmlPath = join(publicDir, "workspace", "index.html");
+check("canonical Vite build output exists", existsSync(siteHtmlPath) && existsSync(shellHtmlPath), siteHtmlPath);
 
 if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const siteHtml = readFileSync(siteHtmlPath, "utf8");
   const shellHtml = readFileSync(shellHtmlPath, "utf8");
-  const hashedMatch = siteHtml.match(/\/next\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.(?:js|css)/);
-  check("public build references hashed assets", Boolean(hashedMatch), siteHtml.slice(0, 200));
+  const hashedMatch = siteHtml.match(/\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.(?:js|css)/);
+  check("public build references hashed root assets", Boolean(hashedMatch) && !siteHtml.includes("/next/"), siteHtml.slice(0, 240));
+  check("public build keeps canonical, robots and OG metadata", siteHtml.includes('rel="canonical" href="/"') && siteHtml.includes('name="robots" content="index,follow"') && siteHtml.includes('property="og:image" content="/og-card.png"'));
+  check("workspace build references hashed root assets", shellHtml.includes("/assets/") && shellHtml.includes('name="robots" content="noindex"') && !shellHtml.includes("/next/"), shellHtml.slice(0, 240));
 
-  const site = await request(env, "/next/");
-  const siteBody = await site.text();
-  check("built public site served at /next/", site.status === 200 && siteBody.includes("<title>RentaSweep | Website audit and lead workspace</title>") && siteBody.includes('name="robots" content="index,follow"') && siteBody.includes('property="og:image" content="/og-card.png"') && siteBody.includes("/next/assets/"), String(site.status));
-  check("built public site has HTML security headers", site.headers.get("content-security-policy") && site.headers.get("x-content-type-options") === "nosniff" && site.headers.get("x-frame-options") === "DENY" && site.headers.get("referrer-policy") === "no-referrer" && site.headers.get("cache-control") === "no-cache", JSON.stringify({ csp: Boolean(site.headers.get("content-security-policy")), cache: site.headers.get("cache-control") }));
+  const home = await request(env, "/");
+  const homeBody = await home.text();
+  check("canonical public site is served at /", home.status === 200 && homeBody === siteHtml && homeBody.includes("<title>RentaSweep | Website audit and lead workspace</title>"), String(home.status));
+  check("canonical public HTML has security headers", home.headers.get("content-security-policy") && home.headers.get("x-content-type-options") === "nosniff" && home.headers.get("x-frame-options") === "DENY" && home.headers.get("referrer-policy") === "no-referrer" && home.headers.get("cache-control") === "no-cache", JSON.stringify({ csp: Boolean(home.headers.get("content-security-policy")), cache: home.headers.get("cache-control") }));
 
   if (hashedMatch) {
     const asset = await request(env, hashedMatch[0]);
     const assetBody = await asset.text();
-    check("hashed Vite asset loads from ASSETS", asset.status === 200 && assetBody.length > 20 && String(asset.headers.get("content-type")).includes("javascript"), String(asset.status));
+    check("hashed Vite asset loads from ASSETS", asset.status === 200 && assetBody.length > 20 && /javascript|css/.test(String(asset.headers.get("content-type"))), String(asset.status));
     check("hashed asset is immutable-cached", asset.headers.get("cache-control") === "public, max-age=31536000, immutable", String(asset.headers.get("cache-control")));
+  }
+
+  // Real-path public routes all serve the same React entry.
+  const publicPaths = ["/index.html", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/workspace/device"];
+  let publicOk = true;
+  const publicDetail = [];
+  for (const p of publicPaths) {
+    const r = await request(env, p);
+    const body = await r.text();
+    if (r.status !== 200 || body !== siteHtml || r.headers.get("cache-control") !== "no-cache" || !r.headers.get("content-security-policy")) {
+      publicOk = false;
+      publicDetail.push(p + ":" + r.status);
+    }
+  }
+  check("all canonical public routes serve the React site shell with CSP", publicOk, publicDetail.join(", "));
+
+  // The legacy frontend and its compatibility redirects are removed. Retired
+  // URLs get the branded 404, with no redirect to a second frontend.
+  for (const p of ["/next", "/next/", "/next/workspace/leads", "/next/assets/whatever.js", "/login.html", "/workspace.html", "/docs.html", "/verify.html", "/app", "/app.html"]) {
+    const r = await request(env, p);
+    const body = await r.text();
+    check("retired URL is a branded 404 with no redirect: " + p, r.status === 404 && !r.headers.get("location") && body.includes("404") && Boolean(r.headers.get("content-security-policy")), String(r.status) + " " + r.headers.get("location"));
   }
 
   // The built apps must be wired to the real API, not a placeholder. Vite
   // shares one API chunk between the site and workspace entries.
-  const jsAssets = readFileSync(join(publicDir, "next", "index.html"), "utf8")
-    .concat(readFileSync(join(publicDir, "next", "workspace", "index.html"), "utf8"))
-    .match(/\/next\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.js/g) || [];
+  const jsAssets = siteHtml.concat(shellHtml).match(/\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.js/g) || [];
   const bundleSet = [...new Set(jsAssets)];
   const allJs = bundleSet.map((p) => {
-    const file = join(publicDir, p.replace(/^\/next\//, "next/"));
+    const file = join(publicDir, p.replace(/^\//, ""));
     return existsSync(file) ? readFileSync(file, "utf8") : "";
   }).join("\n");
   const missingEndpoints = [
@@ -113,33 +136,38 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
     "/api/leads/pitch", "/api/leads/hunt-owner", "/api/leads/export", "/api/leads/push-webhook", "/api/leads/test-webhook",
     "/api/dnc", "/api/agency/profile", "/api/branches/mint", "/api/branches/summary", "/api/referrals",
     "/api/upgrades/request", "/api/upgrades/mine", "/api/sandbox", "/api/config", "/api/health",
+    "/api/providers", "/api/discovery/jobs",
   ].filter((p) => !allJs.includes(p));
-  check("built bundles call the real API endpoints", bundleSet.length >= 2 && missingEndpoints.length === 0, "http " + bundleSet.join(",") + " missing " + missingEndpoints.join(","));
-  check("no frontend bundle calls the removed branch invite endpoint", !allJs.includes("/api/branches/members"), "branches/members");
+  check("built bundles call the real API endpoints", bundleSet.length >= 2 && missingEndpoints.length === 0, "js " + bundleSet.join(", ") + " missing " + missingEndpoints.join(","));
+  check("no frontend bundle calls the removed branch invite endpoint", !allJs.includes("/api/branches/members"));
+  check("no frontend bundle depends on the retired /next/ mount", !allJs.includes("/next/") && !allJs.includes("#/login") && !allJs.includes("#/docs"));
+  check("workspace bundle carries Discovery save and Connections copy", ["Run discovery", "Save to workspace", "Supported modes", "Browser-provided provider keys", "/api/discovery/jobs", "/api/providers", "/api/leads/add-manual"].every((m) => allJs.includes(m)));
 
-  // /workspace/* always serves the shell; /workspace follows the opt-in flag.
-  for (const tabPath of ["/workspace/overview", "/workspace/leads", "/workspace/tools", "/workspace/agency", "/workspace/account", "/workspace/leads/123"]) {
+  // /workspace and every workspace client route serve the React workspace shell.
+  for (const tabPath of ["/workspace", "/workspace/overview", "/workspace/discovery", "/workspace/leads", "/workspace/tools", "/workspace/connections", "/workspace/agency", "/workspace/account", "/workspace/leads/123"]) {
     const route = await request(env, tabPath);
     const routeBody = await route.text();
-    check("/workspace/* serves the application shell: " + tabPath, route.status === 200 && routeBody === shellHtml && Boolean(route.headers.get("content-security-policy")) && route.headers.get("cache-control") === "no-store", String(route.status));
+    check("/workspace shell serves: " + tabPath, route.status === 200 && routeBody === shellHtml && Boolean(route.headers.get("content-security-policy")) && route.headers.get("cache-control") === "no-store", String(route.status));
   }
 
-  const legacyWorkspace = await request(env, "/workspace");
-  const legacyBody = await legacyWorkspace.text();
-  check("/workspace keeps legacy HTML by default", legacyWorkspace.status === 200 && legacyBody === workspaceHtml, String(legacyWorkspace.status));
+  // /workspace/device keeps the CLI deep link and uses the public device screen.
+  const deviceRoute = await request(env, "/workspace/device?code=RS-1234");
+  const deviceBody = await deviceRoute.text();
+  check("/workspace/device keeps the device deep link on the React site", deviceRoute.status === 200 && deviceBody === siteHtml && deviceRoute.headers.get("cache-control") === "no-cache", String(deviceRoute.status));
+}
 
-  const nextEnv = { ...env, NEW_FRONTEND_ENABLED: "true" };
-  const newWorkspace = await request(nextEnv, "/workspace");
-  const newBody = await newWorkspace.text();
-  check("NEW_FRONTEND_ENABLED=true serves the shell at /workspace", newWorkspace.status === 200 && newBody === shellHtml, String(newWorkspace.status));
+// The legacy frontend is removed from the delivered product. Only the React
+// shells plus Worker-served hq.html, 404.html and shared assets remain.
+{
+  check("legacy_frontend directory is absent from the source tree", !existsSync(join(root, "legacy_frontend")));
+  const htmlFiles = readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort();
+  check("active public HTML is only index.html, workspace/index.html, hq.html and 404.html", JSON.stringify(htmlFiles) === JSON.stringify(["404.html", "hq.html", "index.html"]) && existsSync(join(publicDir, "workspace", "index.html")), htmlFiles.join(","));
+  const retired = ["index.html", "workspace.html", "login.html", "signup.html", "verify.html", "device.html", "docs.html", "status.html", "privacy.html", "terms.html", "changelog.html", "lists.js"].filter((f) => f !== "index.html" && existsSync(join(publicDir, f)));
+  check("obsolete legacy pages and lists.js are absent from public", retired.length === 0, retired.join(","));
 }
 
 // Preserved Worker routes.
 {
-  const device = await request(env, "/workspace/device?code=RS-1234");
-  const deviceBody = await device.text();
-  check("/workspace/device keeps the device page", device.status === 200 && deviceBody.includes("Approve a device"), String(device.status));
-
   const health = await request(env, "/api/health");
   const healthData = await health.json();
   check("API routing still works", health.status === 200 && healthData.ok === true && healthData.version === "1.1.2-staging", JSON.stringify(healthData));
@@ -156,8 +184,9 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const ownerCookie = "rs_session=" + owner.id + "." + (await __test.hmacHex(SECRET, owner.id + ":" + owner.token_version));
   const hqOwner = await request(env, "/hq", { headers: { cookie: ownerCookie } });
   const hqOwnerBody = await hqOwner.text();
-  check("/hq stays available to the OWNER session", hqOwner.status === 200 && hqOwnerBody.toLowerCase().includes("owner"), String(hqOwner.status));
+  check("/hq stays available to the OWNER session", hqOwner.status === 200 && hqOwnerBody === hqHtml && hqOwnerBody.toLowerCase().includes("owner"), String(hqOwner.status));
   check("/hq owner HTML has CSP", Boolean(hqOwner.headers.get("content-security-policy")) && hqOwner.headers.get("cache-control") === "no-store", String(hqOwner.headers.get("cache-control")));
+  check("owner HQ page keeps admin controls and no client secret", hqHtml.includes("feature_overrides") && hqHtml.includes("/api/admin/unlock") && !hqHtml.includes("x-admin-secret"));
 
   const proof = await request(env, "/p/seedpf78014");
   const proofBody = await proof.text();
@@ -167,28 +196,17 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
 
   const ui = await request(env, "/ui.js");
   const css = await request(env, "/styles.css");
-  check("legacy /ui.js and /styles.css remain served", ui.status === 200 && css.status === 200 && String(ui.headers.get("content-type")).includes("javascript") && String(css.headers.get("content-type")).includes("css"), JSON.stringify({ ui: ui.status, css: css.status }));
+  const lists = await request(env, "/lists.js");
+  const sw = await request(env, "/sw.js");
+  check("shared assets needed by /hq, 404 and the service worker remain served", ui.status === 200 && css.status === 200 && sw.status === 200 && String(ui.headers.get("content-type")).includes("javascript") && String(css.headers.get("content-type")).includes("css"), JSON.stringify({ ui: ui.status, css: css.status, sw: sw.status }));
+  check("retired lists.js is not served", lists.status === 404, String(lists.status));
 
   const missing = await request(env, "/definitely-missing-public-route");
   const missingBody = await missing.text();
   check("unknown public route still returns branded 404", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep") && Boolean(missing.headers.get("content-security-policy")), String(missing.status));
 
   const offline = join(publicDir, "offline.html");
-  check("offline fallback asset exists", existsSync(offline));
-
-  // Clean public routes and Worker-owned paths must resolve through the Worker.
-  const cleanPages = ["/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline"];
-  let cleanOk = true;
-  const cleanDetail = [];
-  for (const p of cleanPages) {
-    const r = await request(env, p);
-    if (r.status !== 200 || !String(r.headers.get("content-type")).includes("text/html") || !r.headers.get("content-security-policy")) {
-      cleanOk = false;
-      cleanDetail.push(p + ":" + r.status);
-    }
-    await r.text();
-  }
-  check("all clean public pages return 200 HTML with CSP", cleanOk, cleanDetail.join(", "));
+  check("offline fallback route is served by the React site shell", !existsSync(offline) && (await request(env, "/offline")).status === 200);
 
   const robots = await request(env, "/robots.txt");
   const robotsBody = await robots.text();
@@ -199,13 +217,18 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const installSh = await request(env, "/install.sh");
   const installBody = await installSh.text();
   check("Worker serves /install.sh", installSh.status === 200 && installBody.length > 50, String(installSh.status));
-  const appRedirect = await request(env, "/app");
-  check("/app redirects to /workspace", appRedirect.status === 301 && String(appRedirect.headers.get("location") || "").endsWith("/workspace"), String(appRedirect.status));
+}
 
-  // Legacy UI wiring after the BE-20/BE-21 contract change.
-  check("legacy invite UI no longer asks for otp_code or magic_url", !workspaceHtml.includes("otp_code") && !workspaceHtml.includes("magic_url") && workspaceHtml.includes("Invitation email sent to"), "workspace.html");
-  check("signup upgrade form creates the session before requesting an upgrade", pageHtml["/signup"].includes("/api/auth/signup") && pageHtml["/signup"].includes("/api/upgrades/request") && pageHtml["/signup"].includes("already has an account"), "signup.html");
-  check("signup page keeps the paid upgrade step after regeneration", pageHtml["/signup"].includes("RS.paymentRails") && pageHtml["/signup"].includes("referral_code") && pageHtml["/signup"].includes("AGENCY"), "signup.html");
+// Deployment configuration must send every canonical route through the Worker.
+{
+  for (const file of ["wrangler.toml", "wrangler.staging.toml"]) {
+    const toml = readFileSync(join(root, "cloudflare_app", file), "utf8");
+    const line = (toml.match(/run_worker_first = \[[^\n]+\]/) || [""])[0];
+    const required = ["\"/\"", "\"/login\"", "\"/signup\"", "\"/verify\"", "\"/docs\"", "\"/workspace\"", "\"/workspace/*\"", "\"/assets/*\"", "\"/hq\""];
+    check(file + " routes canonical pages and assets through the Worker", required.every((r) => line.includes(r)), line.slice(0, 160));
+    check(file + " no longer defines NEW_FRONTEND_ENABLED", !toml.includes("NEW_FRONTEND_ENABLED"));
+    check(file + " no longer routes retired /next or /app paths to the Worker", !line.includes('"/next') && !line.includes('"/app'));
+  }
 }
 
 if (process.exitCode) {
