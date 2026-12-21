@@ -1,8 +1,10 @@
-# RentaSweep Frontend Rebuild — Backend Verification & Integration Handoff
+# RentaSweep Frontend Rebuild - Backend Verification & Integration Handoff
+
+> Historical snapshot from 2026-12-19. Current behavior is tracked in `docs/TASK_TRACKER.md`, `docs/API_CONTRACT.md`, and `docs/quality/release_candidate_v1.1.2.md`. Items listed as open in this snapshot (signup verification, DNC delete, deploy trigger) have since changed in source.
 
 Date: 2026-12-19. Source archive: `rentasweep-v1.1.2-final.zip` (extracted to `repo/`). Working branch: `freebuff/5e57152988fded2a0f00c4c5` (workspace commit `b9b455a`, no git remote inside the archive).
 
-## 1. Stage 0 — Preserve and prepare: **Verified and passed** (cloud staging deploy: **Blocked**)
+## 1. Stage 0 - Preserve and prepare: **Verified and passed** (cloud staging deploy: **Blocked**)
 
 | Item | Result |
 | --- | --- |
@@ -15,9 +17,9 @@ Date: 2026-12-19. Source archive: `rentasweep-v1.1.2-final.zip` (extracted to `r
 | Frontend integration without production impact | Vite spike builds to `cloudflare_app/public/next/`; `/next/` and `/workspace/*` are additive; `/workspace` switches to the new shell only with `NEW_FRONTEND_ENABLED=true` (staging config). Legacy `/workspace.html`, `/ui.js`, `/styles.css` remain. |
 | Rollback workflow | Documented in `docs/STAGING.md`. Production deploy requires explicit approval; Cloudflare deployment rollback + additive schema only. |
 
-## 2. Stage 1 — Security: **Fixed and regression-tested**
+## 2. Stage 1 - Security: **Fixed and regression-tested**
 
-### BE-20 — Branch invitation account takeover: **Fixed and regression-tested**
+### BE-20 - Branch invitation account takeover: **Fixed and regression-tested**
 **Pre-fix reproduction (isolated staging DB + temporary copy of original handler; credentials not printed):**
 - Targeting an existing OWNER: `POST /api/branches/members` returned HTTP 200, `returnedOtp=true`, `returnedMagic=true`, magic URL used `/workspace?magic=`. DB changed `role: owner → rep`, `branch_id: null → 1`; `status` stayed active. The returned OTP verified at `/api/auth/verify` with HTTP 200 (session issued). **Account takeover confirmed.**
 - Targeting an existing suspended PRO account: returned HTTP 200 with credentials; `role: member → rep`, `branch_id: null → 1`, `status: suspended → active` (disabled flag stayed 1 so verify returned 403). Silent account reactivation/overwrite confirmed.
@@ -32,12 +34,12 @@ Date: 2026-12-19. Source archive: `rentasweep-v1.1.2-final.zip` (extracted to `r
 - `tests/test_staging_security.mjs` (39 checks): existing FREE/PRO/OWNER/branch-member/suspended targets → 409, unchanged rows, zero tokens, no credential in response, verification attempt fails; new-account invite → no credential to inviter, email goes to invitee, `/verify` magic link verifies into branch-scoped session, token is single-use; invalid/foreign/non-manager cases; suspended remains suspended; missing provider fails closed.
 - `tests/test_worker_e2e.mjs` updated branch-invite test (now 367 checks) uses a mock email provider and verifies the magic flow.
 
-### BE-21 — Invalid invitation magic URL: **Fixed and regression-tested**
+### BE-21 - Invalid invitation magic URL: **Fixed and regression-tested**
 - `handleBranchMembers` now builds `PUBLIC_ORIGIN + "/verify?magic=" + token + "&email=" + encodeURIComponent(email)` (also uses `request.url` origin fallback).
 - Verified end-to-end in `tests/test_staging_security.mjs` and `tests/test_worker_e2e.mjs`: email contains `/verify?magic=...`, token verifies at `/api/auth/verify` into a session, token cannot be reused. Old `/workspace?magic=` is asserted absent.
-- Do not expose an invitation UI until both fixes are verified — both now pass automated staging tests; cloud staging deploy is pending credentials.
+- Do not expose an invitation UI until both fixes are verified - both now pass automated staging tests; cloud staging deploy is pending credentials.
 
-## 3. Stage 2 — BE-01 Verified API contract: **Verified and passed** (full contract in `docs/API_CONTRACT.md`)
+## 3. Stage 2 - BE-01 Verified API contract: **Verified and passed** (full contract in `docs/API_CONTRACT.md`)
 
 Highlights from live read-only production checks + source + local staging:
 - `/api/auth/me` now exposes `capabilities` (BE-26) derived from Worker plan/override rules.
@@ -51,7 +53,7 @@ Highlights from live read-only production checks + source + local staging:
 - `?email=` is unused/rejected for browser session routes but still required for signed CLI query routes (`/api/leads`, `/api/dnc`) and legacy `/api/payments/submit`; **do not remove**.
 - Error responses for hold, maintenance, payload-too-large, CSRF, tier-locked, feature-disabled, quota and rate-limit are catalogued in `docs/API_CONTRACT.md` §5.
 
-## 4. Stage 3 — BE-08 Worker asset serving and routing: **Fixed and regression-tested** (cloud deploy **Blocked**)
+## 4. Stage 3 - BE-08 Worker asset serving and routing: **Fixed and regression-tested** (cloud deploy **Blocked**)
 
 Changes:
 - `handleFetch` serves the built public spike at `/next/` and the authenticated shell for `/workspace/*` from `/next/workspace/index.html` via `env.ASSETS`. `/workspace` itself serves the shell only when `NEW_FRONTEND_ENABLED=true`, otherwise legacy HTML.
@@ -66,7 +68,7 @@ Changes:
 - Build: `cd frontend && npm ci && npm run build`.
 - Tests: `tests/test_frontend_integration.mjs` (35 checks) covers `/next/`, hashed asset + immutable caching, `/workspace/*` shell for every route, API wiring in the built bundles, `/workspace` legacy vs flag, `/workspace/device`, clean public pages with CSP, `/robots.txt`, `/sitemap.xml`, `/install.sh`, `/app` redirect, `/api/health` & `/api/config`, `/hq` anonymous cloak + OWNER access, Proof Card + CSP, legacy assets, branded 404, offline asset, legacy invite/signup wiring. All pass. Browser smoke on local staging (Playwright): workspace loaded real fixture data; tabs routed; lead note/status/pitch worked; DNC form added an entry; invite API returned `409 ACCOUNT_EXISTS` for an existing account, `503 EMAIL_NOT_CONFIGURED` with no provider, and no credential fields; signup + upgrade request returned `PENDING`; `/login`, `/signup`, `/docs`, `/device`, `/p/seedpf78014`, `/next/` loaded 200.
 
-## 5. Stage 4 — BE-12 Staging and fixtures: **Verified and passed** (local); **Blocked** (cloud staging deploy)
+## 5. Stage 4 - BE-12 Staging and fixtures: **Verified and passed** (local); **Blocked** (cloud staging deploy)
 
 - Local staging: `.staging/rentasweep-staging.sqlite` seeded by `tools/seed_staging.mjs`. Fixtures cover FREE, PRO, AGENCY, OWNER, branch member, suspended, on-hold; locked/unlocked leads; proof views; DNC; pending/approved upgrade+payment history; minimal country pack.
 - `tools/verify_staging.mjs` passes **19/19** checks through the real Worker: `/api/config`, every fixture `/api/auth/me` state, hold export block, FREE locked/unlocked lead list, PRO history, AGENCY branch summary + DNC + Proof Card, SSRF webhook guard, branch member scoping, `/next/` public build, `/workspace/*` shell, `/api/health`.
@@ -74,7 +76,7 @@ Changes:
 - `?email=` assessment: unused for browser session auth but required for CLI signed queries; **not removed**.
 - Cloud staging (`rentasweep-staging` Worker + separate D1) config ready in `wrangler.staging.toml`; deploy blocked on missing Cloudflare credentials.
 
-## 6. Stage 5 — Additional audited defects
+## 6. Stage 5 - Additional audited defects
 
 | Ticket | Status | Change | Evidence |
 | --- | --- | --- | --- |
@@ -87,7 +89,7 @@ Changes:
 
 Files changed for the above: `cloudflare_app/src/worker.js`; tests `tests/test_worker_e2e.mjs`, `tests/test_remediation.mjs`, `tests/test_staging_security.mjs`, `tests/test_frontend_integration.mjs`.
 
-## 7. Stage 6 — Production safety
+## 7. Stage 6 - Production safety
 
 - **No production deployment, D1 change, secret change, or configuration change was made.**
 - Only read-only GET/POST probes were sent to production (health, config, unauthenticated auth/leads/dnc/referrals, `/hq`, `/p/seedpf78014`, `/workspace`, static assets, 404, and `/api/auth/request-code` for a non-existent `.invalid` email which sends no email).
@@ -98,14 +100,14 @@ Files changed for the above: `cloudflare_app/src/worker.js`; tests `tests/test_w
 
 | Command | Result |
 | --- | --- |
-| `node tests/test_worker.mjs` | PASS — 9 checks |
-| `node tests/test_worker_e2e.mjs` | PASS — 367 checks |
-| `node tests/test_staging_security.mjs` | PASS — 39 checks |
-| `node tests/test_remediation.mjs` | PASS — 35 checks |
-| `node tests/test_frontend_integration.mjs` | PASS — 35 checks |
-| `node tools/verify_staging.mjs` | PASS — 19/19 checks |
-| `cd frontend && npm run build` | PASS — Vite 6.4.6 build, hashed assets emitted to `cloudflare_app/public/next/` |
-| `node tools/seed_staging.mjs` | PASS — 7 fixture accounts, 6 leads, 2 DNC, 2 payments, 2 upgrade requests |
+| `node tests/test_worker.mjs` | PASS - 9 checks |
+| `node tests/test_worker_e2e.mjs` | PASS - 367 checks |
+| `node tests/test_staging_security.mjs` | PASS - 39 checks |
+| `node tests/test_remediation.mjs` | PASS - 35 checks |
+| `node tests/test_frontend_integration.mjs` | PASS - 35 checks |
+| `node tools/verify_staging.mjs` | PASS - 19/19 checks |
+| `cd frontend && npm run build` | PASS - Vite 6.4.6 build, hashed assets emitted to `cloudflare_app/public/next/` |
+| `node tools/seed_staging.mjs` | PASS - 7 fixture accounts, 6 leads, 2 DNC, 2 payments, 2 upgrade requests |
 | Local `dev_server.mjs` staging smoke | `/api/health` 200, `/next/` 200, `/workspace/leads` 200, `/workspace/device` 200 |
 
 ## 9. Known limitations / blockers
