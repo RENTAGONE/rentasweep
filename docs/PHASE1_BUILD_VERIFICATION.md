@@ -1,4 +1,4 @@
-# RentaSweep Phase 1 — Build Verification Report
+# RentaSweep Phase 1 - Build Verification Report
 
 Date: 2026-12-20
 Command run: `cd repo/frontend && npm ci && npm run build`
@@ -37,7 +37,7 @@ exit code 0
 
 Runtime: Node v24.22.1, npm 11.19.1. `npm ci` completed with 0 vulnerabilities. `npm ci` used the committed `package-lock.json`.
 
-## FIXED-01 — Real React 18 typings broke the TypeScript build (P1, fixed in integration)
+## FIXED-01 - Real React 18 typings broke the TypeScript build (P1, fixed in integration)
 
 - **File:** `frontend/src/features/site/Landing.tsx`
 - **Error:** `TS2322: Type 'RefObject<HTMLInputElement | null>' is not assignable to type 'Ref<HTMLInputElement> | undefined'` at `AuditBox`'s `TextField inputRef={inputRef}`.
