@@ -1,3 +1,5 @@
+> Historical Pass 4 Phase 1 record (2026-12-19/20). References to `/next/`, legacy pages in `legacy_frontend/` and `NEW_FRONTEND_ENABLED` below describe the pre-migration state and no longer match the delivered app. Current canonical behavior: React at `/` and `/workspace/*`; the legacy frontend is removed and retired `/next*`, `/app*` or old `*.html` URLs return the branded 404. Assets are in `cloudflare_app/public/assets/`. See `docs/pass4/PASS4_LEGACY_REMOVAL_REPORT.md`.
+
 # RentaSweep Phase 1 - Source Integration Report
 
 Date: 2026-12-20
