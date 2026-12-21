@@ -276,3 +276,96 @@ export interface HealthResponse {
   service?: string;
   version?: string;
 }
+
+export interface ProviderStatus {
+  id: string;
+  label: string;
+  priority: number;
+  configured: boolean;
+  free: boolean;
+  key_storage: string;
+}
+
+export interface ProvidersResponse {
+  ok: boolean;
+  key_storage?: string;
+  user_keys_supported?: boolean;
+  priority?: string[];
+  modes?: string[];
+  providers?: ProviderStatus[];
+}
+
+export interface DiscoveryMoneyLeak {
+  code: string;
+  label: string;
+}
+
+export interface DiscoveryCandidate {
+  place_id?: string;
+  place_hash?: string;
+  proof_id?: string;
+  business_name?: string;
+  category?: string;
+  address?: string;
+  location?: string;
+  country?: string;
+  phone?: string;
+  website?: string;
+  normalized_domain?: string;
+  rating?: number;
+  reviews?: number;
+  source_provider?: string;
+  audit_status?: string;
+  friction_score?: number | null;
+  friction_band?: string | null;
+  leak_summary?: string;
+  defect_codes?: string[];
+  money_leaks?: DiscoveryMoneyLeak[];
+  primary_channel?: string;
+  already_saved?: boolean;
+}
+
+export interface DiscoveryCounts {
+  found?: number;
+  unique?: number;
+  dnc_skipped?: number;
+  already_saved?: number;
+  audited?: number;
+}
+
+export interface DiscoveryProviderAttempt {
+  provider: string;
+  status: string;
+  results?: number;
+  reason?: string;
+  error?: string;
+}
+
+export interface DiscoveryJob {
+  id: number;
+  job_type?: string;
+  status: string;
+  location?: string;
+  category?: string;
+  country?: string;
+  mode?: string;
+  limit?: number;
+  query?: string;
+  provider_used?: string | null;
+  provider_attempts?: DiscoveryProviderAttempt[];
+  counts?: DiscoveryCounts | null;
+  error_summary?: string;
+  created_at?: string;
+  updated_at?: string;
+  candidates?: DiscoveryCandidate[];
+}
+
+export interface DiscoveryJobResponse {
+  ok: boolean;
+  job: DiscoveryJob;
+}
+
+export interface DiscoveryJobsResponse {
+  ok: boolean;
+  jobs: DiscoveryJob[];
+}
