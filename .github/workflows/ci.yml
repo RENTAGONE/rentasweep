@@ -48,6 +48,8 @@ jobs:
           node tests/test_worker_e2e.mjs
           node tests/test_staging_security.mjs
           node tests/test_remediation.mjs
+          node tests/test_pass4.mjs
+          node tests/test_html_audit.mjs
           node tests/test_frontend_integration.mjs
 
       - name: Run Python tests
