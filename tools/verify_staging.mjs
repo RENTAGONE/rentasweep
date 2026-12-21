@@ -44,7 +44,6 @@ const env = {
   PUBLIC_SIGNUP_ENABLED: "true",
   EMAIL_AUTH_ENABLED: "true",
   HUNT_OWNER_AGENCY_ENABLED: "false",
-  NEW_FRONTEND_ENABLED: "true",
 };
 
 async function request(path, options = {}) {
@@ -144,12 +143,18 @@ for (const [label, email] of Object.entries(accounts)) {
 
 // Frontend integration on staging.
 {
-  const next = await request("/next/");
-  const nextBody = await next.text();
-  record("built public site served on staging", next.status === 200 && nextBody.includes("/next/assets/") && Boolean(next.headers.get("content-security-policy")), String(next.status));
+  const home = await request("/");
+  const homeBody = await home.text();
+  record("canonical public site served at /", home.status === 200 && homeBody.includes('rel="canonical" href="/"') && homeBody.includes("/assets/") && Boolean(home.headers.get("content-security-policy")), String(home.status));
+  const login = await request("/login");
+  const loginBody = await login.text();
+  record("canonical login route serves the React shell", login.status === 200 && loginBody === homeBody, String(login.status));
+  const retiredNext = await request("/next/");
+  const retiredNextBody = await retiredNext.text();
+  record("retired /next/ is a branded 404, not a second app", retiredNext.status === 404 && retiredNextBody.includes("404") && Boolean(retiredNext.headers.get("content-security-policy")), String(retiredNext.status));
   const shell = await request("/workspace/leads");
   const shellBody = await shell.text();
-  record("workspace shell served on staging", shell.status === 200 && shellBody.includes("Workspace | RentaSweep") && shellBody.includes("/next/assets/") && Boolean(shell.headers.get("content-security-policy")), String(shell.status));
+  record("workspace shell served at /workspace/*", shell.status === 200 && shellBody.includes("Workspace | RentaSweep") && shellBody.includes("/assets/") && Boolean(shell.headers.get("content-security-policy")), String(shell.status));
   const api = await request("/api/health");
   const apiData = await api.json();
   record("API works alongside frontend routes", api.status === 200 && apiData.ok === true, JSON.stringify(apiData));
