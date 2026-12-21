@@ -416,6 +416,14 @@ function isAccountSuspended(user) {
   return Boolean(user) && (intOrZero(user.disabled) === 1 || String(user.status || "active") === "suspended");
 }
 
+function isAccountUnverified(user) {
+  return Boolean(user) && String(user.status || "active") === "pending";
+}
+
+function isAccountBlocked(user) {
+  return isAccountSuspended(user) || isAccountUnverified(user);
+}
+
 function accountOnHoldResponse() {
   return json({ ok: false, code: "ACCOUNT_ON_HOLD", message: "Account is temporarily on hold." }, 403);
 }
@@ -530,12 +538,42 @@ function unsignedQuery(url) {
   return out;
 }
 
-async function verifyQuerySignature(url, secret) {
+function signedTimestampFresh(value, windowSeconds = SESSION_WINDOW_SECONDS) {
+  const stamp = Date.parse(String(value || ""));
+  return Number.isFinite(stamp) && Math.abs(Date.now() - stamp) <= windowSeconds * 1000;
+}
+
+async function consumeSignedNonce(env, prefix, nonce) {
+  const raw = String(nonce || "").trim();
+  if (!raw || raw.length > 128) return false;
+  try {
+    await env.DB.prepare("INSERT INTO sessions (nonce, user_id, created_at) VALUES (?, ?, ?)")
+      .bind(prefix + ":" + raw, null, nowIso())
+      .run();
+  } catch (err) {
+    return false;
+  }
+  try {
+    await env.DB.prepare("DELETE FROM sessions WHERE created_at < ? AND nonce NOT LIKE 'revoked_session:%'")
+      .bind(new Date(Date.now() - 7 * 86400000).toISOString())
+      .run();
+  } catch (err) {}
+  return true;
+}
+
+async function verifyQuerySignature(url, secret, env, prefix = "query") {
   if (!secret) return "SESSION_HMAC_SECRET is not configured";
   const provided = String(url.searchParams.get("signature") || "").trim();
   if (!provided) return "request signature required";
   const expected = await hmacHex(secret, canonical(unsignedQuery(url)));
   if (!constantEqual(expected, provided)) return "request signature rejected";
+  if (!signedTimestampFresh(url.searchParams.get("timestamp"))) return "request timestamp outside the 15 minute window";
+  const nonce = String(url.searchParams.get("nonce") || "").trim();
+  if (!nonce) return "request nonce required";
+  if (env && env.DB) {
+    const fresh = await consumeSignedNonce(env, prefix, nonce);
+    if (!fresh) return "nonce replay rejected";
+  }
   return "";
 }
 
@@ -945,8 +983,8 @@ async function handleSession(env, ctx, request) {
   if (error) {
     return json({ ok: false, error }, 400);
   }
-  if (isAccountSuspended(user)) {
-    return json({ ok: false, error: "account suspended" }, 403);
+  if (isAccountBlocked(user)) {
+    return json({ ok: false, error: "account inactive or not verified" }, 403);
   }
 
   const device = await registerDevice(env, user, deviceHash, payload.device_name, cfg);
@@ -1002,7 +1040,7 @@ async function handleSession(env, ctx, request) {
       user.id,
       nowIso()
     ),
-    env.DB.prepare("DELETE FROM sessions WHERE created_at < ?").bind(
+    env.DB.prepare("DELETE FROM sessions WHERE created_at < ? AND nonce NOT LIKE 'revoked_session:%'").bind(
       new Date(Date.now() - 7 * 86400000).toISOString()
     ),
     env.DB.prepare(
@@ -1086,13 +1124,17 @@ async function handleScoreAndFilter(env, ctx, request) {
   if (!timingSafeEqual(expected, signature)) {
     return json({ ok: false, error: "signature rejected" }, 401);
   }
-  const stamp = Date.parse(String(signedBody.timestamp || ""));
-  if (!Number.isFinite(stamp) || Math.abs(Date.now() - stamp) > SESSION_WINDOW_SECONDS * 1000) {
+  if (!signedTimestampFresh(signedBody.timestamp)) {
     return json({ ok: false, error: "request timestamp outside the 15 minute window" }, 401);
+  }
+  const signedNonce = String(signedBody.nonce || "").trim();
+  if (!signedNonce) return json({ ok: false, error: "request nonce required" }, 401);
+  if (!(await consumeSignedNonce(env, "score", signedNonce))) {
+    return json({ ok: false, code: "NONCE_REPLAY", error: "nonce replay rejected" }, 401);
   }
   const email = String(signedBody.email || "").trim().toLowerCase();
   const user = email ? await findUser(env, email) : null;
-  if (!user || isAccountSuspended(user)) {
+  if (!user || isAccountBlocked(user)) {
     return json({ ok: false, error: "session not found" }, 403);
   }
   if (isAccountOnHold(user)) return accountOnHoldResponse();
@@ -1181,33 +1223,21 @@ async function handleLeadsSync(env, ctx, request) {
   if (!constantEqual(expected, String(payload.signature || "").trim())) {
     return json({ ok: false, code: "INVALID_CODE", error: "request signature rejected" }, 401);
   }
-  // Canonical CLI HMAC: Unix-second timestamp within 120s and a 5-minute nonce.
-  if (payload.timestamp !== undefined) {
-    const stamp = Date.parse(String(payload.timestamp));
-    if (!Number.isFinite(stamp) || Math.abs(Date.now() - stamp) > 120 * 1000) {
-      return json({ ok: false, code: "SESSION_EXPIRED", error: "timestamp outside the 120 second window" }, 401);
-    }
+  // Canonical CLI HMAC: timestamp within 120s and a single-use nonce.
+  if (!signedTimestampFresh(payload.timestamp, 120)) {
+    return json({ ok: false, code: "SESSION_EXPIRED", error: "timestamp outside the 120 second window" }, 401);
   }
   const nonce = String(payload.nonce || "").trim();
-  if (nonce) {
-    const nonceKey = new Request("https://rentasweep.internal/nonce/" + encodeURIComponent(String(payload.email || "anon")) + "/" + encodeURIComponent(nonce), { method: "GET" });
-    if (await cacheMatch(nonceKey)) return json({ ok: false, code: "NONCE_REPLAY", error: "nonce replay rejected" }, 401);
-    // Cache denied on managed runtimes: fall back to a unique sessions row.
-    let replay = false;
-    try {
-      await env.DB.prepare("INSERT INTO sessions (nonce, user_id, created_at) VALUES (?, ?, ?)").bind("sync:" + nonce, null, nowIso()).run();
-    } catch (err) {
-      replay = true;
-    }
-    if (replay) return json({ ok: false, code: "NONCE_REPLAY", error: "nonce replay rejected" }, 401);
-    await cachePut(nonceKey, new Response("1", { headers: { "cache-control": "max-age=300" } }));
+  if (!nonce) return json({ ok: false, code: "SESSION_MISSING", error: "request nonce required" }, 401);
+  if (!(await consumeSignedNonce(env, "sync", nonce))) {
+    return json({ ok: false, code: "NONCE_REPLAY", error: "nonce replay rejected" }, 401);
   }
   const email = String(payload.email || "").trim().toLowerCase();
   const user = email ? await findUser(env, email) : null;
   if (!user) {
     return json({ ok: false, code: "SESSION_MISSING", error: "session not found" }, 403);
   }
-  if (isAccountSuspended(user)) {
+  if (isAccountBlocked(user)) {
     return json({ ok: false, code: "SESSION_MISSING", error: "session not found" }, 403);
   }
   if (isAccountOnHold(user)) return accountOnHoldResponse();
@@ -1533,10 +1563,26 @@ function shapeLeadRows(rows, plan, quota, godLimit) {
   });
 }
 
+function isPhoneLikeCsv(text) {
+  if (!/^\+[0-9][0-9() .-]*$/.test(text)) return false;
+  const digits = text.replace(/\D/g, "");
+  return digits.length >= 6 && digits.length <= 20 && text.length <= 32;
+}
+
+// Stop spreadsheet formula execution without changing legitimate phone numbers.
+function csvSafeText(text) {
+  if (!text) return text;
+  const first = text.charAt(0);
+  if (first === "=" || first === "-" || first === "@" || first === "\t" || first === "\r") return "'" + text;
+  if (first === "+" && !isPhoneLikeCsv(text)) return "'" + text;
+  return text;
+}
+
 function csvCell(value) {
   if (value === null || value === undefined) return "";
   const text = typeof value === "object" ? JSON.stringify(value) : String(value);
-  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  const safe = csvSafeText(text);
+  return /[",\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
 }
 
 async function handleLeadsList(env, request) {
@@ -1545,7 +1591,7 @@ async function handleLeadsList(env, request) {
   // Browser sessions authenticate by HttpOnly cookie; the CLI by signed query.
   let user = await sessionUser(env, request);
   if (!user) {
-    const denied = await verifyQuerySignature(url, secret);
+    const denied = await verifyQuerySignature(url, secret, env);
     if (denied) {
       return json({ ok: false, error: denied }, 401);
     }
@@ -1553,6 +1599,9 @@ async function handleLeadsList(env, request) {
     user = email ? await findUser(env, email) : null;
   }
   if (!user) {
+    return json({ ok: false, error: "session not found" }, 403);
+  }
+  if (isAccountBlocked(user)) {
     return json({ ok: false, error: "session not found" }, 403);
   }
   const cfg = await runtimeConfig(env);
@@ -2105,8 +2154,11 @@ function cookieValue(request, name) {
 
 async function sessionCookieFor(secret, user) {
   const tokenVersion = intOrZero(user.token_version) || 1;
-  const signature = await hmacHex(secret, user.id + ":" + tokenVersion);
-  return "rs_session=" + user.id + "." + signature + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
+  // A random per-session nonce keeps each login cookie distinct, so signing out
+  // revokes only that cookie and the next sign-in gets a working cookie.
+  const nonce = randomHex(16);
+  const signature = await hmacHex(secret, user.id + ":" + tokenVersion + ":" + nonce);
+  return "rs_session=" + user.id + "." + nonce + "." + signature + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000";
 }
 
 async function handleAuthVerify(env, request) {
@@ -2136,6 +2188,10 @@ async function handleAuthVerify(env, request) {
   if (!burn.ok) {
     return json({ ok: false, code: burn.code || "INVALID_CODE", message: burn.error }, 401);
   }
+  if (isAccountUnverified(user)) {
+    await env.DB.prepare("UPDATE users SET status = 'active', disabled = 0 WHERE id = ?").bind(user.id).run();
+    user = { ...user, status: "active", disabled: 0 };
+  }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const cookie = await sessionCookieFor(secret, user);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -2145,6 +2201,22 @@ async function handleAuthVerify(env, request) {
 }
 
 async function handleAuthLogout(env, request) {
+  // Revoke the presented browser session so a copied cookie stops working after
+  // sign-out. Uses the existing sessions table (no schema change); rows carry a
+  // reserved prefix and expire after the 30 day cookie lifetime.
+  const token = cookieValue(request, "rs_session");
+  const parts = token.split(".");
+  if ((parts.length === 2 || parts.length === 3) && env && env.DB) {
+    const id = intOrZero(parts[0]);
+    const provided = parts[parts.length - 1];
+    if (id && /^[a-f0-9]{64}$/.test(provided)) {
+      try {
+        const nonce = "revoked_session:" + (await sha256Hex(provided));
+        await env.DB.prepare("INSERT OR IGNORE INTO sessions (nonce, user_id, created_at) VALUES (?, ?, ?)").bind(nonce, id, nowIso()).run();
+        await env.DB.prepare("DELETE FROM sessions WHERE nonce LIKE 'revoked_session:%' AND created_at < ?").bind(new Date(Date.now() - 31 * 86400000).toISOString()).run();
+      } catch (err) {}
+    }
+  }
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const response = new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   response.headers.append("set-cookie", "rs_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
@@ -2160,15 +2232,15 @@ async function dispatchSignInEmail(env, cfg, email, code, magicUrl, origin) {
   const brevo = String(env.BREVO_API_KEY || "").trim();
   try {
     if (resend) {
-      await fetch("https://api.resend.com/emails", {
+      const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer " + resend },
         body: JSON.stringify({ from, to: [email], subject, text: body }),
       });
-      return true;
+      return Boolean(response && response.ok);
     }
     if (brevo) {
-      await fetch("https://api.brevo.com/v3/smtp/email", {
+      const response = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "content-type": "application/json", "api-key": brevo },
         body: JSON.stringify({
@@ -2178,7 +2250,7 @@ async function dispatchSignInEmail(env, cfg, email, code, magicUrl, origin) {
           textContent: body,
         }),
       });
-      return true;
+      return Boolean(response && response.ok);
     }
   } catch (err) {
     return false;
@@ -2240,6 +2312,10 @@ async function handleAuthSignup(env, request) {
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
+  const providerReady = Boolean(String(env.RESEND_API_KEY || "").trim() || String(env.BREVO_API_KEY || "").trim());
+  if (!providerReady || !cfg.EMAIL_AUTH_ENABLED) {
+    return json({ ok: false, code: "EMAIL_NOT_CONFIGURED", message: "Account creation needs email verification, but email delivery is not configured on this deployment." }, 503);
+  }
   const referralInput = String(payload.referral_code || payload.referred_by || "").trim();
   let referredBy = null;
   if (referralInput) {
@@ -2253,7 +2329,7 @@ async function handleAuthSignup(env, request) {
     try {
       await env.DB.prepare(
         "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, referred_by, created_at) " +
-          "VALUES (?, ?, 'FREE', ?, 1, 'active', ?, ?, ?, ?)"
+          "VALUES (?, ?, 'FREE', ?, 1, 'pending', ?, ?, ?, ?)"
       ).bind(
         email, name, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, nowIso()
       ).run();
@@ -2261,13 +2337,28 @@ async function handleAuthSignup(env, request) {
     user = await findUser(env, email);
   }
   if (!user) return json({ ok: false, error: "INTERNAL_ERROR", detail: "could not create account" }, 500);
-  const tokenVersion = intOrZero(user.token_version) || 1;
-  const cookie = await sessionCookieFor(secret, user);
-  return json(
-    { ok: true, created: true, email: user.email, name: user.name || "", plan: "FREE", redirect: "/workspace" },
-    200,
-    { "set-cookie": cookie }
-  );
+  const origin = String(env.PUBLIC_ORIGIN || new URL(request.url).origin || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const magicToken = randomHex(32);
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  await env.DB.prepare(
+    "INSERT INTO auth_tokens (user_id, email, code_hash, magic_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(user.id, email, await sha256Hex(otp), await sha256Hex(magicToken), expiresAt, nowIso()).run();
+  const magicUrl = origin + "/verify?magic=" + magicToken + "&email=" + encodeURIComponent(email);
+  const sent = await dispatchSignInEmail(env, cfg, email, otp, magicUrl, origin);
+  if (!sent) {
+    return json({ ok: false, code: "EMAIL_SEND_FAILED", message: "The verification email could not be sent. Use the login page to request a new code." }, 502);
+  }
+  return json({
+    ok: true,
+    created: true,
+    verification_required: true,
+    email: user.email,
+    name: user.name || "",
+    plan: "FREE",
+    redirect: "/verify",
+    message: "Check your email for a code or magic link to verify the account.",
+  });
 }
 
 async function handleAuthMe(env, request) {
@@ -2281,6 +2372,9 @@ async function handleAuthMe(env, request) {
   if (auth.code === "ACCOUNT_SUSPENDED") {
     return json({ ok: false, code: "ACCOUNT_SUSPENDED", message: "Account is suspended." }, 403);
   }
+  if (auth.code === "ACCOUNT_PENDING") {
+    return json({ ok: false, code: "EMAIL_NOT_VERIFIED", message: "Verify your email to finish creating the account." }, 403);
+  }
   const user = auth.user;
   const cfg = await runtimeConfig(env);
   const plan = previewPlanFor(request, user);
@@ -2290,7 +2384,7 @@ async function handleAuthMe(env, request) {
   const webhooksEnabled = featureEnabled(user, "webhooks", true);
   let devices = [];
   try {
-    const rows = await env.DB.prepare("SELECT device_hash, device_id, device_name, last_seen_at FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).all();
+    const rows = await env.DB.prepare("SELECT device_hash, device_hash AS device_id, device_name, last_seen_at FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).all();
     devices = (rows && rows.results) || [];
   } catch (e) {}
   let territoryStats = [];
@@ -2413,7 +2507,8 @@ async function handleDeviceStart(env, request) {
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const now = nowIso();
   try {
-    await env.DB.prepare("INSERT INTO device_codes (device_code, user_code, device_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").bind(deviceCode, userCode, deviceId, expiresAt, now).run();
+    const deviceName = String(payload.device_name || "").trim().slice(0, 60) || null;
+    await env.DB.prepare("INSERT INTO device_codes (device_code, user_code, device_id, device_name, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(deviceCode, userCode, deviceId, deviceName, expiresAt, now).run();
   } catch (e) {}
   return json({ ok: true, device_code: deviceCode, user_code: userCode, device_id: deviceId, expires_at: expiresAt });
 }
@@ -2455,8 +2550,8 @@ async function handleDevicePoll(env, request) {
   const cfg = await runtimeConfig(env);
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.approved_user_id).first();
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "user not found" }, 404);
-  if (isAccountSuspended(user)) {
-    return json({ ok: false, code: "SESSION_MISSING", message: "account suspended" }, 403);
+  if (isAccountBlocked(user)) {
+    return json({ ok: false, code: "SESSION_MISSING", message: "account not verified or suspended" }, 403);
   }
   const deviceHash = row.device_id;
   const existing = await env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(deviceHash).first();
@@ -2473,7 +2568,7 @@ async function handleDevicePoll(env, request) {
     if (intOrZero(count && count.total) >= deviceLimitFor(user, cfg)) {
       return json({ ok: false, code: "TIER_LOCKED", message: "device limit reached" }, 403);
     }
-    await env.DB.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, ?, 0, ?)").bind(deviceHash, user.id, "cli", nowIso()).run();
+    await env.DB.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, ?, 0, ?)").bind(deviceHash, user.id, String(row.device_name || "cli").slice(0, 60), nowIso()).run();
   }
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const tokenVersion = intOrZero(user.token_version) || 1;
@@ -3341,11 +3436,12 @@ function extractChannelLinks(html) {
 async function sessionUserDetailed(env, request) {
   const token = cookieValue(request, "rs_session");
   if (!token) return { code: "SESSION_MISSING", user: null };
-  const dot = token.indexOf(".");
-  if (dot <= 0) return { code: "SESSION_MISSING", user: null };
-  const id = intOrZero(token.slice(0, dot));
-  const provided = token.slice(dot + 1);
-  if (!id || !provided) return { code: "SESSION_MISSING", user: null };
+  const parts = token.split(".");
+  if (parts.length !== 2 && parts.length !== 3) return { code: "SESSION_MISSING", user: null };
+  const id = intOrZero(parts[0]);
+  const nonce = parts.length === 3 ? parts[1] : "";
+  const provided = parts[parts.length - 1];
+  if (!id || !provided || (nonce && !/^[a-f0-9]{32}$/.test(nonce))) return { code: "SESSION_MISSING", user: null };
   let user = null;
   try {
     user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first();
@@ -3356,9 +3452,15 @@ async function sessionUserDetailed(env, request) {
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return { code: "SESSION_MISSING", user: null };
   const tokenVersion = intOrZero(user.token_version) || 1;
-  const expected = await hmacHex(secret, user.id + ":" + tokenVersion);
+  const signedMessage = nonce ? user.id + ":" + tokenVersion + ":" + nonce : user.id + ":" + tokenVersion;
+  const expected = await hmacHex(secret, signedMessage);
   if (!timingSafeEqual(expected, provided)) return { code: "TOKEN_ROTATED", user: null };
+  try {
+    const revoked = await env.DB.prepare("SELECT nonce FROM sessions WHERE nonce = ?").bind("revoked_session:" + (await sha256Hex(provided))).first();
+    if (revoked) return { code: "TOKEN_ROTATED", user: null };
+  } catch (err) {}
   if (isAccountSuspended(user)) return { code: "ACCOUNT_SUSPENDED", user };
+  if (isAccountUnverified(user)) return { code: "ACCOUNT_PENDING", user };
   return { code: "", user };
 }
 
@@ -3497,17 +3599,20 @@ async function dncUser(env, request, body) {
   if (body && String(body.signature || "").trim()) {
     const expected = await hmacHex(secret, canonical(unsignedBody(body)));
     if (!constantEqual(expected, String(body.signature || "").trim())) return null;
-    const stamp = Date.parse(String(body.timestamp || ""));
-    if (!Number.isFinite(stamp) || Math.abs(Date.now() - stamp) > SESSION_WINDOW_SECONDS * 1000) return null;
+    if (!signedTimestampFresh(body.timestamp)) return null;
+    const nonce = String(body.nonce || "").trim();
+    if (!nonce || !(await consumeSignedNonce(env, "dnc", nonce))) return null;
     const email = String(body.email || "").trim().toLowerCase();
-    return email ? findUser(env, email) : null;
+    const signedUser = email ? await findUser(env, email) : null;
+    return signedUser && !isAccountBlocked(signedUser) ? signedUser : null;
   }
   const url = new URL(request.url);
   if (String(url.searchParams.get("signature") || "").trim()) {
-    const denied = await verifyQuerySignature(url, secret);
+    const denied = await verifyQuerySignature(url, secret, env);
     if (denied) return null;
     const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
-    return email ? findUser(env, email) : null;
+    const signedUser = email ? await findUser(env, email) : null;
+    return signedUser && !isAccountBlocked(signedUser) ? signedUser : null;
   }
   return null;
 }
@@ -3517,10 +3622,16 @@ async function handleDncAdd(env, request) {
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const user = await dncUser(env, request, payload);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
   const domain = normalizedDomain(payload.domain || payload.website || "");
   const phone = String(payload.phone || "").replace(/\D/g, "");
   if (!domain && !phone) return json({ ok: false, code: "INVALID_INPUT", message: "domain or phone is required" }, 400);
   const branchId = payload.branch_id != null ? intOrZero(payload.branch_id) : (intOrZero(user.branch_id) || null);
+  // One user cannot add the same domain or phone twice (BE-25 dedupe).
+  const dup = await env.DB.prepare(
+    "SELECT id FROM dnc_list WHERE user_id = ? AND ((? <> '' AND normalized_domain = ?) OR (? <> '' AND phone = ?)) LIMIT 1"
+  ).bind(user.id, domain, domain, phone, phone).first();
+  if (dup) return json({ ok: true, duplicate: true, id: dup.id, domain, phone });
   await env.DB.prepare(
     "INSERT INTO dnc_list (user_id, branch_id, normalized_domain, phone, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(user.id, branchId, domain, phone, String(payload.reason || "").slice(0, 200), nowIso()).run();
@@ -3532,6 +3643,21 @@ async function handleDncList(env, request) {
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const rows = await env.DB.prepare("SELECT id, normalized_domain, phone, reason, created_at FROM dnc_list WHERE user_id = ? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
   return json({ ok: true, entries: rows.results || [] });
+}
+
+async function handleDncDelete(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (e) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  const user = await dncUser(env, request, payload);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const ids = safeList(payload.ids).map((id) => intOrZero(id)).filter((id) => id > 0).slice(0, 100);
+  if (!ids.length) return json({ ok: false, code: "INVALID_INPUT", message: "ids is required" }, 400);
+  const placeholders = ids.map(() => "?").join(",");
+  const result = await env.DB.prepare("DELETE FROM dnc_list WHERE user_id = ? AND id IN (" + placeholders + ")").bind(user.id, ...ids).run();
+  return json({ ok: true, deleted: intOrZero(result.meta && result.meta.changes) });
 }
 
 // ---------------------------------------------------------------- bulk + pitch
@@ -3573,10 +3699,14 @@ async function handleLeadsBulk(env, request) {
   }
   const suppress = safeList(payload.suppress);
   const suppressStatements = [];
+  const existingDnc = await dncSets(env, user.id);
   for (const entry of suppress.slice(0, 100)) {
     const domain = normalizedDomain(entry && (entry.domain || entry.website) || "");
     const phone = String((entry && entry.phone) || "").replace(/\D/g, "");
     if (!domain && !phone) continue;
+    if ((domain && existingDnc.domains.has(domain)) || (phone && existingDnc.phones.has(phone))) continue;
+    if (domain) existingDnc.domains.add(domain);
+    if (phone) existingDnc.phones.add(phone);
     suppressStatements.push(
       env.DB.prepare("INSERT INTO dnc_list (user_id, branch_id, normalized_domain, phone, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(user.id, intOrZero(user.branch_id) || null, domain, phone, "bulk", nowIso())
@@ -3652,6 +3782,9 @@ async function handleAgencyProfile(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const plan = normalPlan(user.plan);
+  if (plan === "FREE") {
+    return json({ ok: false, code: "TIER_LOCKED", message: "agency profile requires PRO, AGENCY or OWNER" }, 403);
+  }
   const webhooksEnabled = featureEnabled(user, "webhooks", true);
   // BE-24: an explicit field, even an empty string, replaces the stored value
   // so the frontend can clear agency profile fields.
@@ -3686,8 +3819,13 @@ async function handleAgencyProfile(env, request) {
       apiKey = "rk_" + randomHex(16);
       await env.DB.prepare("UPDATE users SET api_key_hash = ? WHERE id = ?").bind(await sha256Hex(apiKey), user.id).run();
     }
-  } else if (payload.webhook_url !== undefined && String(payload.webhook_url || "").trim()) {
-    return json({ ok: false, code: "TIER_LOCKED", message: "webhooks require AGENCY or OWNER" }, 403);
+  } else if (payload.rotate_api_key) {
+    return json({ ok: false, code: "TIER_LOCKED", message: "API key rotation requires AGENCY or OWNER" }, 403);
+  } else if (payload.webhook_url !== undefined) {
+    if (String(payload.webhook_url || "").trim()) {
+      return json({ ok: false, code: "TIER_LOCKED", message: "webhooks require AGENCY or OWNER" }, 403);
+    }
+    webhookUrl = "";
   }
   await env.DB.prepare("UPDATE users SET agency_name = ?, agency_contact = ?, booking_url = ?, webhook_url = ? WHERE id = ?")
     .bind(agencyName, agencyContact, bookingUrl, webhookUrl, user.id).run();
@@ -4574,6 +4712,9 @@ async function handleApi(env, ctx, request) {
   if (request.method === "GET" && path === "/api/branches/summary") {
     return handleBranchSummary(env, request);
   }
+  if (request.method === "POST" && path === "/api/dnc/delete") {
+    return handleDncDelete(env, request);
+  }
   if (request.method === "POST" && path === "/api/dnc") {
     return handleDncAdd(env, request);
   }
@@ -4594,9 +4735,11 @@ async function handleApi(env, ctx, request) {
     const placeHash = String(payload.place_hash || "").trim();
     const proofId = String(payload.proof_id || "").trim();
     const status = String(payload.status || "").trim();
-    const note = String(payload.note || "").trim().slice(0, 500);
-    const dealValue = parseFloat(payload.deal_value) || 0;
-    const dealCurrency = String(payload.deal_currency || "").slice(0, 8);
+    // Only fields present in the request body are changed. Omitting note or
+    // deal_value keeps the stored value instead of erasing it.
+    const hasNote = Object.prototype.hasOwnProperty.call(payload, "note");
+    const hasDealValue = Object.prototype.hasOwnProperty.call(payload, "deal_value");
+    const hasDealCurrency = Object.prototype.hasOwnProperty.call(payload, "deal_currency");
     if (!PIPELINE_STATUSES.includes(status)) return json({ ok: false, code: "INVALID_INPUT", error: "invalid status" }, 400);
     const conditions = ["user_id = ?"];
     const binds = [user.id];
@@ -4605,7 +4748,10 @@ async function handleApi(env, ctx, request) {
     else if (payload.id) { conditions.push("id = ?"); binds.push(intOrZero(payload.id)); }
     else return json({ ok: false, code: "INVALID_INPUT", error: "place_hash, proof_id or id required" }, 400);
     const where = conditions.join(" AND ");
-    const existing = await env.DB.prepare("SELECT pitched_at FROM leads WHERE " + where).bind(...binds).first();
+    const existing = await env.DB.prepare("SELECT pitched_at, notes, deal_value, deal_currency FROM leads WHERE " + where).bind(...binds).first();
+    const note = hasNote ? String(payload.note || "").trim().slice(0, 500) : String((existing && existing.notes) || "");
+    const dealValue = hasDealValue ? (parseFloat(payload.deal_value) || 0) : (parseFloat(existing && existing.deal_value) || 0);
+    const dealCurrency = hasDealCurrency ? String(payload.deal_currency || "").slice(0, 8) : String((existing && existing.deal_currency) || "");
     const clearsFollowup = status !== "Pitched";
     // Auto schedule a Day 2 follow up on pitch. A second call advances to Day 5.
     const advance = String(payload.advance_followup || "") === "true" || payload.advance_followup === true;
@@ -4615,11 +4761,19 @@ async function handleApi(env, ctx, request) {
     const followupAt = status !== "Pitched"
       ? null
       : new Date(Date.now() + (advance ? 5 : 2) * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const setClauses = [
+      "pipeline_status = ?",
+      "pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END",
+      "next_followup_at = ?",
+      "followup_step = ?",
+    ];
+    const setBinds = [status, status, stamp, followupAt, step];
+    if (hasNote) { setClauses.push("notes = ?"); setBinds.push(note); }
+    if (hasDealValue) { setClauses.push("deal_value = ?"); setBinds.push(dealValue); }
+    if (hasDealCurrency) { setClauses.push("deal_currency = ?"); setBinds.push(dealCurrency); }
     await env.DB.prepare(
-      "UPDATE leads SET pipeline_status = ?, notes = ?, deal_value = ?, deal_currency = ?, " +
-        "pitched_at = CASE WHEN ? = 'Pitched' THEN ? ELSE pitched_at END, " +
-        "next_followup_at = ?, followup_step = ? WHERE " + where
-    ).bind(status, note, dealValue, dealCurrency, status, stamp, followupAt, step, ...binds).run();
+      "UPDATE leads SET " + setClauses.join(", ") + " WHERE " + where
+    ).bind(...setBinds, ...binds).run();
     return json({
       ok: true,
       status,
@@ -4716,6 +4870,9 @@ export const __test = {
   godLimitFor,
   deviceLimitFor,
   isBlockedHost,
+  sessionCookieFor,
+  csvCell,
+  csvSafeText,
 };
 
 // Isolate-level memoized schema promise. It runs once per cold start and per
@@ -4917,8 +5074,7 @@ export default {
       return await handleFetch(request, env, ctx);
     } catch (err) {
       console.error("[worker:unhandled]", err && err.stack ? err.stack : err);
-      const detail = String(err && err.message ? err.message : err).slice(0, 240);
-      return json({ ok: false, error: "INTERNAL_ERROR", detail }, 500);
+      return json({ ok: false, error: "INTERNAL_ERROR" }, 500);
     }
   },
 };
@@ -4941,7 +5097,7 @@ async function handleFetch(request, env, ctx) {
     if (request.method === "GET" && path === "/workspace/device") {
       return new Response(pageHtml["/device"], { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     }
-    if (request.method === "GET" && (path === "/hq" || path === "/hq.html" || path === "/admin" || path === "/admin.html")) {
+    if ((request.method === "GET" || request.method === "HEAD") && (path === "/hq" || path === "/hq.html" || path === "/admin" || path === "/admin.html")) {
       const vault = await sessionUserDetailed(env, request);
       if (!vault.user || vault.code || normalPlan(vault.user.plan) !== "OWNER") {
         const brand = brandName(env);
@@ -4986,7 +5142,11 @@ async function handleFetch(request, env, ctx) {
       const ip = request.headers.get("cf-connecting-ip") || "unknown";
       const rateLimitedPaths = ["/api/admin/", "/api/auth/", "/api/sandbox", "/api/payments/submit"];
       if (rateLimitedPaths.some((p) => path.startsWith(p) || path === p)) {
-        if (!rateLimit(ip, path.split("/").slice(0, 4).join("/"), 10, 60000)) {
+        // Session reads are polled by every workspace load. Keep a separate
+        // 60/min bucket so normal reloads do not lock the user out.
+        const isMeRead = request.method === "GET" && path === "/api/auth/me";
+        const bucket = isMeRead ? "auth-me" : path.split("/").slice(0, 4).join("/");
+        if (!rateLimit(ip, bucket, isMeRead ? 60 : 10, 60000)) {
           const headers = new Headers(corsHeaders(env, request));
           headers.set("content-type", "application/json; charset=utf-8");
           return new Response(JSON.stringify({ ok: false, code: "RATE_LIMITED", message: "too many requests", retry_after: 60 }), { status: 429, headers });
