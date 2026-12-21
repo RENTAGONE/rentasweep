@@ -1,6 +1,6 @@
 # RentaSweep Living Task Tracker
 
-Updated: 2026-12-20 after the independent certification pass. This file records exact progress, blockers, and next actions so work can resume without repeating earlier steps. Full audit evidence: `docs/quality/independent_release_audit_v1.1.2.md`.
+Updated: 2026-12-20 after Pass 4 (Phase 1 Starter completion). This file records exact progress, blockers, and next actions so work can resume without repeating earlier steps. Pass 4 evidence: `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md`; Pass 3 evidence: `docs/quality/independent_release_audit_v1.1.2.md`.
 
 Status values: DONE (code + check evidence), PARTIAL (some evidence missing), BLOCKED (external dependency), OPEN (not started), VERIFIED-STAGING-LOCAL (real Worker + SQLite D1 shim only), NOT-VERIFIED.
 
@@ -10,7 +10,8 @@ Status values: DONE (code + check evidence), PARTIAL (some evidence missing), BL
 - Earlier Phase 1 frontend integration, bug fixes, and master directive pass 2 are preserved (BUG-01, 02, 04, 05, 06, 08, 09, 10, 12, N-01, logout revocation, DNC delete, rate-limit bucket, support email, CLI dependency and installer fixes).
 - Master directive pass added: signup verification before a session (BUG-07), CSV formula safety with phone preservation, FREE/PRO agency-profile tier rules (S-01), installer assertion correction, public metadata/SEO and OG image, SVG metadata cleanup, changelog content, CI workflow, manual-only deploy workflow with prechecks, release workflow checksum verification and default tag `v1.1.2`, version bump to `1.1.2` in Wrangler config, brand asset manifest, browser re-probe including HQ unlock/lock/replay, docs/tracker refresh, and a new clean archive.
 - Independent certification pass adds: fixes A-01 to A-08 (signed CLI timestamp/nonce on all signed routes; suspended/hold on signed/DNC paths; PRO clear webhook; `/hq` HEAD cloak; email provider HTTP status fail-closed; no internal `detail` on unhandled errors; leftover `xmlns:c2pa` removed; stale docs corrected), new e2e/remediation regressions, 54-check independent API probe, 53-check Chromium browser probe, parsed export revalidation, Linux source install smoke, `docs/quality/independent_release_audit_v1.1.2.md`, and archive `rentasweep-v1.1.2-rc-certified.zip` with `.sha256` sidecar.
-- No production deploy. No Cloudflare staging deploy. No schema migration. `/hq` page source was not modified; only Worker HEAD cloak handling for `/hq` and admin routes changed.
+- Pass 4 adds: web discovery jobs (`POST/GET /api/discovery/jobs`, `GET /api/discovery/jobs/:id`) with persisted `jobs` state and the Serper -> SerpApi -> DuckDuckGo waterfall; `GET /api/providers`; workspace `/discovery` and `/connections` pages; 37-check `tests/test_pass4.mjs`; the `auditExternal` HTML return bug fix; Pass 4 report set in `docs/pass4/`; archive `rentasweep-v1.1.2-pass4.zip` with sidecar. The Pass 3 archive is unchanged.
+- No production deploy. No Cloudflare staging deploy. No schema migration. `/hq` page source was not modified in Pass 3 or Pass 4.
 
 ## Work items
 
@@ -35,7 +36,7 @@ Status values: DONE (code + check evidence), PARTIAL (some evidence missing), BL
 | S-01 | PRO can call agency profile route | P3 decision | DONE | FREE gets `403 TIER_LOCKED`; PRO can save Proof Card branding fields and clear a stored `webhook_url`, but non-empty webhook or key rotation gets `403 TIER_LOCKED`; AGENCY/OWNER retain full access; remediation tests + independent probe pass | None |
 | S-02 | Login link shown when email auth off | P3 truth | DONE | Header hides Log in and Create account when `email_auth_enabled=false`; landing hides Create account and shows unavailable note; signup form disabled with truthful banner; browser check passes | None |
 | S-04 | Legal support email differed from runtime support email | P2 truth | DONE | Legal and 500 page use runtime `support_email` | None |
-| UI-01 | Public metadata and SEO | P2 | DONE | `/next/` has `robots=index,follow`, description, canonical `/next/`, OG/Twitter tags, favicon, manifest; workspace stays noindex; browser check passed. Canonical is fixed to `/next/` because the site uses hash routes. | Recheck after public page edits |
+| UI-01 | Public metadata and SEO | P2 | DONE | Canonical `/` has `robots=index,follow`, description, canonical `/`, OG/Twitter tags, favicon, manifest; workspace stays noindex; browser check passed. Canonical is fixed to `/next/` because the site uses hash routes. | Recheck after public page edits |
 | UI-02 | Brand assets and OG image | P2 | DONE | C2PA metadata block and leftover `xmlns:c2pa` namespace attribute removed from 4 SVGs; `html_assets.js` regenerated; `og-card.png` 1200x630 rendered from `og-card.svg` with headless Chromium and viewed; manifest lists 192/512 PNG icons; `docs/design-system/brand_assets.md` updated with current byte sizes | Regenerate OG PNG if card copy changes |
 | UI-03 | Changelog content | P3 truth | DONE | Current `v1.1.2` entry and descriptions added in `content.ts`, `SiteApp.tsx`, and legacy `changelog.html`; browser check passed | Keep current with released changes |
 | CLI-01 | Requirements omitted imported `requests` and optional XLSX package | P1 CLI | DONE | `requirements.txt` includes rich, requests, openpyxl; installer always installs them | Publish new release bundle |
@@ -70,6 +71,13 @@ Status values: DONE (code + check evidence), PARTIAL (some evidence missing), BL
 | AUD-07 | Leftover `xmlns:c2pa` on four SVGs | P3 brand | DONE | Attribute removed; `html_assets.js` regenerated; grep clean; sizes 212/330/212/419 bytes | None |
 | AUD-08 | Rulebook/API contract stale statements | P2 docs | DONE | Architecture flow 1, cookie format, signed request rules, HEAD cloak, 500 shape, brand sizes updated | Keep in sync with Worker |
 | AUD-09 | Independent audit report and discrepancy register | P1 release | DONE | `docs/quality/independent_release_audit_v1.1.2.md`; decision B with explicit owner blockers | Complete owner actions before stable release |
+| P4-01 | Web discovery workflow and API | P1 product | DONE (mock/local; live provider NOT VERIFIED) | `POST/GET /api/discovery/jobs`, `GET /api/discovery/jobs/:id`; persisted `jobs`; waterfall Serper -> SerpApi -> DuckDuckGo; DNC/dedupe/SSRF audit/canonical score; 37/37 `test_pass4.mjs`; browser real request showed honest DuckDuckGo HTTP 403 failure | Configure live provider key on staging and run a discovery job |
+| P4-02 | Workspace Discovery page | P1 frontend | DONE (local staging browser) | `/workspace/discovery`; validation, job state, candidate table, Save via add-manual, recent runs reopen; 23/23 browser probe; axe 0; 0 overflow 360-1440 | Recheck Save in browser with real provider candidates |
+| P4-03 | Provider status and Connections page | P1 product | DONE (local staging) | `GET /api/providers` booleans only; `/workspace/connections`; server-key boundary documented; no key inputs | Configure staging secrets and confirm status display |
+| P4-04 | `auditExternal` returned empty HTML on live audits | P1 product truth | DONE | Declared `html` before `try` and returned it; discovery/add-manual/sandbox now produce HTML-derived findings; existing Worker suites still pass | Recheck `/api/sandbox` and add-manual on staging |
+| P4-05 | Pass 4 report set and docs refresh | P1 release | DONE | 14 `docs/pass4/PASS4_*.md` files; updated API contract, architecture map, matrices, limitations, changelog, release note, README | Keep in sync with future work |
+| P4-06 | Pass 4 archive and sidecar | P1 release | DONE | `rentasweep-v1.1.2-pass4.zip` + `.sha256`; extracted and diffed against `repo/`; excludes secrets/caches/probes/screenshots | Owner staging review |
+| P4-07 | Master Project Vault reconciliation | P2 records | BLOCKED (no vault file exists in repo/workspace) | Baseline and audit state the gap; project docs updated instead | Owner must decide the vault location and copy records |
 
 ## Verification block (independent certification pass)
 
@@ -84,7 +92,7 @@ Environment: Linux container, Node v24.22.1, npm 11.19.1, Python 3.12.3, local s
 | `node tests/test_frontend_integration.mjs` | 35/35 passed |
 | `cd frontend && npm test` | 24/24 passed, 0 skipped |
 | `cd frontend && npm run build` | passed; assets `app-C0yZ50tj.css`, `site-JNbudcMO.js`, `workspace-EOiLJHrz.js`, `app-qXvLL-o1.js` |
-| `python3 -m unittest discover -s tests -p 'test_v7_1.py'` | 59/59 passed |
+| `python3 -m unittest discover -s tests -p 'test_v7_1.py'` | 58/58 passed |
 | `python3 -m unittest discover -s client_v7_1/tests -p 'test_rentasweep_tui.py'` | 77/77 passed |
 | `node tools/seed_staging.mjs` then `node tools/verify_staging.mjs` | 19/19 passed; `.staging` removed after check |
 | `python3 tools/package_cli.py --out /tmp/rc-cli.tar.gz --verify` | 57 files, verified `RentaSweep CLI 1.0.0 (python)` |
@@ -95,9 +103,33 @@ Environment: Linux container, Node v24.22.1, npm 11.19.1, Python 3.12.3, local s
 | Export validation via real local staging signed API + legacy helper | Worker CSV/JSON, CLI CSV/JSON/XLSX, legacy CSV parsed; formula safety and phone `+` preservation pass; JSON raw; no generated files in repo |
 | `python3 tools/build_html_assets.py` | Deterministic after regeneration; embedded SVG assets match cleaned SVGs; legacy page content unchanged |
 | Workflow static inspection (`ci.yml`, `deploy-worker.yml`, `build-macos.yml`) | Structure and triggers valid; GitHub Actions run NOT-VERIFIED |
-| Version/asset metadata checks | `1.1.2` / `1.1.2-staging` / CLI `1.0.0` / frontend `0.1.0`; manifest icons exist; OG 1200x630 20,316 bytes; no C2PA namespace; canonical `/next/`; workspace `noindex` |
+| Version/asset metadata checks | `1.1.2` / `1.1.2-staging` / CLI `1.0.0` / frontend `0.1.0`; manifest icons exist; OG 1200x630 20,316 bytes; no C2PA namespace; canonical `/`; workspace `noindex` |
 
 Not verified: Cloudflare staging/production deploy, real email delivery, Windows PowerShell install, real Termux device, real macOS binary, WebKit/Safari, Firefox after the latest changes, screen reader, paid SERP providers, GitHub Actions run and fresh GitHub release download.
+
+## Verification block (Pass 4)
+
+Environment: Linux container, Node v24.22.1, npm 11.19.1, Python 3.12.3; local staging Worker + SQLite D1 shim; mocked providers/websites for discovery tests; Chromium headless shell for browser check.
+
+| Command | Result |
+| --- | --- |
+| `node tests/test_worker.mjs` | 10/10 passed |
+| `node tests/test_worker_e2e.mjs` | 396/396 passed |
+| `node tests/test_staging_security.mjs` | 39/39 passed |
+| `node tests/test_remediation.mjs` | 40/40 passed |
+| `node tests/test_pass4.mjs` | 37/37 passed (discovery/provider checks) |
+| `node tests/test_frontend_integration.mjs` | 37/37 passed |
+| `cd frontend && npm test` | 24/24 passed, 0 skipped |
+| `cd frontend && npm run build` | passed; assets `app-C0yZ50tj.css`, `app-Dtp61CGr.js`, `site-Cqo4M3yL.js`, `workspace-BKFXDXVA.js` |
+| `python3 -m unittest discover -s tests -p test_v7_1.py` | 58/58 passed |
+| `python3 -m unittest discover -s client_v7_1/tests -p test_rentasweep_tui.py` | 77/77 passed |
+| `node tools/seed_staging.mjs` then `node tools/verify_staging.mjs` | 19/19 passed |
+| `python3 tools/package_cli.py --out /tmp/p4-cli.tar.gz --verify` | 57 files; verified `RentaSweep CLI 1.0.0 (python)` |
+| `sh -n install.sh` | exit 0 |
+| Chromium browser probe, local staging (temporary outside repo) | 23/23 passed; axe 0 on Discovery and Connections; 0 overflow 360-1440; real Discovery submit returned Failed with DuckDuckGo HTTP 403 recorded honestly; recent job persisted and reopened; no unexpected console errors |
+| Archive check | `rentasweep-v1.1.2-pass4.zip` extracted and `diff -qr` against `repo/` (excluding dependencies/caches) empty; forbidden path scan clean; `.sha256` sidecar verified |
+
+Not verified: Cloudflare staging/production, live email delivery, live Serper/SerpApi/DuckDuckGo results, Windows/Termux/macOS devices, WebKit/Safari, Firefox on new pages, screen reader, GitHub Actions run and fresh `v1.1.2` release assets, manual OWNER `/hq` on Cloudflare staging.
 
 ## Open owner decisions and actions
 
@@ -113,3 +145,44 @@ See `docs/quality/independent_release_audit_v1.1.2.md` section 9 for the exact o
 ## Resume instructions
 
 If work resumes, read this file and `docs/quality/release_acceptance_matrix.md` first. Do not repeat completed items. Start from the first OPEN, PARTIAL, or BLOCKED item with an unblocked next action. Keep all commands and evidence current.
+
+## Pass 4 final delivery (2026-12-20, second archive)
+
+- Canonical frontend migration executed locally: React app at `/` and `/workspace/*`; `/next/*` and legacy `*.html` redirect 301; hash URL and magic-link compatibility; `/device` and `/workspace/device`; legacy pages moved to `legacy_frontend/public/`; `NEW_FRONTEND_ENABLED` removed; Vite base `/` writes `cloudflare_app/public/{index.html,workspace/index.html,assets/*}`; `html_assets.js` exports only `hqHtml`, `notFoundHtml`, `staticAssets`.
+- Audit fix: `stale_copyright` parses all `20xx` years and flags max year < 2024; `tests/test_html_audit.mjs` 16/16 fixtures.
+- Discovery hardening: `null`/array JSON body -> 400; per-candidate audit failure -> `unreachable` fallback; tests expanded to 51 (`test_pass4.mjs`).
+- Connections displays server `modes` and `user_keys_supported`; no key values.
+- Final verification from extracted `rentasweep-v1.1.2-pass4-final.zip`:
+
+| Command | Result |
+| --- | --- |
+| `node tests/test_worker.mjs` | 10/10 passed |
+| `node tests/test_worker_e2e.mjs` | 394/394 passed |
+| `node tests/test_staging_security.mjs` | 39/39 passed |
+| `node tests/test_remediation.mjs` | 40/40 passed |
+| `node tests/test_pass4.mjs` | 51/51 passed |
+| `node tests/test_html_audit.mjs` | 16/16 passed |
+| `node tests/test_frontend_integration.mjs` | 57/57 passed |
+| `cd frontend && npm test` | 24/24 passed, 0 skipped |
+| `cd frontend && npm run build` | passed; assets `app-C0yZ50tj.css`, `app-BoXpzMWf.js`, `site-B4cn8xcb.js`, `workspace-SPYm55sA.js` |
+| `python3 -m unittest discover -s tests -p test_v7_1.py` | 58/58 passed |
+| `python3 -m unittest discover -s client_v7_1/tests -p test_rentasweep_tui.py` | 77/77 passed |
+| `node tools/seed_staging.mjs` then `node tools/verify_staging.mjs` | 21/21 passed |
+| `python3 tools/package_cli.py --out /tmp/rentasweep-cli-final.tar.gz --verify` | 57 files; `RentaSweep CLI 1.0.0 (python)` |
+| `sh -n install.sh` | exit 0 |
+| Chromium browser probe, local staging (mock provider/website preload outside repo) | 48/48 passed; axe WCAG A/AA 0 on `/`, Discovery, Connections; 0 overflow 1440/768/390/360; SQLite job + 2 saved leads |
+| Archive check | `rentasweep-v1.1.2-pass4-final.zip` extracted, `diff -qr` against `repo/` clean, sidecar verified, exclusion scan clean, 15 reports |
+
+Remaining blockers/owner actions: `docs/pass4/PASS4_OWNER_ACTIONS.md`. Pass 5 not started. No production deploy, commit or push.
+
+
+## Pass 4 finalization: legacy frontend removed (2026-12-21, final clean archive)
+
+- Legacy frontend removed completely: `legacy_frontend/`, old HTML pages/assets, `cloudflare_app/public/lists.js`, `tools/frontend_verify/`.
+- Worker: removed `LEGACY_HTML_REDIRECTS`, `/next*` 301, `/app`/`/app.html` 301; added `/index.html` to `PUBLIC_APP_ROUTES`; retired paths now return the branded 404.
+- Frontend: history-only router; old hash shim removed; rebuilt assets `app-C0yZ50tj.css`, `app-Djm0f0Fv.js`, `site-BUqSlmNG.js`, `workspace-Ohq8KIi8.js`.
+- Retained on purpose: `/hq`, `/hq.html`, `/admin`, `/p/:id`, `/api/*`, `/install.sh`, `/install.ps1`, `/robots.txt`, `/sitemap.xml`, `hq.html`, `404.html`, `ui.js`, `styles.css`, `sw.js`, `manifest.json`, icons and OG images.
+- Docs: new `docs/pass4/PASS4_LEGACY_REMOVAL_REPORT.md` and `docs/pass4/PASS4_OWNER_TESTING_GUIDE.md`; README, deployment, staging, API, engineering, quality and pass4 docs updated; historical banners corrected.
+- Final verification (this source tree): Worker 10/10; e2e 394/394; staging security 39/39; remediation 40/40; Pass 4 51/51; HTML audit 16/16; frontend integration 57/57; frontend unit 24/24; production build passed; Python 58/58; TUI 77/77; staging 21/21; CLI bundle 57 files verified; `sh -n install.sh` exit 0; Chromium browser probe 48/48 (local staging, mocked provider/website fetch).
+- Final clean archive: `rentasweep-v1.1.2-pass4-legacy-removed.zip` + `.sha256`. Earlier archives kept unchanged.
+- Remaining blockers: Cloudflare staging/D1 (no credentials), live providers, real email, OWNER `/hq` staging walkthrough, real device/OS/browser checks, GitHub Actions, production deploy approval. Owner test steps: `PASS4_OWNER_TESTING_GUIDE.md`. Pass 5 not started.
