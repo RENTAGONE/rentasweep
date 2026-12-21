@@ -1,11 +1,8 @@
-// Minimal router (no dependency). Two modes because the existing Worker serves
-// /workspace/* as a history-mode shell, while the new public/auth pages live at
-// /next/ and use the hash (the Worker only serves /next and /next/ as an entry).
-// Moving public routes to real paths needs an explicit Worker routing approval.
+// Minimal router (no dependency). The public site and auth pages use the site
+// root with real paths (history mode). The workspace uses /workspace/* with
+// history mode. Both are served by the Worker from the canonical React build.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-
-export type RouterMode = "history" | "hash";
 
 export interface Loc {
   path: string;
@@ -13,7 +10,6 @@ export interface Loc {
 }
 
 interface RouterApi {
-  mode: RouterMode;
   base: string;
   loc: Loc;
   navigate: (to: string, opts?: { replace?: boolean }) => void;
@@ -22,13 +18,15 @@ interface RouterApi {
 
 const Ctx = createContext<RouterApi | null>(null);
 
-function parse(mode: RouterMode, base: string): Loc {
-  let raw: string;
-  if (mode === "hash") {
-    raw = window.location.hash.replace(/^#/, "") || "/";
-  } else {
-    raw = window.location.pathname + window.location.search;
-    if (raw === base || raw.startsWith(base + "/") || raw.startsWith(base + "?")) raw = raw.slice(base.length) || "/";
+function joinBase(base: string, to: string): string {
+  if (to === "/") return base === "/" ? "/" : base;
+  return (base === "/" ? "" : base) + to;
+}
+
+function parse(base: string): Loc {
+  let raw = window.location.pathname + window.location.search;
+  if (base !== "/" && (raw === base || raw.startsWith(base + "/") || raw.startsWith(base + "?"))) {
+    raw = raw.slice(base.length) || "/";
   }
   const q = raw.indexOf("?");
   const pathPart = q >= 0 ? raw.slice(0, q) : raw;
@@ -38,34 +36,25 @@ function parse(mode: RouterMode, base: string): Loc {
   return { path, search };
 }
 
-export function RouterProvider({ mode, base, children }: { mode: RouterMode; base: string; children: ReactNode }) {
-  const [loc, setLoc] = useState<Loc>(() => parse(mode, base));
+export function RouterProvider({ base, children }: { base: string; children: ReactNode }) {
+  const [loc, setLoc] = useState<Loc>(() => parse(base));
   useEffect(() => {
-    const onChange = () => setLoc(parse(mode, base));
-    window.addEventListener(mode === "hash" ? "hashchange" : "popstate", onChange);
-    return () => window.removeEventListener(mode === "hash" ? "hashchange" : "popstate", onChange);
-  }, [mode, base]);
-  const hrefFor = useCallback(
-    (to: string) => (mode === "hash" ? `${window.location.pathname}#${to}` : base + (to === "/" ? "" : to)),
-    [mode, base],
-  );
+    const onChange = () => setLoc(parse(base));
+    window.addEventListener("popstate", onChange);
+    return () => window.removeEventListener("popstate", onChange);
+  }, [base]);
+  const hrefFor = useCallback((to: string) => joinBase(base, to), [base]);
   const navigate = useCallback(
     (to: string, opts?: { replace?: boolean }) => {
-      if (mode === "hash") {
-        if (opts?.replace) window.history.replaceState(null, "", `${window.location.pathname}#${to}`);
-        else window.location.hash = to;
-        setLoc(parse(mode, base));
-        return;
-      }
-      const url = base + (to === "/" ? "" : to);
+      const url = joinBase(base, to);
       if (opts?.replace) window.history.replaceState(null, "", url);
       else window.history.pushState(null, "", url);
-      setLoc(parse(mode, base));
+      setLoc(parse(base));
       window.scrollTo(0, 0);
     },
-    [mode, base],
+    [base],
   );
-  const value = useMemo(() => ({ mode, base, loc, navigate, hrefFor }), [mode, base, loc, navigate, hrefFor]);
+  const value = useMemo(() => ({ base, loc, navigate, hrefFor }), [base, loc, navigate, hrefFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -90,9 +79,8 @@ export function Link({ to, children, className, ariaCurrent, onNavigate, ...rest
   );
 }
 
-/** Where each shell lives. Cross-shell links are real page loads. */
-export const SITE_BASE = "/next/";
+/** Canonical site root and workspace base. Cross-shell links are real page loads. */
+export const SITE_BASE = "/";
 export const APP_BASE = "/workspace";
-export const siteHref = (path: string) => `${SITE_BASE}#${path}`;
+export const siteHref = (path: string) => (path === "/" ? "/" : path);
 export const appHref = (path: string) => `${APP_BASE}${path === "/" ? "" : path}`;
-export const LEGACY_ROUTES = { login: "/login", workspace: "/workspace" } as const;
