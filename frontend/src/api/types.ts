@@ -121,6 +121,11 @@ export interface Lead {
   money_leak_summary?: string;
   money_leaks?: MoneyLeak[];
   defect_codes?: string[];
+  /** JSON strings as returned by GET /api/leads. */
+  defect_flags_json?: string;
+  payload_json?: string;
+  channels_json?: string;
+  defect_flags?: unknown;
   proof_views?: number;
   last_viewed_at?: string | null;
   hot_view?: number | boolean;
