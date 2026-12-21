@@ -350,8 +350,8 @@ read `code || error`.
 - `GET /` serves the landing HTML (`indexHtml`).
 - `GET /workspace` serves the workspace HTML (`workspaceHtml`).
 - `GET /hq` serves the owner console HTML (`hqHtml`).
-- `GET /app.html` and `GET /app` redirect 301 to `/workspace`.
-- `GET /admin.html` and `GET /admin` redirect 301 to `/hq`.
+- `GET /app.html` and `GET /app` are removed and return the branded 404 (use `/workspace`).
+- `GET /admin.html` and `GET /admin` require an OWNER session and redirect to `/hq`; non-owners get the cloaked 404.
 - `GET /p/:proof_id` serves the public proof card HTML. It returns 403 with a
   suspension notice when the owning account is not active, and 404 for an
   unknown proof id.
