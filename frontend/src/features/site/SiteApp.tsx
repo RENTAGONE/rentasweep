@@ -160,6 +160,7 @@ function Routes() {
     case "/signup": return <Signup />;
     case "/verify": return <Verify />;
     case "/device": return <Device />;
+    case "/workspace/device": return <Device />;
     case "/logout": return <Logout />;
     case "/docs": return <Docs />;
     case "/changelog": return <Changelog />;
@@ -189,7 +190,7 @@ function Frame() {
   const { loc } = useRouter();
   // Focus the main region and set the title on navigation so keyboard and screen-reader users land at the new page.
   useEffect(() => {
-    const titles: Record<string, string> = { "/": "RentaSweep", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
+    const titles: Record<string, string> = { "/": "RentaSweep", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
     const t = titles[loc.path] || "Page not found";
     document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -198,7 +199,7 @@ function Frame() {
       canonical.rel = "canonical";
       document.head.appendChild(canonical);
     }
-    canonical.href = window.location.origin + window.location.pathname;
+    canonical.href = window.location.origin + (loc.path === "/" ? "/" : loc.path);
   }, [loc.path]);
   return (
     <SiteShell minimal={["/login", "/signup", "/verify", "/device", "/logout"].includes(loc.path)}>
@@ -209,7 +210,7 @@ function Frame() {
 
 export function SiteApp() {
   return (
-    <RouterProvider mode="hash" base={SITE_BASE}>
+    <RouterProvider base={SITE_BASE}>
       <SessionProvider>
         <ToastProvider>
           <Frame />
