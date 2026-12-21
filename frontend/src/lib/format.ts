@@ -9,6 +9,15 @@ export function formatDateTime(raw: unknown): string {
 
 export function formatDate(raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "";
+  // A month string such as "2026-12" is a month, not December 1st.
+  const monthOnly = /^(\d{4})-(\d{2})$/.exec(raw.trim());
+  if (monthOnly) {
+    const month = Number(monthOnly[2]);
+    const year = Number(monthOnly[1]);
+    if (month >= 1 && month <= 12) {
+      return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, { year: "numeric", month: "long", timeZone: "UTC" });
+    }
+  }
   const t = Date.parse(raw);
   if (!Number.isFinite(t)) return "";
   return new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
