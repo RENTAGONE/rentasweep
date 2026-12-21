@@ -256,7 +256,7 @@ export function ScoreBadge({ raw, big }: { raw: unknown; big?: boolean }) {
   const icon: IconName | null = v.band === "critical" ? "warn" : v.band === "amber" ? "alert" : v.band === "green" ? "check" : null;
   return (
     <span className={`score ${big ? "score-big" : ""}`}>
-      <span className="score-num" aria-label={v.value === null ? "Score unavailable" : `Friction score ${v.value}`}>{v.value === null ? "\u2014" : Math.round(v.value)}</span>
+      <span className="score-num" aria-label={v.value === null ? "Score unavailable" : `Friction score ${v.value}`}>{v.value === null ? "-" : Math.round(v.value)}</span>
       <span className={`badge badge-${v.band === "unavailable" ? "neutral" : v.band}`}>
         {icon ? <Icon name={icon} size={16} /> : null}
         {v.label}
