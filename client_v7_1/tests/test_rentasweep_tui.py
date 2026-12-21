@@ -622,41 +622,47 @@ class WiredFrontendTests(unittest.TestCase):
     def read(self, rel):
         return (self.app / rel).read_text(encoding="utf-8")
 
+    def public_js(self):
+        return "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in sorted((self.app / "public" / "assets").glob("*.js"))
+        )
+
     def test_clean_routes_and_404_page(self):
-        assets = self.read("src/html_assets.js")
-        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms"):
-            self.assertIn('"' + route + '"', assets, route)
-        self.assertIn('not_found_handling = "404-page"', self.read("wrangler.toml"))
-        self.assertTrue((self.app / "public" / "404.html").is_file())
         worker = self.read("src/worker.js")
-        self.assertIn("pageHtml", worker)
+        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms"):
+            self.assertIn('"' + route + '"', worker, route)
+        assets = self.read("src/html_assets.js")
+        self.assertIn("hqHtml", assets)
+        self.assertNotIn('"/login":', assets)
+        self.assertIn('not_found_handling = "404-page"', self.read("wrangler.toml"))
+        self.assertIn('"/"', self.read("wrangler.toml"))
+        self.assertIn('"/workspace/*"', self.read("wrangler.toml"))
+        self.assertTrue((self.app / "public" / "404.html").is_file())
+        self.assertTrue((self.app / "public" / "index.html").is_file())
+        self.assertTrue((self.app / "public" / "workspace" / "index.html").is_file())
+        self.assertIn("PUBLIC_APP_ROUTES", worker)
         self.assertIn("/p/", worker)
+        self.assertFalse((ROOT.parent / "legacy_frontend").exists())
+        for name in ("workspace.html", "login.html", "signup.html", "verify.html", "device.html", "docs.html", "status.html", "privacy.html", "terms.html", "changelog.html", "lists.js"):
+            self.assertFalse((self.app / "public" / name).exists(), name)
 
     def test_config_and_status_contract(self):
         worker = self.read("src/worker.js")
         self.assertIn("payment_rails", worker)
         self.assertIn("feature_flags: flags", worker)
         self.assertIn("RATE_LIMITED", worker)
-        status = self.read("public/status.html")
-        self.assertIn("RATE_LIMITED", status)
-        self.assertIn("e.status === 429", status)
-        self.assertIn("'limited'", status)
+        js = self.public_js()
+        self.assertIn("RATE_LIMITED", js)
+        self.assertIn('"/api/health"', js)
 
     def test_legal_copy_and_install_docs(self):
-        privacy = self.read("public/privacy.html")
-        terms = self.read("public/terms.html")
-        docs = self.read("public/docs.html")
-        workspace = self.read("public/workspace.html")
-        self.assertIn("support@rentasweep.com", privacy)
-        self.assertIn("support@rentasweep.com", terms)
-        self.assertIn("Refund policy", terms)
-        self.assertIn("install.sh", docs)
-        self.assertIn("install.ps1", docs)
-        self.assertIn("rentasweep login", docs)
-        self.assertIn("rentasweep sweep --place", docs)
-        self.assertIn("rentasweep status", docs)
-        self.assertIn("/lists.js", workspace)
-        self.assertIn("cli-code", workspace)
+        public_js = self.public_js()
+        for marker in (
+            "support@rentasweep.com", "Refund policy", "14 days", "7 days", "10 business days",
+            "install.sh", "install.ps1", "rentasweep login", "rentasweep sweep --place", "rentasweep status",
+        ):
+            self.assertIn(marker, public_js, marker)
 
     def test_tui_signing_matches_worker_inputs(self):
         worker = self.read("src/worker.js")
