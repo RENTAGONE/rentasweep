@@ -1,4 +1,4 @@
-# RentaSweep Phase 1 — Source Integration Report
+# RentaSweep Phase 1 - Source Integration Report
 
 Date: 2026-12-20
 Status: **integrated locally; local staging verification done; Cloudflare staging deploy BLOCKED (no Cloudflare credentials); production NOT touched.**
@@ -59,13 +59,13 @@ No API contract, schema, or Worker route was changed in this pass.
 - `frontend/tests/client.test.ts`, `frontend/tests/lib.test.ts`
 
 **Edited in this pass:**
-- `frontend/src/features/site/Landing.tsx` — `AuditBox` `inputRef` prop type changed to `React.RefObject<HTMLInputElement>` (React 18 build fix)
-- `cloudflare_app/public/next/**` — rebuilt output (old spike assets removed): `index.html`, `workspace/index.html`, `assets/app-CfX8TClj.css`, `assets/app-DO55WKc5.js`, `assets/site-WHEciFYm.js`, `assets/workspace-w_5_uilp.js`
-- `tests/test_frontend_integration.mjs` — updated to Phase 1 expectations
-- `tools/dev_server.mjs` — preserve multiple `Set-Cookie` headers
-- `docs/FRONTEND_PHASE1_BUILD_NOTES.md` — added actual build result (supersedes "could not run Vite" note)
-- `docs/PHASE1_INTEGRATION_REPORT.md`, `docs/PHASE1_BUILD_VERIFICATION.md`, `docs/PHASE1_STAGING_INTEGRATION_REPORT.md`, `docs/PHASE1_VISUAL_AUDIT.md`, `docs/PHASE1_ACCESSIBILITY_BROWSER_REPORT.md`, `docs/PHASE1_BUG_LIST.md` — new reports
-- `docs/phase1-staging-verification/**` — new staging screenshots and raw JSON results (real Worker + local SQLite staging)
+- `frontend/src/features/site/Landing.tsx` - `AuditBox` `inputRef` prop type changed to `React.RefObject<HTMLInputElement>` (React 18 build fix)
+- `cloudflare_app/public/next/**` - rebuilt output (old spike assets removed): `index.html`, `workspace/index.html`, `assets/app-CfX8TClj.css`, `assets/app-DO55WKc5.js`, `assets/site-WHEciFYm.js`, `assets/workspace-w_5_uilp.js`
+- `tests/test_frontend_integration.mjs` - updated to Phase 1 expectations
+- `tools/dev_server.mjs` - preserve multiple `Set-Cookie` headers
+- `docs/FRONTEND_PHASE1_BUILD_NOTES.md` - added actual build result (supersedes "could not run Vite" note)
+- `docs/PHASE1_INTEGRATION_REPORT.md`, `docs/PHASE1_BUILD_VERIFICATION.md`, `docs/PHASE1_STAGING_INTEGRATION_REPORT.md`, `docs/PHASE1_VISUAL_AUDIT.md`, `docs/PHASE1_ACCESSIBILITY_BROWSER_REPORT.md`, `docs/PHASE1_BUG_LIST.md` - new reports
+- `docs/phase1-staging-verification/**` - new staging screenshots and raw JSON results (real Worker + local SQLite staging)
 
 **Added from Phase 1 archive (reference):**
 - `docs/FRONTEND_PHASE1_BUILD_NOTES.md`, `docs/phase1-verification/*.png` (mock-data screenshots), `tools/frontend_verify/*` (mock harness)
@@ -74,7 +74,7 @@ No API contract, schema, or Worker route was changed in this pass.
 
 ## 6. Deployment and rollback instructions (staging only; production needs explicit approval)
 
-### Cloudflare staging (not run here — blocked: no `CLOUDFLARE_API_TOKEN` / account in this environment)
+### Cloudflare staging (not run here - blocked: no `CLOUDFLARE_API_TOKEN` / account in this environment)
 
 1. Save `CLOUDFLARE_API_TOKEN` (Workers + D1 edit) as a Freebuff project secret.
 2. Create the staging D1 database: `cd cloudflare_app && npx wrangler d1 create rentasweep-staging`.
