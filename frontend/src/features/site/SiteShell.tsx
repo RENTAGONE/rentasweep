@@ -14,7 +14,7 @@ export function Brand({ to }: { to?: string }) {
       <span>RentaSweep</span>
     </>
   );
-  return to ? <Link to={to} className="brand" aria-label="RentaSweep home">{inner}</Link> : <span className="brand">{inner}</span>;
+  return to ? <Link to={to} className="brand">{inner}</Link> : <span className="brand">{inner}</span>;
 }
 
 export function ThemeToggle() {
@@ -33,8 +33,9 @@ export function ThemeToggle() {
 }
 
 export function SiteShell({ children, minimal }: { children: ReactNode; minimal?: boolean }) {
-  const { status, me } = useSession();
+  const { status, me, config } = useSession();
   const { loc } = useRouter();
+  const canLogin = config?.email_auth_enabled !== false;
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [loc.path]);
   const links = [
@@ -53,8 +54,8 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
       </>
     ) : (
       <>
-        <Link to="/login" className="btn btn-ghost">Log in</Link>
-        <Link to="/signup" className="btn btn-primary">Create account</Link>
+        {canLogin ? <Link to="/login" className="btn btn-ghost">Log in</Link> : null}
+        {canLogin ? <Link to="/signup" className="btn btn-primary">Create account</Link> : null}
       </>
     );
   return (
@@ -85,8 +86,8 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
               <a href={appHref("/overview")}>Open workspace</a>
             ) : status === "anon" || status === "error" ? (
               <>
-                <Link to="/login">Log in</Link>
-                <Link to="/signup">Create account</Link>
+                {canLogin ? <Link to="/login">Log in</Link> : null}
+                {canLogin ? <Link to="/signup">Create account</Link> : null}
               </>
             ) : null}
           </nav>
