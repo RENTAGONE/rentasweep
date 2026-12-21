@@ -1,6 +1,22 @@
 # Security Acceptance Matrix
 
-Last updated: 2026-12-20 after the independent certification audit. Evidence comes from automated tests, an independent 54-check API probe, and local staging. Cloudflare edge behavior is not verified here. See `docs/quality/independent_release_audit_v1.1.2.md`.
+Last updated: 2026-12-20 after Pass 4. Evidence comes from automated tests (including 37 new checks in `tests/test_pass4.mjs`), a local staging browser probe, and Pass 3 independent probes. Cloudflare edge behavior is not verified here. See `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md` and `docs/quality/independent_release_audit_v1.1.2.md`.
+
+## Pass 4 discovery and provider controls
+
+| Control | Requirement | Test / evidence | Status |
+| --- | --- | --- | --- |
+| Discovery session auth | Anonymous create and provider status rejected | `test_pass4.mjs`: 401 `SESSION_MISSING` | PASS |
+| Discovery CSRF | Cookie POST without Origin rejected | `test_pass4.mjs`: 403 `CSRF_REJECTED` | PASS |
+| Discovery hold block | Hold account cannot start a job | `test_pass4.mjs`: 403 `ACCOUNT_ON_HOLD` | PASS |
+| Discovery tenant isolation | Another user cannot read job; list is owner-scoped | `test_pass4.mjs`: 404 `NOT_FOUND`; empty list | PASS |
+| Discovery rate limit | 10 runs/minute/IP | `test_pass4.mjs`: 11th request 429 `RATE_LIMITED` | PASS (in-memory per isolate) |
+| Provider secret redaction | No key value in `/api/providers`, job results, or errors | `test_pass4.mjs`: response text contains neither test key | PASS |
+| Provider key storage | Server environment secrets only; no user BYOK table or browser key input | `test_pass4.mjs`, Connections browser probe (no key inputs), source review | PASS; BYOK explicitly absent |
+| Discovery SSRF | Metadata/loopback URLs marked blocked, no fetch, no score | `test_pass4.mjs`: `169.254.169.254` blocked, fetch list clean | PASS (mocked) |
+| Provider failure truth | Paid failure falls back and records attempts; all-failed job has no candidates | `test_pass4.mjs`: Serper 500 -> SerpApi; both fail -> DuckDuckGo; api all fail -> failed job | PASS (mocked); live providers NOT VERIFIED |
+| Discovery input bounds | Cleaned text fields; limit clamped 1-10; results capped | source review, `test_pass4.mjs` | PASS |
+| Live audit HTML return | `auditExternal` returns fetched HTML; findings are evidence-backed | `test_pass4.mjs` candidate findings/summary; existing Worker suites | PASS |
 
 | Control | Requirement | Test / evidence | Status |
 | --- | --- | --- | --- |
