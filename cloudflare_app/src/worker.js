@@ -113,7 +113,7 @@ function text(body, status = 200, type = "text/plain; charset=utf-8") {
 }
 
 // BE-08: HTML security headers shared by every HTML response. The policy allows
-// the inline bootstrap scripts used by the legacy pages, Proof Cards and the
+// the inline bootstrap scripts used by the owner console, Proof Cards and the
 // Vite build, plus the Google Fonts stylesheet the Proof Card already loads.
 const HTML_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
@@ -128,16 +128,17 @@ function htmlSecurityHeaders(extra = {}) {
   };
 }
 
-// New frontend shell is opt-in per deployment so production keeps serving the
-// current workspace until staging is verified.
-function frontendShellEnabled(env) {
-  return envBoolean(env && (env.NEW_FRONTEND_ENABLED ?? env.FRONTEND_SHELL_ENABLED), false);
+// Canonical React build assets are content-hashed under /assets/.
+function isHashedAssetPath(path) {
+  return /^\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|svg|webp)$/.test(path);
 }
 
-function isHashedAssetPath(path) {
-  return /^\/next\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|svg|webp)$/.test(path) ||
-    /^\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.(?:js|css|woff2?|png|svg|webp)$/.test(path);
-}
+// Canonical React public routes. Each one serves the built public entry HTML
+// from ASSETS and the client router resolves the real path.
+const PUBLIC_APP_ROUTES = new Set([
+  "/", "/index.html", "/login", "/signup", "/verify", "/logout", "/device", "/docs",
+  "/changelog", "/status", "/privacy", "/terms", "/offline", "/500",
+]);
 
 // Brand comes from the Worker variable APP_BRAND_NAME so a rebrand is a config
 // change, never a code edit. The fallback matches wrangler.toml.
@@ -1835,6 +1836,7 @@ async function auditExternal(url) {
   };
   if (!target) return { facts, html: "" };
   const started = Date.now();
+  let html = "";
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
@@ -1880,14 +1882,15 @@ async function auditExternal(url) {
         // already closed
       }
     }
-    const html = head + (tail && !head.endsWith(tail) ? tail : "");
+    html = head + (tail && !head.endsWith(tail) ? tail : "");
     const low = html.toLowerCase();
     facts.channel_links = extractChannelLinks(html);
     facts.mixed_content = /(?:src|href)=["']http:\/\//i.test(html) && finalUrl.startsWith("https://");
     facts.dead_cta = /href=["']#["']/i.test(html) && !/<form/i.test(html);
     facts.has_localbusiness_jsonld = /"@type"\s*:\s*"(LocalBusiness|Organization|Store|ProfessionalService)"/i.test(html);
     const copyright = html.match(/(?:©|&copy;|copyright)\s*(?:20\d{2})(?:\s*-(20\d{2}))?/i);
-    facts.stale_copyright = Boolean(copyright && copyright[2] && intOrZero(copyright[2]) < 2024);
+    const copyrightYear = copyright ? Math.max(0, ...(String(copyright[0]).match(/20\d{2}/g) || []).map((y) => intOrZero(y))) : 0;
+    facts.stale_copyright = copyrightYear > 0 && copyrightYear < 2024;
     facts.fetched = Boolean(html);
     facts.ssl_ok = finalUrl.startsWith("https://");
     facts.mobile_ready = /<meta[^>]+name=["']viewport["']/i.test(html);
@@ -1945,7 +1948,7 @@ async function auditExternal(url) {
     facts.error = String(err && err.message ? err.message : err).slice(0, 120);
     facts.load_seconds = Number(((Date.now() - started) / 1000).toFixed(2));
   }
-  return { facts, html: typeof html === "string" ? html : "" };
+  return { facts, html };
 }
 
 async function handleSandbox(env, request) {
@@ -2058,6 +2061,542 @@ async function handleSandbox(env, request) {
     message: "Paste a real website URL to run a live factual audit.",
     teasers,
   });
+}
+
+// ---------------------------------------------------------------- discovery jobs (web workflow)
+// Server-side discovery uses the approved provider order: Serper (primary paid),
+// SerpApi (secondary/fallback), then DuckDuckGo (free fallback). Results are
+// normalized, deduplicated, DNC-filtered, and audited through the same
+// SSRF-guarded auditExternal/scoreLead path the rest of the Worker uses. Saving a
+// candidate to the workspace goes through /api/leads/add-manual so quota, dedupe
+// and lead policy stay in one place.
+
+const DISCOVERY_MODES = ["api", "hybrid", "free"];
+const DISCOVERY_MIN_LIMIT = 1;
+const DISCOVERY_MAX_LIMIT = 10;
+const DISCOVERY_DEFAULT_LIMIT = 5;
+const DISCOVERY_AUDIT_CONCURRENCY = 3;
+const DISCOVERY_PROVIDER_TIMEOUT_MS = 10000;
+
+function discoveryClean(value, max) {
+  return String(value == null ? "" : value)
+    .replace(/[\u0000-\u001f\u007f<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function frictionBand(score) {
+  const value = intOrZero(score);
+  if (value >= 70) return "critical";
+  if (value >= 40) return "amber";
+  return "green";
+}
+
+function discoveryProviders(env) {
+  const serperKey = String((env && env.SERPER_API_KEY) || "").trim();
+  const serpApiKey = String((env && env.SERPAPI_API_KEY) || "").trim();
+  return {
+    serper: { id: "serper", label: "Serper", priority: 1, configured: Boolean(serperKey), key: serperKey, free: false },
+    serpapi: { id: "serpapi", label: "SerpApi", priority: 2, configured: Boolean(serpApiKey), key: serpApiKey, free: false },
+    duckduckgo: { id: "duckduckgo", label: "DuckDuckGo", priority: 3, configured: true, key: "", free: true },
+  };
+}
+
+function providerPublicView(env) {
+  const all = discoveryProviders(env);
+  return [all.serper, all.serpapi, all.duckduckgo].map((p) => ({
+    id: p.id,
+    label: p.label,
+    priority: p.priority,
+    configured: p.configured,
+    free: p.free,
+    key_storage: p.free ? "none" : "server",
+  }));
+}
+
+async function fetchProvider(url, options = {}, timeoutMs = DISCOVERY_PROVIDER_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function discoveryGl(country) {
+  const raw = String(country || "").trim();
+  if (/^[a-z]{2}$/i.test(raw)) return raw.toLowerCase();
+  const codes = {
+    bangladesh: "bd", philippines: "ph", india: "in", pakistan: "pk", "sri lanka": "lk",
+    "united states": "us", "united kingdom": "gb", canada: "ca", australia: "au",
+    singapore: "sg", malaysia: "my", indonesia: "id", "united arab emirates": "ae",
+    "saudi arabia": "sa", thailand: "th", vietnam: "vn", "south africa": "za",
+  };
+  return codes[raw.toLowerCase()] || "";
+}
+
+function normalizeDiscoveryPlace(item, provider) {
+  const src = item || {};
+  const name = discoveryClean(src.name || src.title, 160);
+  if (!name) return null;
+  const websiteRaw = discoveryClean(src.website || src.link, 300);
+  let website = "";
+  if (websiteRaw) {
+    try {
+      const parsed = new URL(publicUrl(websiteRaw));
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") website = parsed.toString();
+    } catch (err) {
+      website = "";
+    }
+  }
+  return {
+    name,
+    address: discoveryClean(src.address, 200),
+    phone: discoveryClean(src.phone, 40),
+    website,
+    place_id: discoveryClean(src.place_id || src.placeId, 200),
+    category: discoveryClean(src.category, 80),
+    rating: Math.max(0, Math.min(5, parseFloat(src.rating) || 0)),
+    reviews: Math.max(0, intOrZero(src.reviews || src.ratingCount || src.rating_count)),
+    source_provider: provider,
+  };
+}
+
+async function serperMapsSearch(key, query, limit, gl) {
+  const body = { q: query, num: limit };
+  if (gl) body.gl = gl;
+  const response = await fetchProvider("https://google.serper.dev/maps", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("http_" + response.status);
+  const data = await response.json();
+  const rows = safeList(data && (data.places || data.localResults));
+  return rows
+    .map((item) => normalizeDiscoveryPlace({ ...item, name: item && (item.title || item.name), phone: item && (item.phoneNumber || item.phone), website: item && (item.website || item.link), place_id: item && (item.placeId || item.place_id), category: item && (item.category || item.type), reviews: item && (item.ratingCount || item.reviews) }, "serper"))
+    .filter(Boolean);
+}
+
+async function serpApiMapsSearch(key, query, limit, gl) {
+  const params = new URLSearchParams({ engine: "google_maps", type: "search", hl: "en", q: query, api_key: key });
+  if (gl) params.set("gl", gl);
+  const response = await fetchProvider("https://serpapi.com/search.json?" + params.toString(), { method: "GET" });
+  if (!response.ok) throw new Error("http_" + response.status);
+  const data = await response.json();
+  if (data && data.error && !data.local_results) throw new Error("provider_error");
+  const local = data && data.local_results;
+  const rows = Array.isArray(local) ? local : safeList(local && local.places);
+  return rows
+    .map((item) => normalizeDiscoveryPlace({ ...item, name: item && (item.title || item.name), website: item && item.website, place_id: item && (item.place_id || item.data_id), category: item && (item.type || item.category), reviews: item && (item.reviews || item.rating_count) }, "serpapi"))
+    .slice(0, limit)
+    .filter(Boolean);
+}
+
+function decodeDuckDuckGoLink(href) {
+  let link = String(href || "").trim();
+  if (link.startsWith("//")) link = "https:" + link;
+  try {
+    const parsed = new URL(link);
+    if (/(^|\.)duckduckgo\.com$/i.test(parsed.hostname)) {
+      const target = parsed.searchParams.get("uddg");
+      if (target) return decodeURIComponent(target);
+    }
+  } catch (err) {}
+  return link;
+}
+
+function parseDuckDuckGoResults(html, limit) {
+  const text = String(html || "");
+  const out = [];
+  const linkRe = /<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = linkRe.exec(text)) && out.length < limit) {
+    const link = decodeDuckDuckGoLink(match[1]);
+    if (!/^https?:\/\//i.test(link)) continue;
+    const name = match[2]
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/\s+/g, " ")
+      .trim();
+    const place = normalizeDiscoveryPlace({ name, website: link }, "duckduckgo");
+    if (place) out.push(place);
+  }
+  return out;
+}
+
+async function duckDuckGoSearch(query, limit) {
+  const response = await fetchProvider("https://html.duckduckgo.com/html/", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "user-agent": "Mozilla/5.0 (compatible; RentaSweepDiscovery/1.0)",
+    },
+    body: "q=" + encodeURIComponent(query),
+  });
+  if (!response.ok) throw new Error("http_" + response.status);
+  return parseDuckDuckGoResults(await response.text(), limit);
+}
+
+function discoveryProviderError(err) {
+  if (err && err.name === "AbortError") return "timeout";
+  const message = String((err && err.message) || "");
+  if (/^http_\d+$/.test(message)) return message;
+  if (message === "provider_error") return "provider_error";
+  return "network_error";
+}
+
+async function runDiscoveryWaterfall(env, { query, limit, mode, gl }) {
+  const providers = discoveryProviders(env);
+  const order = mode === "free"
+    ? [providers.duckduckgo]
+    : mode === "api"
+      ? [providers.serper, providers.serpapi]
+      : [providers.serper, providers.serpapi, providers.duckduckgo];
+  const attempts = [];
+  for (const provider of order) {
+    if (!provider.free && !provider.configured) {
+      attempts.push({ provider: provider.id, status: "skipped", reason: "not_configured" });
+      continue;
+    }
+    try {
+      let places = [];
+      if (provider.id === "serper") places = await serperMapsSearch(provider.key, query, limit, gl);
+      else if (provider.id === "serpapi") places = await serpApiMapsSearch(provider.key, query, limit, gl);
+      else places = await duckDuckGoSearch(query, limit);
+      if (places.length) {
+        attempts.push({ provider: provider.id, status: "ok", results: places.length });
+        return { places: places.slice(0, limit), provider_used: provider.id, attempts };
+      }
+      attempts.push({ provider: provider.id, status: "empty", results: 0 });
+    } catch (err) {
+      attempts.push({ provider: provider.id, status: "error", error: discoveryProviderError(err) });
+    }
+  }
+  return { places: [], provider_used: null, attempts };
+}
+
+function discoveryDedupeKey(place) {
+  if (place.place_id) return "id:" + String(place.place_id).toLowerCase();
+  const domain = normalizedDomain(place.website || "");
+  if (domain) return "domain:" + domain;
+  const phone = String(place.phone || "").replace(/\D/g, "");
+  if (phone) return "phone:" + phone;
+  return "name:" + String(place.name || "").toLowerCase() + "|" + String(place.address || "").toLowerCase();
+}
+
+async function buildDiscoveryCandidate(env, user, place, context, dnc) {
+  const website = String(place.website || "").trim();
+  const domain = normalizedDomain(website);
+  const phoneRaw = String(place.phone || "").trim();
+  const country = context.country;
+  const phoneInfo = classifyPhone(phoneRaw, country);
+  const phoneValue = phoneInfo.e164 || phoneRaw;
+  const placeKey = String(place.place_id || website || (place.name + "|" + context.location + "|" + phoneRaw).toLowerCase());
+  const placeHash = await sha256Hex(placeKey);
+  const proofId = "pf_" + placeHash.slice(0, 16);
+  let alreadySaved = false;
+  try {
+    const existing = await env.DB.prepare("SELECT id FROM leads WHERE user_id = ? AND place_hash = ?").bind(user.id, placeHash).first();
+    alreadySaved = Boolean(existing);
+  } catch (err) {}
+  const preset = channelsForCountry(country);
+  let auditStatus = "no_website";
+  let score = 100;
+  let band = "critical";
+  let leakSummary = "No website on Maps or in organic search.";
+  let defects = [{ code: "no_site", label: "No website on Maps or in organic search" }];
+  let primary = pickPrimaryChannel({}, preset, phoneInfo.type);
+  if (website) {
+    const check = validatePublicUrl(website);
+    if (check.error) {
+      auditStatus = "blocked";
+      score = null;
+      band = null;
+      leakSummary = "";
+      defects = [];
+    } else {
+      const live = await auditExternal(website);
+      const facts = (live && live.facts) || {};
+      if (String(facts.error || "").startsWith("SSRF_BLOCKED")) {
+        auditStatus = "blocked";
+        score = null;
+        band = null;
+        leakSummary = "";
+        defects = [];
+      } else if (!facts.fetched) {
+        auditStatus = "unreachable";
+        score = null;
+        band = null;
+        leakSummary = facts.http_status ? "Website answered HTTP " + facts.http_status + " without readable content." : "Website could not be fetched.";
+        defects = [];
+      } else {
+        const links = facts.channel_links || {};
+        primary = pickPrimaryChannel(links, preset, phoneInfo.type);
+        const input = {
+          ...facts, name: place.name, business_name: place.name, niche: context.category,
+          zone: context.location, country, track: "Track B", primary_channel: primary,
+          phone: phoneValue, rating: place.rating, reviews: place.reviews,
+        };
+        const scored = scoreLead(input);
+        const audit = auditLead(input, { html: (live && live.html) || "", dead_links: facts.dead_links });
+        score = intOrZero(scored.friction_score);
+        band = frictionBand(score);
+        leakSummary = String(audit.money_leak_summary || scored.leak_summary || "");
+        defects = defectList(scored).map((item) => ({ code: item[0], label: item[1] }));
+        const scoredCodeToAudit = {
+          no_site: "NO_WEBSITE", insecure_http: "BROKEN_SSL", no_mobile_viewport: "NOT_MOBILE",
+          slow_mobile: "SLOW_PAGE", no_conversion_path: "NO_CTA", no_local_schema: "NO_LOCAL_SCHEMA",
+        };
+        for (const tag of audit.defects || []) {
+          if (defects.some((d) => d.code === tag.code || scoredCodeToAudit[d.code] === tag.code)) continue;
+          defects.push({ code: tag.code, label: String(tag.label || String(tag.code || "").replace(/_/g, " ").toLowerCase()) });
+        }
+        auditStatus = "audited";
+      }
+    }
+  }
+  return {
+    place_id: place.place_id || "",
+    place_hash: placeHash,
+    proof_id: proofId,
+    business_name: place.name,
+    category: context.category,
+    address: place.address || "",
+    location: context.location,
+    country,
+    phone: phoneValue,
+    website,
+    normalized_domain: domain,
+    rating: place.rating,
+    reviews: place.reviews,
+    source_provider: place.source_provider || "",
+    audit_status: auditStatus,
+    friction_score: score,
+    friction_band: band,
+    leak_summary: leakSummary,
+    defect_codes: defects.map((d) => d.code),
+    money_leaks: defects,
+    primary_channel: primary,
+    already_saved: alreadySaved,
+  };
+}
+
+async function mapDiscoveryLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function discoveryJobView(row, includeCandidates = true) {
+  let payload = {};
+  let result = {};
+  try { payload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { payload = {}; }
+  try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+  const view = {
+    id: row.id,
+    job_type: row.job_type,
+    status: row.status,
+    location: payload.location || "",
+    category: payload.category || "",
+    country: payload.country || "",
+    mode: payload.mode || "hybrid",
+    limit: intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT,
+    query: payload.query || "",
+    provider_used: result.provider_used || null,
+    provider_attempts: safeList(result.provider_attempts),
+    counts: result.counts || null,
+    error_summary: result.error_summary || "",
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+  if (includeCandidates) view.candidates = safeList(result.candidates);
+  return view;
+}
+
+async function handleProvidersStatus(env, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  return json({
+    ok: true,
+    key_storage: "server",
+    user_keys_supported: false,
+    priority: ["serper", "serpapi", "duckduckgo"],
+    modes: DISCOVERY_MODES,
+    providers: providerPublicView(env),
+  });
+}
+
+async function handleDiscoveryCreate(env, request) {
+  let payload = {};
+  try {
+    payload = await request.json();
+  } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "JSON object body is required." }, 400);
+  }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  if (!rateLimit(ip, "discovery-create", 10, 60000)) {
+    return json({ ok: false, code: "RATE_LIMITED", message: "Too many discovery runs. Wait a minute, then retry.", retry_after: 60 }, 429);
+  }
+  const location = discoveryClean(payload.location || payload.city || payload.zone, 120);
+  const category = discoveryClean(payload.category || payload.niche, 120);
+  const country = discoveryClean(payload.country, 80);
+  if (!location || !category) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "Location and category are required." }, 400);
+  }
+  const rawMode = payload.mode == null || payload.mode === "" ? "hybrid" : String(payload.mode).trim().toLowerCase();
+  if (!DISCOVERY_MODES.includes(rawMode)) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "Mode must be api, hybrid or free." }, 400);
+  }
+  const mode = rawMode;
+  const limit = Math.max(DISCOVERY_MIN_LIMIT, Math.min(DISCOVERY_MAX_LIMIT, intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT));
+  const providers = discoveryProviders(env);
+  if (mode === "api" && !providers.serper.configured && !providers.serpapi.configured) {
+    return json({ ok: false, code: "PROVIDER_NOT_CONFIGURED", message: "No paid discovery provider is configured. Use hybrid/free mode or add a server provider key." }, 503);
+  }
+  const query = category + " in " + location + (country ? ", " + country : "");
+  const context = { location, category, country, mode, limit, query };
+  const now = nowIso();
+  const jobId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  const branchId = intOrZero(user.branch_id) || null;
+  await env.DB.prepare(
+    "INSERT INTO jobs (id, user_id, branch_id, job_type, payload_json, status, result_json, created_at, updated_at) VALUES (?, ?, ?, 'discovery', ?, 'queued', NULL, ?, ?)"
+  ).bind(jobId, user.id, branchId, JSON.stringify(context), now, now).run();
+  await env.DB.prepare("UPDATE jobs SET status = 'running', updated_at = ? WHERE id = ?").bind(nowIso(), jobId).run();
+  let status = "failed";
+  let result = { provider_used: null, provider_attempts: [], candidates: [], counts: { found: 0, unique: 0, dnc_skipped: 0, already_saved: 0, audited: 0 }, error_summary: "Discovery failed before it could finish." };
+  try {
+    const search = await runDiscoveryWaterfall(env, { query, limit, mode, gl: discoveryGl(country) });
+    const attempts = search.attempts || [];
+    const allErrored = attempts.length > 0 && attempts.filter((a) => a.status !== "skipped").every((a) => a.status === "error");
+    if (allErrored) {
+      result = {
+        provider_used: null,
+        provider_attempts: attempts,
+        candidates: [],
+        counts: { found: 0, unique: 0, dnc_skipped: 0, already_saved: 0, audited: 0 },
+        error_summary: "All discovery providers failed. Check the provider configuration and try again.",
+      };
+      status = "failed";
+    } else {
+      const { domains: dncDomains, phones: dncPhones } = await dncSets(env, user.id);
+      const dncPhoneDigits = new Set();
+      for (const phone of dncPhones) {
+        const digits = String(phone || "").replace(/\D/g, "");
+        if (digits) dncPhoneDigits.add(digits);
+      }
+      const seen = new Set();
+      const unique = [];
+      let dncSkipped = 0;
+      for (const place of safeList(search.places)) {
+        const domain = normalizedDomain(place.website || "");
+        const digits = String(place.phone || "").replace(/\D/g, "");
+        if ((domain && dncDomains.has(domain)) || (digits && dncPhoneDigits.has(digits))) {
+          dncSkipped += 1;
+          continue;
+        }
+        const key = discoveryDedupeKey(place);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(place);
+      }
+      const capped = unique.slice(0, limit);
+      const candidates = await mapDiscoveryLimit(capped, DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
+        try {
+          return await buildDiscoveryCandidate(env, user, place, context, { domains: dncDomains, phones: dncPhoneDigits });
+        } catch (err) {
+          // Failure recovery: one bad candidate must not discard the whole job.
+          return {
+            place_id: place.place_id || "",
+            business_name: place.name || "Unnamed business",
+            category: context.category,
+            address: place.address || "",
+            location: context.location,
+            country,
+            phone: place.phone || "",
+            website: place.website || "",
+            normalized_domain: normalizedDomain(place.website || ""),
+            rating: place.rating || 0,
+            reviews: place.reviews || 0,
+            source_provider: place.source_provider || "",
+            audit_status: "unreachable",
+            friction_score: null,
+            friction_band: null,
+            leak_summary: "Candidate audit failed before it could finish.",
+            defect_codes: [],
+            money_leaks: [],
+            primary_channel: "none",
+            already_saved: false,
+          };
+        }
+      });
+      result = {
+        provider_used: search.provider_used || null,
+        provider_attempts: attempts,
+        candidates,
+        counts: {
+          found: safeList(search.places).length,
+          unique: unique.length,
+          dnc_skipped: dncSkipped,
+          already_saved: candidates.filter((c) => c.already_saved).length,
+          audited: candidates.filter((c) => c.audit_status === "audited").length,
+        },
+        error_summary: safeList(search.places).length ? "" : "No businesses were returned for this query. Try a wider category or location.",
+      };
+      status = "completed";
+    }
+  } catch (err) {
+    status = "failed";
+  }
+  await env.DB.prepare("UPDATE jobs SET status = ?, result_json = ?, updated_at = ? WHERE id = ?")
+    .bind(status, JSON.stringify(result), nowIso(), jobId).run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'discovery_job', ?, ?, 'discovery.run', ?, ?)"
+    ).bind(user.id, status + ": " + query, user.email, JSON.stringify({ job_id: jobId, provider_used: result.provider_used, counts: result.counts }), nowIso()).run();
+  } catch (err) {}
+  const row = await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?").bind(jobId, user.id).first();
+  return json({ ok: true, job: discoveryJobView(row || { id: jobId, user_id: user.id, job_type: "discovery", status, payload_json: JSON.stringify(context), result_json: JSON.stringify(result), created_at: now, updated_at: nowIso() }) });
+}
+
+async function handleDiscoveryList(env, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const url = new URL(request.url);
+  const limit = Math.max(1, Math.min(20, intOrZero(url.searchParams.get("limit")) || 5));
+  const rows = await env.DB.prepare(
+    "SELECT * FROM jobs WHERE user_id = ? AND job_type = 'discovery' ORDER BY created_at DESC, id DESC LIMIT ?"
+  ).bind(user.id, limit).all();
+  return json({ ok: true, jobs: (rows.results || []).map((row) => discoveryJobView(row, false)) });
+}
+
+async function handleDiscoveryGet(env, request, id) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const jobId = intOrZero(id);
+  const row = jobId > 0
+    ? await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ? AND job_type = 'discovery'").bind(jobId, user.id).first()
+    : null;
+  if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Discovery job not found." }, 404);
+  return json({ ok: true, job: discoveryJobView(row) });
 }
 
 // ---------------------------------------------------------------- auth (email-bound, zero keys)
@@ -4462,7 +5001,7 @@ function rateLimit(ip, key, limit, windowMs) {
   return entry.count <= limit;
 }
 
-import { indexHtml, workspaceHtml, hqHtml, notFoundHtml, pageHtml, staticAssets } from "./html_assets.js";
+import { hqHtml, notFoundHtml, staticAssets } from "./html_assets.js";
 import { installerSh as installerShAsset, installerPs1 as installerPs1Asset } from "./installer_assets.js";
 import {
   auditLead,
@@ -4788,6 +5327,18 @@ async function handleApi(env, ctx, request) {
       followup_step: step,
     });
   }
+  if (request.method === "POST" && path === "/api/discovery/jobs") {
+    return handleDiscoveryCreate(env, request);
+  }
+  if (request.method === "GET" && path === "/api/discovery/jobs") {
+    return handleDiscoveryList(env, request);
+  }
+  if (request.method === "GET" && /^\/api\/discovery\/jobs\/\d+$/.test(path)) {
+    return handleDiscoveryGet(env, request, path.split("/").pop());
+  }
+  if (request.method === "GET" && path === "/api/providers") {
+    return handleProvidersStatus(env, request);
+  }
   if ((request.method === "GET" || request.method === "POST") && path === "/api/sandbox") {
     return handleSandbox(env, request);
   }
@@ -4873,6 +5424,7 @@ export const __test = {
   sessionCookieFor,
   csvCell,
   csvSafeText,
+  auditExternal,
 };
 
 // Isolate-level memoized schema promise. It runs once per cold start and per
@@ -5088,15 +5640,6 @@ async function handleFetch(request, env, ctx) {
       return corsResponse(env, request);
     }
 
-    // Clean URL redirects (301).
-    if (path === "/app.html" || path === "/app") {
-      return Response.redirect(new URL("/workspace", url).toString(), 301);
-    }
-    // Device pairing deep link. Both /device and /workspace/device serve the
-    // device page and keep the ?code=RS-XXXX parameter intact.
-    if (request.method === "GET" && path === "/workspace/device") {
-      return new Response(pageHtml["/device"], { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
-    }
     if ((request.method === "GET" || request.method === "HEAD") && (path === "/hq" || path === "/hq.html" || path === "/admin" || path === "/admin.html")) {
       const vault = await sessionUserDetailed(env, request);
       if (!vault.user || vault.code || normalPlan(vault.user.plan) !== "OWNER") {
@@ -5166,33 +5709,26 @@ async function handleFetch(request, env, ctx) {
       return new Response(response.body, { status: response.status, headers });
     }
 
-    // BE-08: built application shell for /workspace/* client routes. /workspace
-    // keeps the legacy HTML unless NEW_FRONTEND_ENABLED is set for the environment.
-    const wantsAppShell = request.method === "GET" && env.ASSETS &&
-      (path === "/workspace" ? frontendShellEnabled(env) : (path.startsWith("/workspace/") && path !== "/workspace/device"));
-    if (wantsAppShell) {
-      const shell = await env.ASSETS.fetch(new Request(new URL("/next/workspace/index.html", url), { method: "GET" }));
+    // Canonical React public site: real routes at the site root. /workspace/device
+    // keeps the CLI pairing deep link and uses the same React device screen.
+    const wantsPublicShell = request.method === "GET" && env.ASSETS &&
+      (PUBLIC_APP_ROUTES.has(path) || path === "/workspace/device");
+    if (wantsPublicShell) {
+      const page = await env.ASSETS.fetch(new Request(new URL("/index.html", url), { method: "GET" }));
+      if (page.status === 200) {
+        return new Response(await page.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-cache" }) });
+      }
+    }
+    // Canonical React workspace shell for /workspace and /workspace/*.
+    if (request.method === "GET" && env.ASSETS && (path === "/workspace" || path.startsWith("/workspace/"))) {
+      const shell = await env.ASSETS.fetch(new Request(new URL("/workspace/index.html", url), { method: "GET" }));
       if (shell.status === 200) {
         return new Response(await shell.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
       }
     }
-    // Clean route to named HTML files (inlined to avoid Assets redirect loop).
-    // pageHtml is generated from cloudflare_app/public/*.html at build time, so
-    // every clean path serves the same bytes as its .html file.
-    let html = null;
-    if (path === "/" || path === "") html = indexHtml;
-    else if (path === "/workspace") html = workspaceHtml;
-    else if (path === "/hq" || path === "/hq.html") html = hqHtml;
-    else if (request.method === "GET" && pageHtml && Object.prototype.hasOwnProperty.call(pageHtml, path)) html = pageHtml[path];
-    if (html !== null) {
-      return new Response(html, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
-    }
-    // Built public site spike output lives under /next/ so legacy pages stay put.
-    if (request.method === "GET" && env.ASSETS && (path === "/next" || path === "/next/")) {
-      const page = await env.ASSETS.fetch(new Request(new URL("/next/index.html", url), { method: "GET" }));
-      if (page.status === 200) {
-        return new Response(await page.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-cache" }) });
-      }
+    // Owner console is the only non-React page still served by the Worker.
+    if (path === "/hq" || path === "/hq.html") {
+      return new Response(hqHtml, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
     }
     if (request.method === "GET" && staticAssets && Object.prototype.hasOwnProperty.call(staticAssets, path)) {
       const asset = staticAssets[path];
