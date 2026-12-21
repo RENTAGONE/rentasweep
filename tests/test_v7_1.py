@@ -527,10 +527,12 @@ class TestWorkerSource(unittest.TestCase):
 
     def test_worker_serves_v2_routes_and_clean_pages(self):
         source = read("cloudflare_app/src/worker.js")
-        for marker in ("/api/config", "payment_rails", "PIPELINE_STATUSES", "sniper_tags", "/api/leads/status", "/api/leads/bulk", "/api/auth/device/approve", "pageHtml"):
+        for marker in ("/api/config", "payment_rails", "PIPELINE_STATUSES", "sniper_tags", "/api/leads/status", "/api/leads/bulk", "/api/auth/device/approve", "PUBLIC_APP_ROUTES"):
             self.assertIn(marker, source, marker)
-        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms"):
-            self.assertIn('"' + route + '":', read("cloudflare_app/src/html_assets.js"), route)
+        assets = read("cloudflare_app/src/html_assets.js")
+        self.assertIn("hqHtml", assets)
+        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/docs", "/changelog", "/status", "/privacy", "/terms"):
+            self.assertIn('"' + route + '"', source, route)
         wrangler = read("cloudflare_app/wrangler.toml")
         self.assertIn('not_found_handling = "404-page"', wrangler)
         self.assertNotIn("renta" + "scout", wrangler.lower())
@@ -572,22 +574,12 @@ class TestWorkerSource(unittest.TestCase):
 
 
 class TestPortalContract(unittest.TestCase):
-    """The portal pages and their scripts must agree on ids and asset paths."""
+    """The active portal pages are the React shells plus the owner console."""
 
     def html(self, name):
         return read("cloudflare_app/public/" + name)
 
-    def test_workspace_ids_exist(self):
-        page = self.html("workspace.html")
-        for element_id in (
-            "plan", "kpis", "activate", "tool-tabs", "t-leads", "add", "open-focus",
-            "csv", "json", "sniper-tabs", "q", "zone", "f-status", "f-channel",
-            "f-sort", "count", "list", "dock", "up-dialog", "cli-code", "cli-submit",
-            "device-list", "dnc-form", "ag-form", "branches", "sheet",
-        ):
-            self.assertIn('id="' + element_id + '"', page, element_id)
-
-    def test_admin_ids_exist(self):
+    def test_owner_console_ids_exist(self):
         page = self.html("hq.html")
         for element_id in (
             "secret", "gate", "lock", "pill", "deck", "nav", "t-o", "t-u", "t-t",
@@ -595,29 +587,32 @@ class TestPortalContract(unittest.TestCase):
         ):
             self.assertIn('id="' + element_id + '"', page, element_id)
 
-    def test_landing_ids_exist(self):
-        page = self.html("index.html")
-        for element_id in ("audit-form", "a-url", "a-market", "a-niche-pick", "niche-chips", "run-audit", "err", "dossier", "score", "leaks", "save", "os-tabs", "cmd", "copy"):
-            self.assertIn('id="' + element_id + '"', page, element_id)
-        for marker in ('data-price="FREE"', 'data-price="PRO"', 'data-price="AGENCY"'):
-            self.assertIn(marker, page, marker)
+    def test_legacy_frontend_is_removed(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "legacy_frontend")))
+        for name in (
+            "workspace.html", "login.html", "signup.html", "verify.html", "device.html",
+            "docs.html", "status.html", "privacy.html", "terms.html", "changelog.html", "lists.js",
+        ):
+            self.assertFalse(os.path.exists(os.path.join(ROOT, "cloudflare_app", "public", name)), name)
 
     def test_asset_paths_resolve(self):
-        for page_name in ("index.html", "workspace.html", "hq.html", "status.html", "docs.html", "privacy.html", "terms.html"):
+        for page_name in ("index.html", "workspace/index.html", "hq.html"):
             page = self.html(page_name)
-            for match in re.finditer(r'(?:src|href)="(/[A-Za-z0-9_.-]+\.(?:css|js|svg|png|json))"', page):
+            for match in re.finditer(r'(?:src|href)="(/[A-Za-z0-9_./-]+\.(?:css|js|svg|png|json))"', page):
                 target = os.path.join(ROOT, "cloudflare_app", "public", match.group(1).lstrip("/"))
                 self.assertTrue(os.path.isfile(target), page_name + " -> " + match.group(1))
+        built = self.html("index.html")
+        self.assertIn('rel="canonical" href="/"', built)
+        self.assertNotIn("/next/", built)
 
-    def test_scripts_use_shared_core(self):
+    def test_only_owner_console_uses_shared_core(self):
         core = read("cloudflare_app/public/ui.js")
         self.assertIn("window.RS={", core)
-        for script in ("index.html", "workspace.html", "hq.html", "status.html", "device.html", "login.html"):
-            text = self.html(script)
-            self.assertIn("/ui.js", text, script)
-            self.assertIn("RS.", text, script)
-            self.assertNotIn("http://localhost", text, script)
-            self.assertNotIn("http://127.0.0.1", text, script)
+        page = self.html("hq.html")
+        self.assertIn("/ui.js", page)
+        self.assertIn("RS.", page)
+        self.assertNotIn("http://localhost", page)
+        self.assertNotIn("http://127.0.0.1", page)
 
 
 class TestWorkerEndToEnd(unittest.TestCase):
@@ -648,25 +643,29 @@ class TestRepoSafety(unittest.TestCase):
             self.assertFalse(name.endswith((".db", ".sqlite", ".log")), path)
 
     def test_frontend_hygiene_and_legal_copy(self):
-        public_dir = os.path.join(ROOT, "cloudflare_app", "public")
+        public_dirs = [os.path.join(ROOT, "cloudflare_app", "public")]
         banned = [chr(8212), chr(8211), "!" + "!", "#" + "10B981", "renta" + "scout"]
-        for name in sorted(os.listdir(public_dir)):
-            if not name.endswith((".html", ".css", ".js", ".json", ".svg")):
-                continue
-            text = read("cloudflare_app/public/" + name)
-            for token in banned:
-                self.assertNotIn(token.lower(), text.lower(), name + " has " + token)
-            self.assertNotRegex(text, r"(?i)" + "<" + "select[\\s>]", name)
-            self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + r")\s*\(", name)
-            self.assertNotRegex(text, r"(?i)\b" + "fi" + "ber" + r"\b", name)
-        privacy = read("cloudflare_app/public/privacy.html")
-        terms = read("cloudflare_app/public/terms.html")
-        self.assertIn("support@rentasweep.com", privacy)
-        self.assertIn("support@rentasweep.com", terms)
-        self.assertIn("Refund policy", terms)
-        self.assertIn("14 days", terms)
-        self.assertIn("7 days", terms)
-        self.assertIn("10 business days", terms)
+        for public_dir in public_dirs:
+            for root_dir, _dirs, files in os.walk(public_dir):
+                for name in sorted(files):
+                    if not name.endswith((".html", ".css", ".js", ".json", ".svg")):
+                        continue
+                    rel = os.path.relpath(os.path.join(root_dir, name), ROOT)
+                    if os.sep + "assets" + os.sep in rel:
+                        continue
+                    text = read(rel)
+                    for token in banned:
+                        self.assertNotIn(token.lower(), text.lower(), rel + " has " + token)
+                    self.assertNotRegex(text, r"(?i)" + "<" + "select[\\s>]", rel)
+                    self.assertNotRegex(text, r"(^|[^A-Za-z0-9_$])(" + "alert|confirm|prompt" + r")\s*\(", rel)
+                    self.assertNotRegex(text, r"(?i)\b" + "fi" + "ber" + r"\b", rel)
+        content = read("frontend/src/features/site/content.ts")
+        self.assertIn("support@rentasweep.com", content)
+        self.assertIn("delete your account", content)
+        self.assertIn("Refund policy", content)
+        self.assertIn("14 days", content)
+        self.assertIn("7 days", content)
+        self.assertIn("10 business days", content)
 
     def test_pyinstaller_path_helpers_exist(self):
         for rel in ("client_v7_1/markets/__init__.py", "client_v7_1/rentasweep_tui/geo.py", "client_v7_1/rentasweep_tui/discovery.py", "client_v7_1/auth_gatekeeper.py"):
