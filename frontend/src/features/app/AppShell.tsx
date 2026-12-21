@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, SITE_BASE, appHref, useRouter } from "../../router.tsx";
+import { Link, appHref, useRouter } from "../../router.tsx";
 import { useSession } from "../../state/session.tsx";
 import { Banner, Button, ErrorBanner, IconButton, Skeleton } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status === "anon") {
       const back = window.location.pathname + window.location.search;
-      window.location.replace(`${SITE_BASE}#/login?return=${encodeURIComponent(back)}`);
+      window.location.replace(`/login?return=${encodeURIComponent(back)}`);
     }
   }, [status]);
 
@@ -69,8 +69,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const items: NavItem[] = [
     { to: "/overview", label: "Overview", icon: "dashboard", show: true },
+    { to: "/discovery", label: "Discovery", icon: "search", show: true },
     { to: "/leads", label: "Leads", icon: "users", show: true },
     { to: "/tools", label: "Tools", icon: "tools", show: true },
+    { to: "/connections", label: "Connections", icon: "webhook", show: true },
     // Agency is shown only when the server says branch management is available.
     { to: "/agency", label: "Agency", icon: "building", show: caps.manageBranches },
     { to: "/account", label: "Account", icon: "user", show: true },
@@ -109,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
           <div className="rail-foot">
             {caps.plan ? <span className="badge" style={{ alignSelf: "flex-start" }}>Plan: {caps.plan}</span> : null}
-            <a className="btn btn-ghost" href={`${SITE_BASE}#/docs`} style={{ justifyContent: "flex-start" }}><Icon name="book" />Docs</a>
+            <a className="btn btn-ghost" href="/docs" style={{ justifyContent: "flex-start" }}><Icon name="book" />Docs</a>
           </div>
         </aside>
         <div className="main-col">
