@@ -4,12 +4,14 @@ import { SessionProvider } from "../../state/session.tsx";
 import { ToastProvider } from "../../state/toast.tsx";
 import { AppShell } from "./AppShell.tsx";
 import { Overview } from "./Overview.tsx";
+import { Discovery } from "./Discovery.tsx";
+import { Connections } from "./Connections.tsx";
 import { Leads } from "./Leads.tsx";
 import { Tools } from "./Tools.tsx";
 import { Agency } from "./Agency.tsx";
 import { Account } from "./Account.tsx";
 
-const TITLES: Record<string, string> = { "/overview": "Overview", "/leads": "Leads", "/tools": "Tools", "/agency": "Agency", "/account": "Account" };
+const TITLES: Record<string, string> = { "/overview": "Overview", "/discovery": "Discovery", "/leads": "Leads", "/tools": "Tools", "/connections": "Connections", "/agency": "Agency", "/account": "Account" };
 
 function Routes() {
   const { loc, navigate } = useRouter();
@@ -21,8 +23,10 @@ function Routes() {
   }, [loc.path]);
   switch (loc.path) {
     case "/overview": return <Overview />;
+    case "/discovery": return <Discovery />;
     case "/leads": return <Leads />;
     case "/tools": return <Tools />;
+    case "/connections": return <Connections />;
     case "/agency": return <Agency />;
     case "/account": return <Account />;
     case "/": return null;
@@ -39,7 +43,7 @@ function Routes() {
 
 export function WorkspaceApp() {
   return (
-    <RouterProvider mode="history" base={APP_BASE}>
+    <RouterProvider base={APP_BASE}>
       <SessionProvider>
         <ToastProvider>
           <AppShell>
