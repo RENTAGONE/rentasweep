@@ -134,7 +134,7 @@ function Preview() {
               <div className="skel" style={{ height: 12, width: 24 }} />
               <span className={`badge ${["badge-critical", "badge-amber", "badge-green"][i]}`}>{["Critical", "Amber", "Green"][i]}</span>
             </div>
-            <span className="small secondary">{["DIRECT MOBILE: WhatsApp Ready", "RECEPTION / LANDLINE: Call Only", "Contact route not verified"][i]}</span>
+            <span className="small secondary">{["VERIFIED WHATSAPP: WhatsApp Ready", "RECEPTION / LANDLINE: Call Only", "Contact route not verified"][i]}</span>
             <div className="skel" style={{ height: 12, width: "60%" }} />
           </div>
         ))}
@@ -176,7 +176,7 @@ export function Landing() {
         <h2 id="how-h">How it works</h2>
         <div className="steps">
           {[
-            ["1", "Discover", "Sweep a place and niche from the RentaSweep command line tool on your own machine. Leads sync to your workspace."],
+            ["1", "Discover", "Run discovery in the web workspace by location and category, or sweep from the command line tool on your own machine. Leads land in one workspace."],
             ["2", "Inspect", "Review each lead's website audit, its Conversion Friction Score and the findings behind it."],
             ["3", "Prepare outreach", "Generate pitch templates from the findings, then copy them. RentaSweep does not send messages for you."],
             ["4", "Follow up", "Track status and follow-ups, and share a Proof Card link where it helps the conversation."],
@@ -206,6 +206,7 @@ export function Landing() {
         <section aria-labelledby="plans-h" className="stack">
           <h2 id="plans-h">Plans</h2>
           <p className="secondary">Free, Pro at {pro} and Agency at {agency}. Paid plans start after your payment is confirmed. You request an upgrade from inside your workspace.</p>
+          <div style={{ marginTop: 12 }}><Link to="/pricing" className="btn">Compare plans</Link></div>
         </section>
       ) : null}
 
@@ -216,7 +217,9 @@ export function Landing() {
         <h3>Where does the score come from?</h3>
         <p>From an automated check of the business's public website. Findings can be wrong, so check them before you rely on them.</p>
         <h3>How do I find leads in bulk?</h3>
-        <p>Place and niche sweeps run from the RentaSweep command line tool. See <Link to="/docs">Docs</Link>.</p>
+        <p>Use the Discovery page in your workspace, or run multi-lead sweeps from the RentaSweep command line tool. See <Link to="/docs">Docs</Link> and <Link to="/how-it-works">How it works</Link>.</p>
+        <h3>Does a mobile number mean WhatsApp is available?</h3>
+        <p>No. RentaSweep shows a WhatsApp action only when the business website provides a verified WhatsApp link. Otherwise a mobile number is shown as WhatsApp unverified and you get a normal call action.</p>
       </section>
     </div>
   );
