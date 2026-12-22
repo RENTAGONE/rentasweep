@@ -93,8 +93,6 @@ def build_hook(lead, audit=None, market=None):
         if lead.get("fb_url"):
             hook += " - Facebook page only"
         hook += ". " + name + " is invisible to high-intent local searches."
-        if leak:
-            hook += " Estimated " + leak + "/mo revenue leak."
         return hook
 
     bits = []
@@ -120,8 +118,6 @@ def build_hook(lead, audit=None, market=None):
     else:
         hook = head + " site with an unclaimed booking path."
     hook += " " + name + " is leaking ready-to-book patients."
-    if leak:
-        hook += " Estimated " + leak + "/mo revenue leak."
     return hook
 
 
@@ -132,15 +128,14 @@ def build_pitch(lead, hook, market=None):
     greeting = ETIQUETTE.get(slug, "Hello")
     name = str(lead.get("name") or "your clinic")
     zone = str(lead.get("zone") or "your district")
+    wa_link = str(lead.get("wa_link") or "")
+    channel = "on WhatsApp" if wa_link else "by phone"
     opener = (
         greeting + " " + name + " team. I checked " + zone + " and found this: "
         + hook + " I can send a free one page demo built for " + name
-        + " on WhatsApp. Would that be useful?"
+        + " " + channel + ". Would that be useful?"
     )
-    digits = "".join(
-        ch for ch in str(lead.get("wa_number") or lead.get("phone") or "") if ch.isdigit()
-    )
-    url = "https://wa.me/" + digits + "?text=" + quote(opener) if digits else ""
+    url = (wa_link + "?text=" + quote(opener)) if wa_link.startswith("https://wa.me/") else ""
     return {"opener": opener, "url": url}
 
 
