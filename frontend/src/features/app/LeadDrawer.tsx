@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { pitchFor, setLeadStatus } from "../../api/endpoints.ts";
-import type { Lead, PitchResponse } from "../../api/types.ts";
+import { auditLeadNow, pitchFor, setLeadStatus } from "../../api/endpoints.ts";
+import type { AuditFinding, Lead, PitchResponse } from "../../api/types.ts";
 import { contactView, telHref, whatsappHref } from "../../lib/contact.ts";
 import { formatDateTime, hostOf } from "../../lib/format.ts";
 import { leadFindings } from "../../lib/findings.ts";
@@ -26,6 +26,27 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h3 className="section-title">{title}</h3>
       {children}
     </section>
+  );
+}
+
+function FindingList({ items }: { items: AuditFinding[] }) {
+  return (
+    <ul className="leak-list">
+      {items.map((f, i) => (
+        <li className="leak" key={`${f.rule_id || i}-${i}`}>
+          <div className="row-between" style={{ gap: 6 }}>
+            <strong style={{ textTransform: "capitalize" }}>{String(f.name || f.rule_id || "Finding").replace(/_/g, " ").toLowerCase()}</strong>
+            <span className="row" style={{ gap: 4 }}>
+              {f.severity ? <span className={`badge ${f.severity === "high" ? "badge-critical" : f.severity === "medium" ? "badge-amber" : "badge-neutral"}`}>{f.severity}</span> : null}
+              {f.confidence ? <span className="badge">{f.confidence}</span> : null}
+            </span>
+          </div>
+          {f.evidence ? <div className="small secondary wrap-any">{f.evidence}</div> : null}
+          {f.remediation ? <div className="small secondary wrap-any">Fix: {f.remediation}</div> : null}
+          {f.rule_id ? <div className="small muted wrap-any">Rule {f.rule_id}{f.version ? ` · v${f.version}` : ""}</div> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -83,6 +104,7 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
   const [note, setNote] = useState(lead.notes || "");
   const [deal, setDeal] = useState(lead.deal_value ? String(lead.deal_value) : "");
   const [currency, setCurrency] = useState(lead.deal_currency || "");
+  const [tagsText, setTagsText] = useState((lead.tags || []).join(", "));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState<{ status: string; next?: string | null } | null>(null);
@@ -96,7 +118,10 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
     setBusy(true);
     setError(null);
     try {
-      const body: { id: number; status: string; note: string; deal_value?: number; deal_currency?: string } = { id: lead.id, status, note: note.slice(0, 500) };
+      const body: { id: number; status: string; note: string; deal_value?: number; deal_currency?: string; tags: string[] } = {
+        id: lead.id, status, note: note.slice(0, 500),
+        tags: tagsText.split(",").map((t) => t.trim().slice(0, 24)).filter(Boolean).slice(0, 12),
+      };
       const dv = parseFloat(deal);
       if (Number.isFinite(dv) && dv > 0) {
         body.deal_value = dv;
@@ -123,6 +148,7 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
       </dl>
       <Select label="Change status" value={status} options={options} onChange={setStatus} />
       <TextArea label="Note" value={note} onChange={setNote} rows={3} maxLength={500} help="Saved with the status. Up to 500 characters." />
+      <TextField label="Tags" value={tagsText} onChange={setTagsText} maxLength={200} placeholder="priority, follow-up, referral" help="Comma separated. Up to 12 tags, 24 characters each." />
       {tooLong ? <Banner tone="warning">The existing note is longer than 500 characters and will be shortened when you save.</Banner> : null}
       <div className="form-grid two">
         <TextField label="Deal value" value={deal} onChange={setDeal} inputMode="decimal" help="Leave empty if none." />
@@ -139,6 +165,13 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
 export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: () => void; onChanged: () => void }) {
   const { caps, readOnly } = useSession();
   const wide = useMedia("(min-width: 1100px)");
+  const [auditing, setAuditing] = useState(false);
+  const [auditError, setAuditError] = useState<unknown>(null);
+  const reaudit = async () => {
+    if (auditing) return;
+    setAuditing(true); setAuditError(null);
+    try { await auditLeadNow(lead.id); onChanged(); } catch (e) { setAuditError(e); } finally { setAuditing(false); }
+  };
   const ref = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
@@ -159,7 +192,12 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
   };
   const contact = contactView(lead);
   const site = safeExternalUrl(lead.website);
+  const listing = safeExternalUrl(lead.business_profile_url);
   const wa = whatsappHref(contact);
+  const socialProfiles = lead.social_profiles || [];
+  const nicheFindings = lead.niche_findings || [];
+  const auditFindings = lead.audit_findings || [];
+  const auditHistory = lead.audit_history || [];
   const callMobile = telHref(contact.mobileNumber);
   const callReception = telHref(contact.receptionNumber);
   const score = scoreView(lead.friction_score);
@@ -186,6 +224,8 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
           <dl className="dl">
             <dt>Website</dt>
             <dd>{site ? <a href={site} target="_blank" rel="noopener noreferrer">{hostOf(lead.website)}<span className="sr-only"> (opens in a new tab)</span> <Icon name="external" size={16} /></a> : <span className="muted">Not available</span>}</dd>
+            <dt>Business listing</dt>
+            <dd>{listing ? <a href={listing} target="_blank" rel="noopener noreferrer">Open listing profile<span className="sr-only"> (opens in a new tab)</span> <Icon name="external" size={16} /></a> : <span className="muted">No listing profile URL</span>}</dd>
             <dt>Location</dt><dd>{[lead.zone, lead.country].filter(Boolean).join(", ") || <span className="muted">Not available</span>}</dd>
             <dt>Niche</dt><dd>{lead.niche || <span className="muted">Not available</span>}</dd>
             {typeof lead.rating === "number" && lead.rating > 0 ? (<><dt>Rating</dt><dd className="num">{lead.rating}{typeof lead.reviews_count === "number" && lead.reviews_count > 0 ? ` (${lead.reviews_count} reviews)` : ""}</dd></>) : null}
@@ -195,9 +235,23 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
         <Section title="Conversion Friction Score">
           <ScoreBadge raw={lead.friction_score} big />
           <p className="small muted" style={{ marginTop: 8 }}>{SCORE_POLARITY_NOTE} {score.band === "unavailable" ? "The server did not return a valid score for this lead." : ""}</p>
+          <div className="row" style={{ marginTop: 8 }}>
+            <Button icon="refresh" loading={auditing} disabledReason={readOnly ? "Changes are paused." : !lead.website ? "No website is stored for this lead." : undefined} onClick={() => void reaudit()}>Re-run audit</Button>
+            {lead.rules_version ? <span className="small muted">Rules v{lead.rules_version}{lead.audited_at ? ` · ${formatDateTime(lead.audited_at)}` : ""}</span> : null}
+          </div>
+          {auditError ? <ErrorBanner error={auditError} /> : null}
         </Section>
 
         <Section title="Audit findings">
+          {auditFindings.length > 0 ? <FindingList items={auditFindings} /> : null}
+          {nicheFindings.length > 0 ? (
+            <div className="stack-sm">
+              <strong className="small">Industry checks{lead.niche_detected ? ` (${lead.niche_detected.replace(/_/g, " ")})` : ""}</strong>
+              <FindingList items={nicheFindings} />
+              <p className="small muted">Niche checks are heuristics and are not a judgment about the quality of the business or its professionals.</p>
+            </div>
+          ) : null}
+          {auditFindings.length === 0 && nicheFindings.length === 0 ? null : <div className="divider" role="presentation" />}
           {leaks.length > 0 ? (
             <ul className="leak-list">
               {leaks.map((l, i) => (
@@ -220,6 +274,7 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
           <div className="stack-sm">
             <ContactLabel lead={lead} />
             <dl className="dl">
+              <dt>Phone state</dt><dd>{lead.phone_state_label || contact.label}</dd>
               {contact.mobileNumber ? (<><dt>Mobile</dt><dd className="num">{contact.mobileNumber}</dd></>) : null}
               {contact.receptionNumber ? (<><dt>Reception</dt><dd className="num">{contact.receptionNumber}</dd></>) : null}
               {contact.kind === "unknown" && lead.phone ? (<><dt>Phone</dt><dd className="num">{lead.phone} <span className="muted small">(route not verified)</span></dd></>) : null}
@@ -233,7 +288,27 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
               {lead.email ? <a className="btn" href={`mailto:${lead.email}`}><Icon name="mail" />Email</a> : null}
               {!wa && !callMobile && !callReception && !lead.email ? <span className="small muted">No contact action is available for this lead.</span> : null}
             </div>
+            {contact.hasDirectMobile && !wa ? <p className="small muted">{contact.whatsappVerified ? "The WhatsApp evidence could not produce a dialable link." : "A mobile number does not prove WhatsApp. WhatsApp is unverified for this lead, so only a normal call action is offered."}</p> : null}
           </div>
+        </Section>
+
+        <Section title="Social presence">
+          {socialProfiles.length > 0 ? (
+            <div className="stack-sm">
+              <ul className="leak-list">
+                {socialProfiles.map((p, i) => (
+                  <li className="leak" key={`${p.platform}-${i}`}>
+                    <div className="row-between"><strong style={{ textTransform: "capitalize" }}>{p.platform}</strong><span className="badge">{p.activity?.state === "not_checked" || !p.activity?.state ? "Activity not checked" : p.activity.state}</span></div>
+                    <a className="small wrap-any" href={p.url} target="_blank" rel="noopener noreferrer">{p.url}<span className="sr-only"> (opens in a new tab)</span></a>
+                    <div className="small muted">Found as a public link on the audited website{p.observed_at ? ` · observed ${formatDateTime(p.observed_at)}` : ""}. {p.activity?.note || "Public activity was not checked. This is not a claim of inactivity."}</div>
+                  </li>
+                ))}
+              </ul>
+              <p className="small muted">Social checks use public links only. RentaSweep does not log in, bypass access controls, or claim a profile is inactive when it could not be checked.</p>
+            </div>
+          ) : (
+            <p className="small muted">No social profile links were found on the audited page. This is not a claim that the business has no social pages.</p>
+          )}
         </Section>
 
         <Section title="Outreach">
@@ -267,9 +342,21 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
         <Section title="Record">
           <dl className="dl">
             {lead.notes ? (<><dt>Notes</dt><dd className="wrap-any">{lead.notes}</dd></>) : null}
+            {(lead.tags || []).length > 0 ? (<><dt>Tags</dt><dd className="wrap-any">{lead.tags?.join(", ")}</dd></>) : null}
             {lead.synced_at ? (<><dt>Synced</dt><dd>{formatDateTime(lead.synced_at)}</dd></>) : null}
             {lead.track ? (<><dt>Track</dt><dd>{lead.track}</dd></>) : null}
+            {lead.last_audited_at ? (<><dt>Last audit</dt><dd>{formatDateTime(lead.last_audited_at)}</dd></>) : null}
           </dl>
+          {auditHistory.length > 0 ? (
+            <div className="stack-sm" style={{ marginTop: 8 }}>
+              <strong className="small">Audit history</strong>
+              <ul className="plain-list small">
+                {auditHistory.slice().reverse().map((h, i) => (
+                  <li key={`${h.at || i}-${i}`}>{h.at ? formatDateTime(h.at) : "Unknown time"} · score {typeof h.friction_score === "number" ? h.friction_score : "-"}{h.audit_status ? ` · ${h.audit_status.replace(/_/g, " ")}` : ""}{h.rules_version ? ` · rules v${h.rules_version}` : ""}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </Section>
       </div>
     </aside>
