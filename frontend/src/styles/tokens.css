@@ -36,14 +36,16 @@
   --b-default: #4a3e4d;
   --b-strong: #74647a;
 
-  /* Accent (default candidate: bubblegum) */
-  --accent: #e879a9;
-  --accent-hover: #ee8fb8;
-  --accent-active: #dd6a9c;
+  /* Accent: mature rose (approved Pass 5 direction, not neon) */
+  --accent: #d95c8a;
+  --accent-hover: #e5729d;
+  --accent-active: #c74f7c;
   --accent-subtle: #3a2432;
   --accent-fg: #211923;
   --accent-text: #f08fb8;
   --focus-ring: #f08fb8;
+  --brand-rose: #e0608c;
+  --brand-cyan: #5cc8d6;
 
   /* Status: foreground / background / border */
   --st-critical-fg: #ff9aa4;
@@ -67,6 +69,8 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+  --brand-rose: #b43a6a;
+  --brand-cyan: #168c9c;
 
   /* Pearl: structural token support in Phase 1; full parity review is Phase 1.1 */
   --c-canvas: #f7f3f5;
