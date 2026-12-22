@@ -136,7 +136,7 @@ function isHashedAssetPath(path) {
 // Canonical React public routes. Each one serves the built public entry HTML
 // from ASSETS and the client router resolves the real path.
 const PUBLIC_APP_ROUTES = new Set([
-  "/", "/index.html", "/login", "/signup", "/verify", "/logout", "/device", "/docs",
+  "/", "/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs",
   "/changelog", "/status", "/privacy", "/terms", "/offline", "/500",
 ]);
 
@@ -1288,6 +1288,9 @@ async function handleLeadsSync(env, ctx, request) {
     const domain = normalizedDomain(raw.website || raw.site_url || "");
     const html = String(raw.homepage_html || raw.html || "");
     const channelLinks = extractEngineChannelLinks(html);
+    // Only a WhatsApp link that exists in the page HTML is verified. A mobile
+    // number promoted to a WhatsApp channel stays unverified.
+    const whatsappVerified = Boolean(channelLinks.whatsapp);
     const country = String(raw.country || "").slice(0, 80);
     const preset = channelsForCountry(raw.country_code || country);
     const packMatched = hasPackPreset(raw.country_code || country);
@@ -1322,8 +1325,9 @@ async function handleLeadsSync(env, ctx, request) {
         phone_type: phoneInfo.type,
         reception_number: reception,
         secondary_phone: secondary,
+        whatsapp_verified: whatsappVerified,
       },
-      { html }
+      { html, audited_at: nowIso() }
     );
     const rating = parseFloat(raw.rating || 0) || 0;
     const reviews = intOrZero(raw.reviews || raw.reviews_count);
@@ -1341,11 +1345,11 @@ async function handleLeadsSync(env, ctx, request) {
     }
     staged.push({
       scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects,
-      rating, reviews, branchId, raw, phoneInfo, reception, secondary, audit,
+      rating, reviews, branchId, raw, phoneInfo, reception, secondary, audit, whatsappVerified,
     });
   }
   for (const item of staged) {
-    const { scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects, rating, reviews, branchId: bId, raw, phoneInfo, reception, secondary, audit } = item;
+    const { scored, placeHash, domain, country, channels, primary, god, proofId, delta, defects, rating, reviews, branchId: bId, raw, phoneInfo, reception, secondary, audit, whatsappVerified } = item;
     statements.push(
       env.DB.prepare(
         "INSERT INTO leads (user_id, branch_id, place_hash, proof_id, business_name, niche, country, zone, track, is_god_tier, " +
@@ -1377,7 +1381,7 @@ async function handleLeadsSync(env, ctx, request) {
         String(phoneInfo.type || "UNKNOWN"), reception, secondary, audit.tech_stack, audit.outreach_url,
         String(audit.money_leak_summary || ""), String(raw.place_id || raw.place_hash || raw.key || "").slice(0, 200),
         batchBenchmark,
-        String(raw.status || "LOCKED").slice(0, 20), JSON.stringify({ ...scored, audit }), nowIso(), nowIso(), delta, nowIso()
+        String(raw.status || "LOCKED").slice(0, 20), JSON.stringify({ ...scored, audit, whatsapp_verified: whatsappVerified, social_profiles: audit.social_profiles || [], niche_findings: audit.niche_findings || [], niche_detected: audit.niche_detected || "", business_profile_url: businessProfileUrl(raw.place_id) }), nowIso(), nowIso(), delta, nowIso()
       )
     );
   }
@@ -1403,7 +1407,7 @@ async function handleLeadsSync(env, ctx, request) {
   return json({ ok: true, synced: statements.length, skipped_dnc: skippedDnc, god_tier: godTagged });
 }
 
-const SNIPER_CODES = ["BURNING_AD_SPEND", "RICH_NO_WEBSITE", "DIRECT_MOBILE", "RECEPTION"];
+const SNIPER_CODES = ["WHATSAPP_VERIFIED", "BURNING_AD_SPEND", "RICH_NO_WEBSITE", "DIRECT_MOBILE", "RECEPTION"];
 // CRM statuses accepted by the single and bulk endpoints. Demo and Lost are the
 // v2 portal labels; Demo Sent and Dropped stay for rows written by older builds.
 const PIPELINE_STATUSES = ["New", "Pitched", "Replied", "Demo", "Demo Sent", "Closed", "Lost", "Dropped"];
@@ -1440,6 +1444,7 @@ function sniperTagsFor(row, payload) {
   }
   if (codes.indexOf("DIRECT_MOBILE") === -1 && String(row.phone_type || "").toUpperCase() === "MOBILE") add("DIRECT_MOBILE");
   if (codes.indexOf("RECEPTION") === -1 && (row.reception_number || String(row.primary_channel || "").toLowerCase() === "call")) add("RECEPTION");
+  if (payload && payload.whatsapp_verified === true) add("WHATSAPP_VERIFIED");
   return out;
 }
 
@@ -1455,7 +1460,7 @@ const LEAD_SELECT_COLUMNS =
   "friction_score, defect_flags_json, pipeline_status, deal_value, deal_currency, pitched_at, notes, score_delta, " +
   "leak_summary, status, proof_views, last_viewed_at, phone_type, reception_number, secondary_phone, tech_stack, " +
   "outreach_url, money_leak_summary, hot_view, next_followup_at, followup_step, owner_name, owner_title, " +
-  "owner_confidence, owner_profiles_json, place_id, payload_json, synced_at";
+  "owner_confidence, owner_profiles_json, place_id, payload_json, tags_json, audit_history_json, synced_at";
 
 function leadOrderBy(sort) {
   const key = String(sort || "").trim().toLowerCase();
@@ -1560,6 +1565,37 @@ function shapeLeadRows(rows, plan, quota, godLimit) {
     const shaped = hide ? redactLead(lead) : lead;
     shaped.sniper_tags = hide ? [] : sniperTagsFor(row, payload);
     shaped.followup_due = hide ? false : followupDueFor(row);
+    let tags = [];
+    try {
+      const parsedTags = row.tags_json != null ? JSON.parse(row.tags_json || "[]") : (payload.tags || []);
+      tags = Array.isArray(parsedTags) ? parsedTags.filter((t) => typeof t === "string" && t.trim()).slice(0, 12) : [];
+    } catch (err) { tags = []; }
+    let auditHistory = [];
+    try {
+      const parsedHistory = JSON.parse(row.audit_history_json || "[]");
+      auditHistory = Array.isArray(parsedHistory) ? parsedHistory.slice(-10) : [];
+    } catch (err) { auditHistory = []; }
+    const auditInfo = payload && payload.audit && typeof payload.audit === "object" ? payload.audit : {};
+    const whatsappVerified = payload && payload.whatsapp_verified === true;
+    const phoneState = whatsappState({
+      phoneType: row.phone_type,
+      whatsappVerified,
+      secondaryPhone: row.secondary_phone,
+      receptionNumber: row.reception_number,
+    });
+    shaped.tags = hide ? [] : tags;
+    shaped.whatsapp_verified = hide ? false : whatsappVerified;
+    shaped.phone_state = hide ? "UNCLASSIFIED" : phoneState.state;
+    shaped.phone_state_label = hide ? "" : phoneState.label;
+    shaped.social_profiles = hide ? [] : safeList(payload.social_profiles || auditInfo.social_profiles);
+    shaped.social_activity = hide ? null : { state: "not_checked", note: "Public social activity was not checked. This is not a claim of inactivity." };
+    shaped.niche_findings = hide ? [] : safeList(payload.niche_findings || auditInfo.niche_findings);
+    shaped.audit_findings = hide ? [] : safeList(auditInfo.findings);
+    shaped.niche_detected = hide ? "" : (payload.niche_detected || auditInfo.niche_detected || "");
+    shaped.rules_version = auditInfo.rules_version || payload.rules_version || AUDIT_RULES_VERSION;
+    shaped.audited_at = auditInfo.audited_at || row.last_audited_at || null;
+    shaped.audit_history = hide ? [] : auditHistory;
+    shaped.business_profile_url = hide ? "" : (payload.business_profile_url || businessProfileUrl(row.place_id));
     return shaped;
   });
 }
@@ -1628,6 +1664,112 @@ async function handleLeadsList(env, request) {
     count: leads.length,
     total: intOrZero(countRow && countRow.total),
     monthly_used: quota.monthlyUsed,
+  });
+}
+
+async function handleLeadGet(env, request, rawId) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const id = intOrZero(rawId);
+  if (!id) return json({ ok: false, code: "NOT_FOUND", message: "lead not found" }, 404);
+  const row = await env.DB.prepare("SELECT " + LEAD_SELECT_COLUMNS + " FROM leads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+  if (!row) return json({ ok: false, code: "NOT_FOUND", message: "lead not found" }, 404);
+  const cfg = await runtimeConfig(env);
+  const plan = previewPlanFor(request, user);
+  const quota = quotaFor(plan, user, cfg);
+  const godLimit = godLimitFor(plan, user, cfg);
+  const [lead] = shapeLeadRows([row], plan, quota, godLimit);
+  return json({ ok: true, lead });
+}
+
+// Re-run the factual website audit for one owned lead. No quota is consumed
+// because the lead already belongs to the workspace.
+async function handleLeadAudit(env, request) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const id = intOrZero(payload.id);
+  if (!id) return json({ ok: false, code: "INVALID_INPUT", message: "id is required" }, 400);
+  const row = await env.DB.prepare("SELECT * FROM leads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+  if (!row) return json({ ok: false, code: "NOT_FOUND", message: "lead not found" }, 404);
+  let oldPayload = {};
+  try { oldPayload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { oldPayload = {}; }
+  const rawWebsite = String(row.website || "").trim();
+  const targetUrl = rawWebsite ? publicUrl(rawWebsite) : "";
+  let facts = {
+    site_url: targetUrl, fetched: false, http_status: null, ssl_ok: false, mobile_ready: false,
+    load_seconds: 0, conversion_path: "none", ad_pixels: [], schema_types: [], missing_ai_schema: true,
+  };
+  let html = "";
+  let auditStatus = "no_website";
+  if (rawWebsite) {
+    if (!targetUrl) return json({ ok: false, code: "INVALID_INPUT", message: "The stored website URL is not valid." }, 400);
+    const check = validatePublicUrl(targetUrl);
+    if (check.error) return json({ ok: false, code: "INVALID_INPUT", message: "URL is not allowed" }, 400);
+    const live = await auditExternal(targetUrl);
+    facts = live.facts || facts;
+    html = live.html || "";
+    if (String(facts.error || "").startsWith("SSRF_BLOCKED")) return json({ ok: false, code: "INVALID_INPUT", message: "URL is not allowed" }, 400);
+    auditStatus = facts.fetched ? "audited" : "unreachable";
+  }
+  const country = String(row.country || "");
+  const phoneRaw = String(row.phone || "");
+  const phoneInfo = classifyPhone(phoneRaw, country);
+  const phoneType = String(row.phone_type || phoneInfo.type || "UNKNOWN").toUpperCase();
+  const preset = channelsForCountry(country);
+  const links = facts.channel_links || {};
+  const whatsappVerified = Boolean(links.whatsapp);
+  const primary = pickPrimaryChannel(links, preset, phoneType);
+  const input = {
+    ...facts, name: row.business_name || normalizedDomain(targetUrl), business_name: row.business_name || "",
+    niche: row.niche || "", zone: row.zone || "", country, track: row.track || "Track B",
+    primary_channel: primary, phone: phoneRaw, phone_type: phoneType, reception_number: row.reception_number || "",
+    secondary_phone: row.secondary_phone || "", rating: row.rating || 0, reviews: row.reviews_count || 0,
+    whatsapp_verified: whatsappVerified,
+  };
+  const scored = scoreLead(input);
+  const now = nowIso();
+  const audit = auditLead(input, { html, dead_links: facts.dead_links, audited_at: now });
+  const defects = defectList(scored).map((item) => ({ code: item[0], label: item[1] }));
+  for (const tag of audit.defects || []) {
+    if (!defects.some((d) => d.code === tag.code || d.code === tag.code.toLowerCase())) {
+      defects.push({ code: tag.code, label: String(tag.code || "").replace(/_/g, " ").toLowerCase() });
+    }
+  }
+  const score = intOrZero(scored.friction_score);
+  let history = [];
+  try { history = JSON.parse(row.audit_history_json || "[]"); } catch (err) { history = []; }
+  if (!Array.isArray(history)) history = [];
+  history.push({ at: now, friction_score: score, audit_status: auditStatus, defect_codes: audit.defect_codes || [], rules_version: audit.rules_version || AUDIT_RULES_VERSION });
+  history = history.slice(-10);
+  const businessUrl = oldPayload.business_profile_url || businessProfileUrl(row.place_id);
+  const nextPayload = {
+    ...oldPayload, ...scored, audit, manual: oldPayload.manual === true,
+    whatsapp_verified: whatsappVerified, social_profiles: audit.social_profiles || [],
+    niche_findings: audit.niche_findings || [], niche_detected: audit.niche_detected || "",
+    business_profile_url: businessUrl, rules_version: audit.rules_version || AUDIT_RULES_VERSION,
+  };
+  await env.DB.prepare(
+    "UPDATE leads SET friction_score = ?, defect_flags_json = ?, score_breakdown_json = ?, leak_summary = ?, money_leak_summary = ?, tech_stack = ?, outreach_url = ?, last_audited_at = ?, payload_json = ?, audit_history_json = ? WHERE id = ? AND user_id = ?"
+  ).bind(
+    score, JSON.stringify(defects),
+    JSON.stringify({ weights: DEFECT_WEIGHTS, audit_tags: audit.defect_codes || [], dead_links: audit.dead_links || [], tech_stack: audit.tech_stack || "", rules_version: audit.rules_version || AUDIT_RULES_VERSION }),
+    String(audit.money_leak_summary || scored.leak_summary || ""), String(audit.money_leak_summary || ""),
+    audit.tech_stack || "", audit.outreach_url || "", now, JSON.stringify(nextPayload), JSON.stringify(history), id, user.id
+  ).run();
+  return json({
+    ok: true, id, friction_score: score, audit_status: auditStatus, last_audited_at: now,
+    audit: {
+      friction_score: score, leak_summary: audit.money_leak_summary || "", defect_codes: audit.defect_codes || [],
+      findings: audit.findings || [], niche_findings: audit.niche_findings || [], niche_detected: audit.niche_detected || "",
+      social_profiles: audit.social_profiles || [], phone_state: audit.phone_state || "", phone_state_label: audit.phone_state_label || "",
+      rules_version: audit.rules_version || AUDIT_RULES_VERSION, audited_at: now,
+    },
+    audit_history: history,
+    rule_note: "This is an automated audit of public HTML. It is not a financial estimate or a complete accessibility or security certification.",
   });
 }
 
@@ -2002,8 +2144,8 @@ async function handleSandbox(env, request) {
       phone,
     });
     const audit = auditLead(
-      { ...facts, name, niche, zone: city, country: countryHint, track: "Track B", primary_channel: primary, phone },
-      { html, dead_links: facts.dead_links }
+      { ...facts, name, niche, zone: city, country: countryHint, track: "Track B", primary_channel: primary, phone, phone_type: phoneInfo.type, whatsapp_verified: Boolean(facts.channel_links && facts.channel_links.whatsapp) },
+      { html, dead_links: facts.dead_links, audited_at: nowIso() }
     );
     const body = {
       ok: true,
@@ -2023,6 +2165,16 @@ async function handleSandbox(env, request) {
         primary_channel: primary,
         channels: preset,
         phone_type: phoneInfo.type,
+        phone_state: audit.phone_state,
+        phone_state_label: audit.phone_state_label,
+        whatsapp_verified: Boolean(facts.channel_links && facts.channel_links.whatsapp),
+        social_profiles: audit.social_profiles || [],
+        social_activity: audit.social_activity,
+        niche_findings: audit.niche_findings || [],
+        niche_detected: audit.niche_detected || "",
+        findings: audit.findings || [],
+        rules_version: audit.rules_version,
+        audited_at: audit.audited_at,
         tech_stack: audit.tech_stack,
         dead_links: audit.dead_links,
         outreach_url: audit.outreach_url,
@@ -2311,6 +2463,12 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
   let leakSummary = "No website on Maps or in organic search.";
   let defects = [{ code: "no_site", label: "No website on Maps or in organic search" }];
   let primary = pickPrimaryChannel({}, preset, phoneInfo.type);
+  let auditExtras = {
+    social_profiles: [], niche_findings: [], niche_detected: detectIndustry(context.category), findings: [],
+    rules_version: AUDIT_RULES_VERSION, audited_at: null, whatsapp_verified: false,
+    phone_state: whatsappState({ phoneType: phoneInfo.type }).state,
+    phone_state_label: whatsappState({ phoneType: phoneInfo.type }).label,
+  };
   if (website) {
     const check = validatePublicUrl(website);
     if (check.error) {
@@ -2343,7 +2501,19 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
           phone: phoneValue, rating: place.rating, reviews: place.reviews,
         };
         const scored = scoreLead(input);
-        const audit = auditLead(input, { html: (live && live.html) || "", dead_links: facts.dead_links });
+        const audit = auditLead(input, { html: (live && live.html) || "", dead_links: facts.dead_links, audited_at: nowIso() });
+        const candidatePhoneState = whatsappState({ phoneType: phoneInfo.type, whatsappVerified: Boolean(links.whatsapp) });
+        auditExtras = {
+          social_profiles: audit.social_profiles || [],
+          niche_findings: audit.niche_findings || [],
+          niche_detected: audit.niche_detected || "",
+          findings: audit.findings || [],
+          rules_version: audit.rules_version || AUDIT_RULES_VERSION,
+          audited_at: audit.audited_at || nowIso(),
+          whatsapp_verified: Boolean(links.whatsapp),
+          phone_state: candidatePhoneState.state,
+          phone_state_label: candidatePhoneState.label,
+        };
         score = intOrZero(scored.friction_score);
         band = frictionBand(score);
         leakSummary = String(audit.money_leak_summary || scored.leak_summary || "");
@@ -2382,6 +2552,17 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
     defect_codes: defects.map((d) => d.code),
     money_leaks: defects,
     primary_channel: primary,
+    business_profile_url: businessProfileUrl(place.place_id),
+    social_profiles: auditExtras.social_profiles,
+    social_activity: { state: "not_checked", note: "Public social activity was not checked. This is not a claim of inactivity." },
+    niche_findings: auditExtras.niche_findings,
+    niche_detected: auditExtras.niche_detected,
+    findings: auditExtras.findings,
+    rules_version: auditExtras.rules_version,
+    audited_at: auditExtras.audited_at,
+    whatsapp_verified: auditExtras.whatsapp_verified,
+    phone_state: auditExtras.phone_state,
+    phone_state_label: auditExtras.phone_state_label,
     already_saved: alreadySaved,
   };
 }
@@ -3387,6 +3568,19 @@ async function handleAdmin(env, request, action) {
       "SELECT p.id, p.trx_id, p.amount, p.plan_requested, p.created_at, u.email FROM payments p " +
         "LEFT JOIN users u ON u.id = p.user_id WHERE p.status = 'PENDING' ORDER BY p.created_at LIMIT 50"
     ).all();
+    let jobCounts = [];
+    let failedJobs = [];
+    try {
+      const jobRows = await env.DB.prepare("SELECT status, COUNT(*) AS total FROM jobs GROUP BY status").all();
+      jobCounts = jobRows.results || [];
+      const failedRows = await env.DB.prepare("SELECT id, job_type, status, payload_json, result_json, created_at, updated_at FROM jobs WHERE status = 'failed' ORDER BY id DESC LIMIT 5").all();
+      failedJobs = (failedRows.results || []).map((row) => {
+        let result = {}; let jobPayload = {};
+        try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+        try { jobPayload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { jobPayload = {}; }
+        return { id: row.id, job_type: row.job_type, status: row.status, query: jobPayload.query || "", error_summary: result.error_summary || "", provider_attempts: result.provider_attempts || [], created_at: row.created_at, updated_at: row.updated_at };
+      });
+    } catch (err) { jobCounts = []; failedJobs = []; }
     return json({
       ok: true,
       users: intOrZero(stats[0].results[0] && stats[0].results[0].total),
@@ -3396,7 +3590,119 @@ async function handleAdmin(env, request, action) {
       devices: intOrZero(stats[4].results[0] && stats[4].results[0].total),
       packs: intOrZero(stats[5].results[0] && stats[5].results[0].total),
       queue: pending.results || [],
+      jobs: jobCounts,
+      failed_jobs: failedJobs,
+      providers: providerPublicView(env),
+      rules_version: AUDIT_RULES_VERSION,
     });
+  }
+  if (action === "jobs" && request.method === "GET") {
+    const limit = Math.max(1, Math.min(100, intOrZero(url.searchParams.get("limit")) || 50));
+    const statusFilter = String(url.searchParams.get("status") || "").trim().toLowerCase();
+    const userId = intOrZero(url.searchParams.get("user_id"));
+    const clauses = ["1 = 1"];
+    const binds = [];
+    if (statusFilter) { clauses.push("status = ?"); binds.push(statusFilter); }
+    if (userId) { clauses.push("user_id = ?"); binds.push(userId); }
+    const rows = await env.DB.prepare("SELECT id, user_id, branch_id, job_type, status, payload_json, result_json, created_at, updated_at FROM jobs WHERE " + clauses.join(" AND ") + " ORDER BY id DESC LIMIT ?").bind(...binds, limit + 1).all();
+    const all = rows.results || [];
+    const jobs = all.slice(0, limit).map((row) => {
+      let payload = {}; let result = {};
+      try { payload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { payload = {}; }
+      try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+      return {
+        id: row.id, user_id: row.user_id, branch_id: row.branch_id, job_type: row.job_type, status: row.status,
+        query: payload.query || "", location: payload.location || "", category: payload.category || "", country: payload.country || "", mode: payload.mode || "",
+        provider_used: result.provider_used || null, provider_attempts: result.provider_attempts || [], counts: result.counts || null,
+        error_summary: result.error_summary || "", created_at: row.created_at, updated_at: row.updated_at,
+      };
+    });
+    return json({ ok: true, jobs, has_more: all.length > limit });
+  }
+  if (action === "jobs/detail" && request.method === "GET") {
+    const id = intOrZero(param("id"));
+    if (!id) return json({ ok: false, code: "INVALID_INPUT", error: "id is required" }, 400);
+    const row = await env.DB.prepare("SELECT * FROM jobs WHERE id = ?").bind(id).first();
+    if (!row) return json({ ok: false, code: "NOT_FOUND", error: "job not found" }, 404);
+    let payload = {}; let result = {};
+    try { payload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { payload = {}; }
+    try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+    const candidates = Array.isArray(result.candidates) ? result.candidates.map((c) => ({ business_name: c.business_name, website: c.website, phone: c.phone, audit_status: c.audit_status, friction_score: c.friction_score, defect_codes: c.defect_codes || [], source_provider: c.source_provider || "" })) : [];
+    return json({ ok: true, job: { id: row.id, user_id: row.user_id, branch_id: row.branch_id, job_type: row.job_type, status: row.status, payload, provider_used: result.provider_used || null, provider_attempts: result.provider_attempts || [], counts: result.counts || null, error_summary: result.error_summary || "", candidates, created_at: row.created_at, updated_at: row.updated_at } });
+  }
+  if (action === "rules" && request.method === "GET") {
+    return json({
+      ok: true,
+      version: AUDIT_RULES_VERSION,
+      industries: Object.entries(INDUSTRY_LABELS).map(([id, label]) => ({ id, label })),
+      rules: AUDIT_RULE_REGISTRY,
+      editable: false,
+      note: "Rules are versioned in code so every deployment uses the same audit definition. Editing or enabling rules from HQ is not enabled in this build.",
+    });
+  }
+  if (action === "diagnostics" && request.method === "GET") {
+    const effective = await runtimeConfig(env);
+    let jobCounts = [];
+    let latestFailure = null;
+    let userCount = 0;
+    let leadCount = 0;
+    try {
+      jobCounts = (await env.DB.prepare("SELECT status, COUNT(*) AS total FROM jobs GROUP BY status").all()).results || [];
+      latestFailure = await env.DB.prepare("SELECT id, payload_json, result_json, updated_at FROM jobs WHERE status = 'failed' ORDER BY id DESC LIMIT 1").first();
+      const u = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
+      const l = await env.DB.prepare("SELECT COUNT(*) AS total FROM leads").first();
+      userCount = intOrZero(u && u.total);
+      leadCount = intOrZero(l && l.total);
+    } catch (err) {}
+    let failureSummary = null;
+    if (latestFailure) {
+      let result = {}; let payload = {};
+      try { result = JSON.parse(latestFailure.result_json || "{}") || {}; } catch (err) { result = {}; }
+      try { payload = JSON.parse(latestFailure.payload_json || "{}") || {}; } catch (err) { payload = {}; }
+      failureSummary = { id: latestFailure.id, query: payload.query || "", error_summary: result.error_summary || "", provider_attempts: result.provider_attempts || [], updated_at: latestFailure.updated_at };
+    }
+    return json({
+      ok: true,
+      version: String(env.LATEST_VERSION || ""),
+      runtime: {
+        maintenance_mode: effective.MAINTENANCE_MODE,
+        public_signup_enabled: effective.PUBLIC_SIGNUP_ENABLED,
+        payments_enabled: effective.PAYMENTS_ENABLED,
+        email_auth_enabled: Boolean(effective.EMAIL_AUTH_ENABLED),
+        hunt_owner_agency_enabled: huntOwnerAgencyEnabled(env, effective),
+      },
+      secrets_present: {
+        session_secret: Boolean(cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET)),
+        admin_secret: Boolean(String(env.ADMIN_SECRET || "").trim()),
+        resend: Boolean(String(env.RESEND_API_KEY || "").trim()),
+        brevo: Boolean(String(env.BREVO_API_KEY || "").trim()),
+        serper: Boolean(String(env.SERPER_API_KEY || "").trim()),
+        serpapi: Boolean(String(env.SERPAPI_KEY || env.SERPAPI_API_KEY || "").trim()),
+      },
+      providers: providerPublicView(env),
+      rules_version: AUDIT_RULES_VERSION,
+      users: userCount,
+      leads: leadCount,
+      jobs: jobCounts,
+      latest_failure: failureSummary,
+      note: "Secret values are never returned. Only presence is shown.",
+    });
+  }
+  if (action === "reports" && request.method === "GET") {
+    const out = { ok: true, generated_at: nowIso() };
+    try {
+      out.plans = (await env.DB.prepare("SELECT plan, COUNT(*) AS total FROM users GROUP BY plan").all()).results || [];
+      out.accounts = (await env.DB.prepare("SELECT status, COUNT(*) AS total FROM users GROUP BY status").all()).results || [];
+      out.leads_by_band = (await env.DB.prepare("SELECT CASE WHEN friction_score >= 70 THEN 'critical' WHEN friction_score >= 40 THEN 'amber' ELSE 'green' END AS band, COUNT(*) AS total FROM leads GROUP BY band").all()).results || [];
+      out.jobs = (await env.DB.prepare("SELECT status, COUNT(*) AS total FROM jobs GROUP BY status").all()).results || [];
+      out.payments = (await env.DB.prepare("SELECT status, COUNT(*) AS total FROM payments GROUP BY status").all()).results || [];
+      out.upgrade_requests = (await env.DB.prepare("SELECT status, COUNT(*) AS total FROM upgrade_requests GROUP BY status").all()).results || [];
+      out.provider_usage = (await env.DB.prepare("SELECT COALESCE(json_extract(result_json, '$.provider_used'), 'none') AS provider, COUNT(*) AS total FROM jobs WHERE job_type = 'discovery' GROUP BY provider").all()).results || [];
+    } catch (err) {
+      out.note = "Some report tables are not available in this database yet.";
+    }
+    out.note = "Counts come from the database. They are not revenue estimates or growth forecasts.";
+    return json(out);
   }
   if (action === "config") {
     if (request.method === "GET") {
@@ -4813,6 +5119,7 @@ async function handleLeadsAddManual(env, request) {
   const phoneInfo = classifyPhone(phone, country);
   const phoneValue = phoneInfo.e164 || phone;
   const links = facts.channel_links || {};
+  const whatsappVerified = Boolean(links.whatsapp);
   const primary = pickPrimaryChannel(links, preset, phoneInfo.type);
   const verified = Object.keys(links);
   const channels = Array.from(new Set([...verified, ...preset])).slice(0, 8);
@@ -4823,8 +5130,8 @@ async function handleLeadsAddManual(env, request) {
     track: "Track B", primary_channel: primary, phone: phoneValue,
   });
   const audit = auditLead(
-    { ...facts, name: businessName, niche, zone: city, country, track: "Track B", primary_channel: primary, phone: phoneValue },
-    { html, dead_links: facts.dead_links }
+    { ...facts, name: businessName, niche, zone: city, country, track: "Track B", primary_channel: primary, phone: phoneValue, phone_type: phoneInfo.type, reception_number: reception, secondary_phone: secondary, whatsapp_verified: whatsappVerified },
+    { html, dead_links: facts.dead_links, audited_at: nowIso() }
   );
   const leadIsGod = scored.god === true || scored.tier_label === "GOD-TIER";
   if (leadIsGod && isNewLead) {
@@ -4860,7 +5167,7 @@ async function handleLeadsAddManual(env, request) {
     intOrZero(facts.ttfb_ms), String(payload.tier || scored.tier || ""), String(scored.capability_tier || ""),
     String(audit.money_leak_summary || scored.leak_summary || ""), String(phoneInfo.type || "UNKNOWN"), reception, secondary,
     audit.tech_stack || "", audit.outreach_url || "", String(audit.money_leak_summary || ""), String(payload.place_id || placeHash).slice(0, 200),
-    "LOCKED", JSON.stringify({ ...scored, audit, manual: true }), now, now, 0, now,
+    "LOCKED", JSON.stringify({ ...scored, audit, manual: true, whatsapp_verified: whatsappVerified, social_profiles: audit.social_profiles || [], niche_findings: audit.niche_findings || [], niche_detected: audit.niche_detected || "", business_profile_url: businessProfileUrl(payload.place_id) }), now, now, 0, now,
   ];
   const updateColumns = columns.slice(1).map((col) => col + " = excluded." + col).join(", ");
   await env.DB.prepare(
@@ -5004,20 +5311,28 @@ function rateLimit(ip, key, limit, windowMs) {
 import { hqHtml, notFoundHtml, staticAssets } from "./html_assets.js";
 import { installerSh as installerShAsset, installerPs1 as installerPs1Asset } from "./installer_assets.js";
 import {
+  AUDIT_RULE_REGISTRY,
+  AUDIT_RULES_VERSION,
+  INDUSTRY_LABELS,
+  assessSocialActivity,
   auditLead,
   benchmarkLine,
   brokenLinks,
   buildOutreachUrl,
+  businessProfileUrl,
   classifyPhone,
+  detectIndustry,
   detectTechStack,
   extractChannelLinks as extractEngineChannelLinks,
   extractOwnerCandidates,
   extractPhoneCandidates,
+  extractSocialProfiles,
   hasPackPreset,
   isMobileType,
   pickPrimaryChannel,
   rankChannels,
   MONEY_LEAK_TEXT,
+  whatsappState,
 } from "./audit_engine.js";
 
 async function enforceCsrf(env, request, path) {
@@ -5236,6 +5551,20 @@ async function handleApi(env, ctx, request) {
   if (request.method === "POST" && path === "/api/leads/pitch") {
     return handleLeadsPitch(env, request);
   }
+  if (request.method === "GET" && /^\/api\/leads\/\d+$/.test(path)) {
+    return handleLeadGet(env, request, path.split("/").pop());
+  }
+  if (request.method === "POST" && path === "/api/leads/audit") {
+    return handleLeadAudit(env, request);
+  }
+  if (request.method === "GET" && path === "/api/audit-rules") {
+    return json({
+      ok: true,
+      version: AUDIT_RULES_VERSION,
+      industries: Object.entries(INDUSTRY_LABELS).map(([id, label]) => ({ id, label })),
+      rules: AUDIT_RULE_REGISTRY,
+    });
+  }
   if (request.method === "GET" && path === "/api/leads") {
     return handleLeadsList(env, request);
   }
@@ -5287,7 +5616,20 @@ async function handleApi(env, ctx, request) {
     else if (payload.id) { conditions.push("id = ?"); binds.push(intOrZero(payload.id)); }
     else return json({ ok: false, code: "INVALID_INPUT", error: "place_hash, proof_id or id required" }, 400);
     const where = conditions.join(" AND ");
-    const existing = await env.DB.prepare("SELECT pitched_at, notes, deal_value, deal_currency FROM leads WHERE " + where).bind(...binds).first();
+    const existing = await env.DB.prepare("SELECT pitched_at, notes, deal_value, deal_currency, tags_json FROM leads WHERE " + where).bind(...binds).first();
+    const hasTags = Object.prototype.hasOwnProperty.call(payload, "tags");
+    let tags = [];
+    try { tags = JSON.parse((existing && existing.tags_json) || "[]"); } catch (err) { tags = []; }
+    if (!Array.isArray(tags)) tags = [];
+    if (hasTags) {
+      const incomingTags = Array.isArray(payload.tags) ? payload.tags : [];
+      const clean = [];
+      for (const rawTag of incomingTags.slice(0, 12)) {
+        const value = String(rawTag || "").trim().slice(0, 24);
+        if (value && !clean.includes(value)) clean.push(value);
+      }
+      tags = clean;
+    }
     const note = hasNote ? String(payload.note || "").trim().slice(0, 500) : String((existing && existing.notes) || "");
     const dealValue = hasDealValue ? (parseFloat(payload.deal_value) || 0) : (parseFloat(existing && existing.deal_value) || 0);
     const dealCurrency = hasDealCurrency ? String(payload.deal_currency || "").slice(0, 8) : String((existing && existing.deal_currency) || "");
@@ -5310,6 +5652,7 @@ async function handleApi(env, ctx, request) {
     if (hasNote) { setClauses.push("notes = ?"); setBinds.push(note); }
     if (hasDealValue) { setClauses.push("deal_value = ?"); setBinds.push(dealValue); }
     if (hasDealCurrency) { setClauses.push("deal_currency = ?"); setBinds.push(dealCurrency); }
+    if (hasTags) { setClauses.push("tags_json = ?"); setBinds.push(JSON.stringify(tags)); }
     await env.DB.prepare(
       "UPDATE leads SET " + setClauses.join(", ") + " WHERE " + where
     ).bind(...setBinds, ...binds).run();
@@ -5325,6 +5668,7 @@ async function handleApi(env, ctx, request) {
       followup_due: false,
       next_followup_at: followupAt,
       followup_step: step,
+      tags,
     });
   }
   if (request.method === "POST" && path === "/api/discovery/jobs") {
@@ -5436,7 +5780,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, revoked_at TEXT)",
-  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
+  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', tags_json TEXT DEFAULT '[]', audit_history_json TEXT DEFAULT '[]', synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
   "CREATE TABLE IF NOT EXISTS dnc_list (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, normalized_domain TEXT, phone TEXT, reason TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, job_type TEXT NOT NULL, payload_json TEXT, status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS country_packs (slug TEXT PRIMARY KEY, name TEXT, currency TEXT, dial_code TEXT, pack_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -5545,6 +5889,8 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE upgrade_requests ADD COLUMN admin_note TEXT DEFAULT ''",
   "ALTER TABLE leads ADD COLUMN status TEXT DEFAULT 'LOCKED'",
   "ALTER TABLE leads ADD COLUMN payload_json TEXT",
+  "ALTER TABLE leads ADD COLUMN tags_json TEXT DEFAULT '[]'",
+  "ALTER TABLE leads ADD COLUMN audit_history_json TEXT DEFAULT '[]'",
   "ALTER TABLE leads ADD COLUMN pipeline_status TEXT DEFAULT 'New'",
   "ALTER TABLE leads ADD COLUMN notes TEXT",
 ];
@@ -5677,6 +6023,14 @@ async function handleFetch(request, env, ctx) {
         "<!-- " + escapeHtml(brand) + " sitemap -->\n" +
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
         "  <url><loc>" + origin + "/</loc></url>\n" +
+        "  <url><loc>" + origin + "/product</loc></url>\n" +
+        "  <url><loc>" + origin + "/how-it-works</loc></url>\n" +
+        "  <url><loc>" + origin + "/pricing</loc></url>\n" +
+        "  <url><loc>" + origin + "/docs</loc></url>\n" +
+        "  <url><loc>" + origin + "/changelog</loc></url>\n" +
+        "  <url><loc>" + origin + "/status</loc></url>\n" +
+        "  <url><loc>" + origin + "/privacy</loc></url>\n" +
+        "  <url><loc>" + origin + "/terms</loc></url>\n" +
         "</urlset>\n";
       return new Response(body, { status: 200, headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "no-store", "x-app-brand": brand } });
     }
