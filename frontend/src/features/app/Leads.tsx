@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useRouter } from "../../router.tsx";
-import { addManualLead, bulkLeads, deleteLeads, exportLeads, listLeads, pushWebhook } from "../../api/endpoints.ts";
+import { addManualLead, bulkLeads, deleteLeads, exportLeads, getLead, listLeads, pushWebhook } from "../../api/endpoints.ts";
 import type { AddManualResponse, Lead } from "../../api/types.ts";
 import { ApiError } from "../../lib/errors.ts";
 import { CHANNEL_FILTERS, PAGE_SIZES, SNIPER_FILTERS, SORT_OPTIONS, STATUS_FILTERS, activeFilterCount, clearFilters, pageCount, queryFromParams, queryToParams, withFilter } from "../../lib/filters.ts";
@@ -13,6 +13,8 @@ import { Banner, Button, ConfirmDialog, ContactLabel, Dialog, EmptyState, ErrorB
 import { Icon } from "../../ui/Icon.tsx";
 import { useLoad } from "./data.ts";
 import { LeadDrawer, STATUS_CHOICES } from "./LeadDrawer.tsx";
+import { loadSavedViews, saveView } from "../../lib/savedViews.ts";
+import type { SavedView } from "../../lib/savedViews.ts";
 
 const BULK_MAX = 100;
 
@@ -28,7 +30,7 @@ function useSelection(ids: number[]) {
   return { sel, toggle, all, some, setAll, clear: () => setSel(new Set()) };
 }
 
-function FiltersBar({ query, onChange }: { query: LeadQuery; onChange: (q: LeadQuery) => void }) {
+function FiltersBar({ query, onChange, views, onApplyView, onSaveView }: { query: LeadQuery; onChange: (q: LeadQuery) => void; views: SavedView[]; onApplyView: (v: SavedView) => void; onSaveView: () => void }) {
   const [text, setText] = useState(query.q);
   const [open, setOpen] = useState(false);
   const wide = useMedia("(min-width: 900px)");
@@ -61,6 +63,15 @@ function FiltersBar({ query, onChange }: { query: LeadQuery; onChange: (q: LeadQ
             <button type="button" className="chip" aria-pressed={query.followupDue} onClick={() => onChange(withFilter(query, { followupDue: !query.followupDue }))}>Follow-up due</button>
             <button type="button" className="chip" aria-pressed={query.hotView} onClick={() => onChange(withFilter(query, { hotView: !query.hotView }))}>Proof Card viewed</button>
             {count > 0 ? <Button variant="ghost" onClick={() => onChange(clearFilters(query))}>Clear filters</Button> : null}
+          </div>
+          <div className="row-between" style={{ borderTop: "1px solid var(--b-subtle)", paddingTop: "var(--s-2)" }}>
+            <div className="row">
+              <span className="small muted">Saved views</span>
+              {views.length === 0 ? <span className="small muted">None yet.</span> : views.map((v) => (
+                <button key={v.name} type="button" className="chip" onClick={() => onApplyView(v)} title={`Apply saved view: ${v.name}`}>{v.name}</button>
+              ))}
+            </div>
+            <Button icon="plus" onClick={onSaveView}>Save view</Button>
           </div>
         </div>
       ) : null}
@@ -154,7 +165,8 @@ export function Leads() {
   const toast = useToast();
   const wide = useMedia("(min-width: 900px)");
   const query = useMemo(() => queryFromParams(loc.search), [loc.search]);
-  const openId = Number(loc.search.get("lead")) || 0;
+  const pathLeadId = Number((loc.path.match(/^\/leads\/(\d+)$/) || [])[1]) || 0;
+  const openId = Number(loc.search.get("lead")) || pathLeadId || 0;
   const key = queryToParams(query).toString();
   const { data, loading, error, reload } = useLoad((signal) => listLeads(query, { signal }), [key]);
   const leads = data?.leads ?? [];
@@ -166,20 +178,45 @@ export function Leads() {
   const [actionError, setActionError] = useState<unknown>(null);
   const [outcome, setOutcome] = useState<{ tone: "success" | "warning"; title: string; text: string } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [views, setViews] = useState<SavedView[]>(() => loadSavedViews());
+  const [saveDialog, setSaveDialog] = useState(false);
+  const [viewName, setViewName] = useState("");
+  const [viewError, setViewError] = useState("");
   const headCheck = useRef<HTMLInputElement>(null);
   useEffect(() => { if (headCheck.current) headCheck.current.indeterminate = selection.some && !selection.all; }, [selection.some, selection.all]);
 
   const go = useCallback((q: LeadQuery, lead?: number, replace = false) => {
     const p = queryToParams(q);
-    if (lead) p.set("lead", String(lead));
     const s = p.toString();
-    navigate("/leads" + (s ? "?" + s : ""), { replace });
+    navigate((lead ? `/leads/${lead}` : "/leads") + (s ? "?" + s : ""), { replace });
   }, [navigate]);
+  const applyView = (v: SavedView) => { setQuery({ ...v.query, page: 0 }); toast.push("info", `Applied saved view: ${v.name}.`); };
+  const submitView = () => {
+    if (!viewName.trim()) { setViewError("Enter a name for this view."); return; }
+    setViewError("");
+    setViews(saveView(viewName, query));
+    setSaveDialog(false);
+    setViewName("");
+    toast.push("success", "Saved view stored in this browser.");
+  };
   // Filters and sorting replace the history entry; changing page pushes one so Back returns to the previous page.
   const setQuery = (q: LeadQuery) => go(q, undefined, q.page === query.page);
   const open = (id: number) => go(query, id);
   const close = () => go(query);
   const openLead = leads.find((l) => l.id === openId) || null;
+  // A direct link to /workspace/leads/:id can point outside the current page or
+  // filter. Fetch that lead by id so the drawer still opens.
+  const [deep, setDeep] = useState<{ id: number; lead: Lead | null; loading: boolean; error: string }>({ id: 0, lead: null, loading: false, error: "" });
+  useEffect(() => {
+    if (!openId || openLead) { setDeep({ id: 0, lead: null, loading: false, error: "" }); return; }
+    let alive = true;
+    setDeep({ id: openId, lead: null, loading: true, error: "" });
+    getLead(openId)
+      .then((res) => { if (alive) setDeep({ id: openId, lead: res.lead, loading: false, error: "" }); })
+      .catch((err) => { if (alive) setDeep({ id: openId, lead: null, loading: false, error: err instanceof ApiError ? err.message : "This lead is not available." }); });
+    return () => { alive = false; };
+  }, [openId, openLead]);
+  const detailLead = openLead || (deep.id === openId ? deep.lead : null);
 
   const quota = quotaView(me?.quota_used, me?.quota_limit);
   const exhausted = quota.exhausted;
@@ -263,7 +300,7 @@ export function Leads() {
         {outcome ? <Banner tone={outcome.tone} title={outcome.title} actions={<Button onClick={() => setOutcome(null)}>Dismiss</Button>}>{outcome.text}</Banner> : null}
         {actionError ? <ErrorBanner error={actionError} /> : null}
 
-        <FiltersBar query={query} onChange={setQuery} />
+        <FiltersBar query={query} onChange={setQuery} views={views} onApplyView={applyView} onSaveView={() => { setViewError(""); setSaveDialog(true); }} />
 
         {chosen.length > 0 ? (
           <div className="panel row-between" role="region" aria-label="Bulk actions">
@@ -363,13 +400,21 @@ export function Leads() {
         </div>
       </div>
 
-      {openId && openLead ? <LeadDrawer lead={openLead} onClose={close} onChanged={reload} /> : null}
-      {openId && !openLead && !loading && data ? (
-        <Dialog title="Lead not in this view" onClose={close} actions={<Button variant="primary" onClick={close}>Close</Button>}>
-          <p className="secondary">That lead is not on the current page of results. Change the filters or page to find it.</p>
+      {openId && detailLead ? <LeadDrawer lead={detailLead} onClose={close} onChanged={reload} /> : null}
+      {openId && !openLead && !loading && data && deep.id === openId && deep.error ? (
+        <Dialog title="Lead not available" onClose={close} actions={<Button variant="primary" onClick={close}>Close</Button>}>
+          <p className="secondary">{deep.error} The lead may have been deleted, or it belongs to another workspace.</p>
+          <div className="row"><Button onClick={close}>Close</Button><Button variant="primary" onClick={() => go(clearFilters(query))}>Show all leads</Button></div>
         </Dialog>
       ) : null}
 
+      {saveDialog ? (
+        <Dialog title="Save this lead view" description="Saved views are stored in this browser only." onClose={() => setSaveDialog(false)}
+          actions={<><Button onClick={() => setSaveDialog(false)}>Cancel</Button><Button variant="primary" onClick={submitView}>Save view</Button></>}>
+          <TextField label="View name" required value={viewName} onChange={setViewName} maxLength={60} error={viewError} placeholder="For example: Dentists with follow-ups due" />
+          <p className="small muted">The current search, filters and sort are stored. Page position is not stored.</p>
+        </Dialog>
+      ) : null}
       {dialog === "add" ? <AddLeadDialog remaining={quota.state === "known" ? `${quota.remaining ?? "?"} left` : quota.text} onClose={() => setDialog(null)} onCreated={() => reload()} /> : null}
       {dialog === "status" ? (
         <ConfirmDialog title="Change status" confirmLabel={`Set ${chosen.length} to ${bulkStatus}`} busy={busy} error={actionError} onClose={() => setDialog(null)} onConfirm={() => void runStatus()}
