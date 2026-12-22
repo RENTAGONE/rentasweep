@@ -1068,14 +1068,17 @@ class Engine:
         self.ui.pause()
 
     def apply_contact_routes(self, lead):
-        """Route WhatsApp only to a confirmed mobile, tel: to a landline.
+        """Route WhatsApp only with explicit evidence, tel: to other numbers.
 
-        verifier.contact_routes uses the market mobile pattern, so a Dhaka
-        017 number gets wa.me while a landline gets tel: plus Messenger and
-        Instagram DM links. No guessed WhatsApp link is ever produced.
+        verifier.contact_routes produces a wa.me link only when the lead has
+        whatsapp_verified=True plus a usable number. A mobile number alone is
+        DIRECT_MOBILE_UNVERIFIED and gets a tel: link. No guessed WhatsApp
+        link is ever produced.
         """
         routes = verifier.contact_routes(lead, self.market)
         lead["is_mobile"] = routes.get("is_mobile")
+        lead["whatsapp_verified"] = bool(routes.get("whatsapp_verified"))
+        lead["phone_state"] = routes.get("phone_state") or "UNCLASSIFIED"
         lead["wa_number"] = routes.get("wa_number") or ""
         lead["wa_link"] = routes.get("wa_link") or ""
         lead["tel_link"] = routes.get("tel_link") or ""
@@ -1642,9 +1645,10 @@ class Engine:
                         "rating": place.get("rating") or 0,
                         "reviews": place.get("reviews") or 0,
                         "phone": phone["phone"],
-                        "wa_number": phone["wa_number"],
+                        "whatsapp_verified": bool(audit.get("has_whatsapp_widget")),
+                        "wa_number": phone["wa_number"] if audit.get("has_whatsapp_widget") else "",
                         "is_mobile": phone.get("is_mobile"),
-                        "wa_link": self.market.wa_link(phone["wa_number"]),
+                        "wa_link": self.market.wa_link(phone["wa_number"]) if audit.get("has_whatsapp_widget") else "",
                         "fb_url": verdict["fb_url"],
                         "messenger_link": verdict.get("messenger_link") or "",
                         "site_url": site_url,
