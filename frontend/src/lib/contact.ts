@@ -1,8 +1,15 @@
-// Contact route classification (RS-01 Journey D, RS-05 section 10).
-// Classification comes ONLY from backend-supplied evidence: the `sniper_tags`
-// codes DIRECT_MOBILE and RECEPTION. Nothing is inferred from number shape.
+// Contact route classification (Pass 5 conservative phone states).
+// Classification comes ONLY from backend-supplied evidence: the backend tags
+// DIRECT_MOBILE, RECEPTION and WHATSAPP_VERIFIED, plus phone_type. Nothing is
+// inferred from number shape. A mobile number alone does NOT prove WhatsApp.
+//
+// States:
+// 1. Verified WhatsApp-capable contact  -> WHATSAPP_VERIFIED tag + mobile number
+// 2. Direct mobile - WhatsApp unverified -> DIRECT_MOBILE tag without WHATSAPP_VERIFIED
+// 3. Reception/landline                 -> RECEPTION tag or fixed-line phone_type
+// 4. Unclassified/uncertain             -> no evidence
 
-export type ContactKind = "direct_mobile" | "reception" | "both" | "unknown";
+export type ContactKind = "verified_whatsapp" | "direct_mobile" | "reception" | "both" | "unknown";
 
 export interface ContactSource {
   sniper_tags?: unknown;
@@ -10,6 +17,8 @@ export interface ContactSource {
   reception_number?: unknown;
   secondary_phone?: unknown;
   email?: unknown;
+  phone_type?: unknown;
+  phone_state?: unknown;
 }
 
 export interface ContactView {
@@ -18,13 +27,16 @@ export interface ContactView {
   label: string;
   hasDirectMobile: boolean;
   hasReception: boolean;
+  /** True only when the backend supplied verified WhatsApp evidence. */
+  whatsappVerified: boolean;
   /** Number to present for the direct-mobile route, when the lead has one. */
   mobileNumber: string;
   /** Number to present for the reception/landline route, when the lead has one. */
   receptionNumber: string;
 }
 
-export const LABEL_DIRECT_MOBILE = "DIRECT MOBILE: WhatsApp Ready";
+export const LABEL_VERIFIED_WHATSAPP = "VERIFIED WHATSAPP: WhatsApp Ready";
+export const LABEL_DIRECT_MOBILE = "DIRECT MOBILE: WhatsApp unverified";
 export const LABEL_RECEPTION = "RECEPTION / LANDLINE: Call Only";
 export const LABEL_UNKNOWN = "Contact route not verified";
 
@@ -43,27 +55,31 @@ function text(value: unknown): string {
 
 export function contactView(lead: ContactSource): ContactView {
   const tags = tagSet(lead.sniper_tags);
-  const hasDirectMobile = tags.has("DIRECT_MOBILE");
-  const hasReception = tags.has("RECEPTION");
+  const phoneType = text(lead.phone_type).toUpperCase();
+  const hasDirectMobile = tags.has("DIRECT_MOBILE") || phoneType === "MOBILE";
+  const hasReception = tags.has("RECEPTION") || phoneType === "FIXED_LINE" || phoneType === "TOLL_FREE" || Boolean(text(lead.reception_number));
+  const whatsappVerified = tags.has("WHATSAPP_VERIFIED") && hasDirectMobile;
   const phone = text(lead.phone);
   const reception = text(lead.reception_number);
+
   let kind: ContactKind = "unknown";
-  if (hasDirectMobile && hasReception) kind = "both";
+  if (whatsappVerified) kind = hasReception ? "both" : "verified_whatsapp";
+  else if (hasDirectMobile && hasReception) kind = "both";
   else if (hasDirectMobile) kind = "direct_mobile";
   else if (hasReception) kind = "reception";
-  const label =
-    kind === "both"
-      ? `${LABEL_DIRECT_MOBILE} / ${LABEL_RECEPTION}`
-      : kind === "direct_mobile"
-        ? LABEL_DIRECT_MOBILE
-        : kind === "reception"
-          ? LABEL_RECEPTION
-          : LABEL_UNKNOWN;
+
+  const mobileLabel = whatsappVerified ? LABEL_VERIFIED_WHATSAPP : LABEL_DIRECT_MOBILE;
+  let label = LABEL_UNKNOWN;
+  if (kind === "both") label = `${whatsappVerified ? mobileLabel : mobileLabel} / ${LABEL_RECEPTION}`;
+  else if (kind !== "unknown") label = kind === "reception" ? LABEL_RECEPTION : mobileLabel;
+  else if (text(lead.phone_state)) label = LABEL_UNKNOWN;
+
   return {
     kind,
     label,
     hasDirectMobile,
     hasReception,
+    whatsappVerified,
     mobileNumber: hasDirectMobile ? phone : "",
     // The reception route prefers the dedicated reception number, then the main phone.
     receptionNumber: hasReception ? reception || phone : "",
@@ -82,9 +98,12 @@ export function telHref(number: string): string {
   return number.trim().startsWith("+") ? `tel:+${digits}` : `tel:${digits}`;
 }
 
-/** WhatsApp is offered only for a backend-classified DIRECT MOBILE number. */
+/**
+ * WhatsApp is offered only when the backend verified a WhatsApp contact from
+ * page evidence. A plain mobile number never gets a wa.me link.
+ */
 export function whatsappHref(view: ContactView): string {
-  if (!view.hasDirectMobile) return "";
+  if (!view.whatsappVerified) return "";
   const digits = dialDigits(view.mobileNumber);
   return digits ? `https://wa.me/${digits}` : "";
 }
