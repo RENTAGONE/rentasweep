@@ -140,6 +140,8 @@ CREATE TABLE IF NOT EXISTS leads (
   owner_title TEXT,
   owner_confidence TEXT,
   owner_profiles_json TEXT DEFAULT '[]',
+  tags_json TEXT DEFAULT '[]',
+  audit_history_json TEXT DEFAULT '[]',
   synced_at TEXT NOT NULL,
   UNIQUE (user_id, place_hash)
 );
