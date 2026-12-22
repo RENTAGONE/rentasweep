@@ -85,6 +85,56 @@ export interface Me {
   preview_tier?: string | null;
 }
 
+export interface AuditFinding {
+  rule_id?: string;
+  name?: string;
+  family?: string;
+  niche?: string;
+  severity?: string;
+  confidence?: string;
+  evidence?: string;
+  remediation?: string;
+  version?: string;
+}
+
+export interface SocialProfile {
+  platform: string;
+  url: string;
+  source?: string;
+  verification?: string;
+  state?: string;
+  observed_at?: string;
+  activity?: { state?: string; note?: string; last_activity_at?: string | null; lookback_days?: number | null };
+}
+
+export interface AuditHistoryItem {
+  at?: string;
+  friction_score?: number;
+  audit_status?: string;
+  defect_codes?: string[];
+  rules_version?: string;
+}
+
+export interface AuditRule {
+  id: string;
+  name: string;
+  family: string;
+  niche: string;
+  severity: string;
+  confidence: string;
+  evidence?: string;
+  remediation?: string;
+  version?: string;
+  code?: string;
+}
+
+export interface AuditRulesResponse {
+  ok: boolean;
+  version: string;
+  industries: { id: string; label: string }[];
+  rules: AuditRule[];
+}
+
 export interface MoneyLeak {
   code?: string;
   impact?: string | number;
@@ -145,6 +195,21 @@ export interface Lead {
   follower_bucket?: string;
   sniper_tags?: string[];
   followup_due?: boolean;
+  tags?: string[];
+  whatsapp_verified?: boolean;
+  phone_state?: string;
+  phone_state_label?: string;
+  social_profiles?: SocialProfile[];
+  social_activity?: { state?: string; note?: string } | null;
+  niche_findings?: AuditFinding[];
+  audit_findings?: AuditFinding[];
+  niche_detected?: string;
+  rules_version?: string;
+  audited_at?: string | null;
+  audit_history?: AuditHistoryItem[];
+  business_profile_url?: string;
+  place_id?: string;
+  last_audited_at?: string | null;
 }
 
 export interface LeadsResponse {
@@ -169,6 +234,7 @@ export interface PitchResponse {
 export interface StatusResponse {
   ok: boolean;
   status?: string;
+  tags?: string[];
   note?: string;
   deal_value?: number | null;
   deal_currency?: string;
@@ -322,6 +388,17 @@ export interface DiscoveryCandidate {
   defect_codes?: string[];
   money_leaks?: DiscoveryMoneyLeak[];
   primary_channel?: string;
+  business_profile_url?: string;
+  social_profiles?: SocialProfile[];
+  social_activity?: { state?: string; note?: string };
+  niche_findings?: AuditFinding[];
+  niche_detected?: string;
+  findings?: AuditFinding[];
+  rules_version?: string;
+  audited_at?: string;
+  whatsapp_verified?: boolean;
+  phone_state?: string;
+  phone_state_label?: string;
   already_saved?: boolean;
 }
 
@@ -368,4 +445,32 @@ export interface DiscoveryJobResponse {
 export interface DiscoveryJobsResponse {
   ok: boolean;
   jobs: DiscoveryJob[];
+}
+
+export interface LeadDetailResponse {
+  ok: boolean;
+  lead: Lead;
+}
+
+export interface LeadAuditResponse {
+  ok: boolean;
+  id: number;
+  friction_score: number;
+  audit_status: string;
+  last_audited_at: string;
+  audit: {
+    friction_score?: number;
+    leak_summary?: string;
+    defect_codes?: string[];
+    findings?: AuditFinding[];
+    niche_findings?: AuditFinding[];
+    niche_detected?: string;
+    social_profiles?: SocialProfile[];
+    phone_state?: string;
+    phone_state_label?: string;
+    rules_version?: string;
+    audited_at?: string;
+  };
+  audit_history?: AuditHistoryItem[];
+  rule_note?: string;
 }
