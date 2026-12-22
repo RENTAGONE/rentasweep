@@ -11,6 +11,9 @@ import type {
   DncEntry,
   HealthResponse,
   Lead,
+  LeadAuditResponse,
+  LeadDetailResponse,
+  AuditRulesResponse,
   LeadsResponse,
   Me,
   PaymentRow,
@@ -55,7 +58,10 @@ export const getDiscoveryJob = (id: number) => api.get<DiscoveryJobResponse>(`/a
 export const listDiscoveryJobs = (limit = 5) => api.get<DiscoveryJobsResponse>("/api/discovery/jobs", { query: { limit } });
 
 export const listLeads = (query: LeadQuery, o?: RequestOptions) => api.get<LeadsResponse>("/api/leads", { ...o, query: queryToApiParams(query) });
-export const setLeadStatus = (body: { id: number; status: string; note?: string; advance_followup?: boolean }) =>
+export const getLead = (id: number, o?: RequestOptions) => api.get<LeadDetailResponse>(`/api/leads/${id}`, o);
+export const auditLeadNow = (id: number) => api.post<LeadAuditResponse>("/api/leads/audit", { id }, { timeoutMs: 75000 });
+export const getAuditRules = (o?: RequestOptions) => api.get<AuditRulesResponse>("/api/audit-rules", o);
+export const setLeadStatus = (body: { id: number; status: string; note?: string; deal_value?: number; deal_currency?: string; advance_followup?: boolean; tags?: string[] }) =>
   api.post<StatusResponse>("/api/leads/status", body);
 export const bulkLeads = (body: { ids: number[]; status?: string; advance_followup?: boolean; suppress?: { domain?: string; phone?: string }[] }) =>
   api.post<BulkResponse>("/api/leads/bulk", body);
