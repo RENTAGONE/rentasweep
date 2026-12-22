@@ -100,7 +100,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   }
 
   // Real-path public routes all serve the same React entry.
-  const publicPaths = ["/index.html", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/workspace/device"];
+  const publicPaths = ["/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/workspace/device"];
   let publicOk = true;
   const publicDetail = [];
   for (const p of publicPaths) {
@@ -136,15 +136,21 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
     "/api/leads/pitch", "/api/leads/hunt-owner", "/api/leads/export", "/api/leads/push-webhook", "/api/leads/test-webhook",
     "/api/dnc", "/api/agency/profile", "/api/branches/mint", "/api/branches/summary", "/api/referrals",
     "/api/upgrades/request", "/api/upgrades/mine", "/api/sandbox", "/api/config", "/api/health",
-    "/api/providers", "/api/discovery/jobs",
+    "/api/providers", "/api/discovery/jobs", "/api/leads/audit", "/api/audit-rules",
   ].filter((p) => !allJs.includes(p));
   check("built bundles call the real API endpoints", bundleSet.length >= 2 && missingEndpoints.length === 0, "js " + bundleSet.join(", ") + " missing " + missingEndpoints.join(","));
   check("no frontend bundle calls the removed branch invite endpoint", !allJs.includes("/api/branches/members"));
   check("no frontend bundle depends on the retired /next/ mount", !allJs.includes("/next/") && !allJs.includes("#/login") && !allJs.includes("#/docs"));
   check("workspace bundle carries Discovery save and Connections copy", ["Run discovery", "Save to workspace", "Supported modes", "Browser-provided provider keys", "/api/discovery/jobs", "/api/providers", "/api/leads/add-manual"].every((m) => allJs.includes(m)));
+  check("workspace bundle wires the Pass 5 lead detail, re-audit and rules endpoints", ["/api/leads/audit", "/api/audit-rules", "/api/leads/"].every((m) => allJs.includes(m)));
+  check("site bundle carries the new product pages", ["How it works", "Pricing", "WhatsApp"].every((m) => allJs.toLowerCase().includes(m.toLowerCase())));
+  for (const asset of ["logo-mark.svg", "logo-mark-light.svg", "logo-mark-mono.svg", "logo-lockup.svg", "logo-lockup-light.svg", "og-card.svg"]) {
+    const r = await request(env, "/" + asset);
+    check("brand SVG asset is served: " + asset, r.status === 200 && String(r.headers.get("content-type")).includes("image/svg+xml"), String(r.status));
+  }
 
   // /workspace and every workspace client route serve the React workspace shell.
-  for (const tabPath of ["/workspace", "/workspace/overview", "/workspace/discovery", "/workspace/leads", "/workspace/tools", "/workspace/connections", "/workspace/agency", "/workspace/account", "/workspace/leads/123"]) {
+  for (const tabPath of ["/workspace", "/workspace/overview", "/workspace/discovery", "/workspace/leads", "/workspace/audits", "/workspace/proof-cards", "/workspace/billing", "/workspace/settings", "/workspace/tools", "/workspace/connections", "/workspace/agency", "/workspace/account", "/workspace/leads/123"]) {
     const route = await request(env, tabPath);
     const routeBody = await route.text();
     check("/workspace shell serves: " + tabPath, route.status === 200 && routeBody === shellHtml && Boolean(route.headers.get("content-security-policy")) && route.headers.get("cache-control") === "no-store", String(route.status));
@@ -187,6 +193,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   check("/hq stays available to the OWNER session", hqOwner.status === 200 && hqOwnerBody === hqHtml && hqOwnerBody.toLowerCase().includes("owner"), String(hqOwner.status));
   check("/hq owner HTML has CSP", Boolean(hqOwner.headers.get("content-security-policy")) && hqOwner.headers.get("cache-control") === "no-store", String(hqOwner.headers.get("cache-control")));
   check("owner HQ page keeps admin controls and no client secret", hqHtml.includes("feature_overrides") && hqHtml.includes("/api/admin/unlock") && !hqHtml.includes("x-admin-secret"));
+  check("owner HQ page has Jobs, Rules and Diagnostics tabs with the brand mark", ["Jobs", "Rules", "Diagnostics", "function jobs", "function rules", "function diag", "/logo-mark.svg"].every((m) => hqHtml.includes(m)));
 
   const proof = await request(env, "/p/seedpf78014");
   const proofBody = await proof.text();
@@ -224,7 +231,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   for (const file of ["wrangler.toml", "wrangler.staging.toml"]) {
     const toml = readFileSync(join(root, "cloudflare_app", file), "utf8");
     const line = (toml.match(/run_worker_first = \[[^\n]+\]/) || [""])[0];
-    const required = ["\"/\"", "\"/login\"", "\"/signup\"", "\"/verify\"", "\"/docs\"", "\"/workspace\"", "\"/workspace/*\"", "\"/assets/*\"", "\"/hq\""];
+    const required = ["\"/\"", "\"/product\"", "\"/how-it-works\"", "\"/pricing\"", "\"/login\"", "\"/signup\"", "\"/verify\"", "\"/docs\"", "\"/workspace\"", "\"/workspace/*\"", "\"/assets/*\"", "\"/hq\""];
     check(file + " routes canonical pages and assets through the Worker", required.every((r) => line.includes(r)), line.slice(0, 160));
     check(file + " no longer defines NEW_FRONTEND_ENABLED", !toml.includes("NEW_FRONTEND_ENABLED"));
     check(file + " no longer routes retired /next or /app paths to the Worker", !line.includes('"/next') && !line.includes('"/app'));
