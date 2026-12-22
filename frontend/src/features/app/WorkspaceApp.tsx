@@ -7,11 +7,24 @@ import { Overview } from "./Overview.tsx";
 import { Discovery } from "./Discovery.tsx";
 import { Connections } from "./Connections.tsx";
 import { Leads } from "./Leads.tsx";
+import { Audits } from "./Audits.tsx";
+import { ProofCards } from "./ProofCards.tsx";
 import { Tools } from "./Tools.tsx";
 import { Agency } from "./Agency.tsx";
 import { Account } from "./Account.tsx";
+import { Billing } from "./Billing.tsx";
+import { Settings } from "./Settings.tsx";
 
-const TITLES: Record<string, string> = { "/overview": "Overview", "/discovery": "Discovery", "/leads": "Leads", "/tools": "Tools", "/connections": "Connections", "/agency": "Agency", "/account": "Account" };
+const TITLES: Record<string, string> = {
+  "/overview": "Overview", "/discovery": "Discovery", "/leads": "Leads", "/audits": "Audits",
+  "/proof-cards": "Proof Cards", "/tools": "Tools", "/connections": "Connections",
+  "/agency": "Agency", "/billing": "Billing", "/account": "Account", "/settings": "Settings",
+};
+
+function titleFor(path: string): string {
+  if (/^\/leads\/\d+$/.test(path)) return "Lead";
+  return TITLES[path] || "Workspace";
+}
 
 function Routes() {
   const { loc, navigate } = useRouter();
@@ -19,16 +32,20 @@ function Routes() {
     if (loc.path === "/") navigate("/overview", { replace: true });
   }, [loc.path, navigate]);
   useEffect(() => {
-    document.title = `${TITLES[loc.path] || "Workspace"} | RentaSweep`;
+    document.title = `${titleFor(loc.path)} | RentaSweep`;
   }, [loc.path]);
+  if (loc.path === "/leads" || /^\/leads\/\d+$/.test(loc.path)) return <Leads />;
   switch (loc.path) {
     case "/overview": return <Overview />;
     case "/discovery": return <Discovery />;
-    case "/leads": return <Leads />;
+    case "/audits": return <Audits />;
+    case "/proof-cards": return <ProofCards />;
     case "/tools": return <Tools />;
     case "/connections": return <Connections />;
     case "/agency": return <Agency />;
+    case "/billing": return <Billing />;
     case "/account": return <Account />;
+    case "/settings": return <Settings />;
     case "/": return null;
     default:
       return (
