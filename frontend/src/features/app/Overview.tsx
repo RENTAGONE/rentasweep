@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "../../router.tsx";
-import { listLeads } from "../../api/endpoints.ts";
+import { listDiscoveryJobs, listLeads } from "../../api/endpoints.ts";
 import { EMPTY_QUERY } from "../../lib/filters.ts";
 import { quotaView, formatDate } from "../../lib/format.ts";
 import { useSession } from "../../state/session.tsx";
@@ -30,6 +30,7 @@ export function Overview() {
   const all = useLoad((signal) => listLeads({ ...EMPTY_QUERY, pageSize: 25 }, { signal }), []);
   const due = useLoad((signal) => listLeads({ ...EMPTY_QUERY, followupDue: true, pageSize: 25 }, { signal }), []);
   const hot = useLoad((signal) => listLeads({ ...EMPTY_QUERY, hotView: true, pageSize: 25 }, { signal }), []);
+  const jobs = useLoad((signal) => listDiscoveryJobs(5), []);
 
   const quota = quotaView(me?.quota_used, me?.quota_limit);
   const stats = me?.daily_stats;
@@ -89,6 +90,50 @@ export function Overview() {
             {typeof stats.demos_today === "number" ? <Metric label="Demos today" value={String(stats.demos_today)} /> : null}
             {typeof stats.proof_views_today === "number" ? <Metric label="Proof Card views today" value={String(stats.proof_views_today)} /> : null}
           </div>
+        </section>
+      ) : null}
+
+      <section aria-labelledby="recent-h" className="stack-sm">
+        <div className="row-between">
+          <h2 id="recent-h">Recent discovery runs</h2>
+          <Link to="/discovery" className="btn btn-ghost">Open discovery</Link>
+        </div>
+        {jobs.loading && !jobs.data ? <Skeleton h={40} /> : jobs.error ? <ErrorBanner error={jobs.error} onRetry={jobs.reload} /> : (jobs.data?.jobs ?? []).length === 0 ? (
+          <p className="small secondary">No discovery runs yet. Run one from Discovery to see its state and results here.</p>
+        ) : (
+          <div className="table-wrap panel panel-flush">
+            <table className="tbl">
+              <caption className="sr-only">Recent discovery runs</caption>
+              <thead><tr><th scope="col">Run</th><th scope="col">Query</th><th scope="col">State</th><th scope="col">When</th></tr></thead>
+              <tbody>
+                {(jobs.data?.jobs ?? []).map((j) => (
+                  <tr key={j.id}>
+                    <td className="num">#{j.id}</td>
+                    <td className="wrap-any">{j.query || `${j.category || ""} in ${j.location || ""}`}</td>
+                    <td><span className={`badge ${j.status === "failed" ? "badge-critical" : j.status === "completed" ? "badge-success" : "badge-neutral"}`}>{j.status}</span></td>
+                    <td className="small">{formatDate(j.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {!due.loading && (due.data?.leads ?? []).length > 0 ? (
+        <section aria-labelledby="due-h" className="stack-sm">
+          <div className="row-between">
+            <h2 id="due-h">Follow-ups due</h2>
+            <Link to="/leads?followup_due=1&sort=followup" className="btn btn-ghost">Open follow-ups</Link>
+          </div>
+          <ul className="leak-list">
+            {(due.data?.leads ?? []).slice(0, 5).map((l) => (
+              <li key={l.id} className="leak row-between">
+                <div><div style={{ fontWeight: 600 }}>{l.locked ? "Locked lead" : l.business_name || "Unnamed lead"}</div>{l.locked ? null : <div className="small muted">{[l.niche, l.zone, l.next_followup_at ? `due since ${formatDate(l.next_followup_at)}` : ""].filter(Boolean).join(" · ")}</div>}</div>
+                {l.locked ? null : <Link to={`/leads/${l.id}`} className="btn">Open</Link>}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 
