@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="630" fill="#080A0F"/><path d="M80 90h120M80 120h86M80 150h52" stroke="#FF2E8B" stroke-width="14"/><g font-family="Inter,sans-serif" fill="#F3F6FA"><text x="80" y="340" font-size="84" font-weight="700">RentaSweep</text><text x="80" y="420" font-size="36" fill="#B0BAC9">Find what a business website is losing.</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="RentaSweep by RENTAGONE">
+  <rect width="1200" height="630" fill="#151218"/>
+  <rect x="1" y="1" width="1198" height="628" fill="none" stroke="#342D38" stroke-width="2"/>
+  <circle cx="1030" cy="110" r="250" fill="#3A2432" opacity="0.55"/>
+  <g transform="translate(80 76)">
+    <rect x="0" y="0" width="88" height="88" rx="22" fill="#17131B" stroke="#3A303C" stroke-width="2"/>
+    <path d="M26 65V23h20c10 0 16.5 5.3 16.5 13.7 0 6.4-3.4 10.9-9.3 13l8 15.3H48.6l-7.1-13.2h-3.5V65H26Zm12-22h8.5c4 0 6.6-2 6.6-5.5s-2.6-5.5-6.6-5.5H38V43Z" fill="#E0608C"/>
+    <path d="M53 63.4 62.1 78.2" stroke="#5CC8D6" stroke-width="4.6" stroke-linecap="round" fill="none"/>
+    <circle cx="65.5" cy="67.3" r="7.1" fill="#5CC8D6"/>
+  </g>
+  <text x="192" y="118" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="700" fill="#F5F0F5">RentaSweep</text>
+  <text x="193" y="150" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" font-weight="600" letter-spacing="4" fill="#B9AEBE">BY RENTAGONE</text>
+  <text x="80" y="292" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="62" font-weight="700" letter-spacing="-1.5" fill="#F5F0F5">Find businesses whose</text>
+  <text x="80" y="364" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="62" font-weight="700" letter-spacing="-1.5" fill="#F5F0F5">websites lose customers.</text>
+  <text x="80" y="432" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="26" fill="#C4B9C5">Website audits, evidence-backed findings and a lead workspace.</text>
+  <rect x="80" y="500" width="386" height="56" rx="12" fill="#E0608C"/>
+  <text x="102" y="536" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" font-weight="700" fill="#211923">Conversion Friction Score</text>
+  <text x="500" y="536" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" fill="#B9AEBE">Audit. Prioritise. Follow up.</text>
+</svg>
