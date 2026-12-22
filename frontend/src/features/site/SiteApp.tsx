@@ -7,6 +7,7 @@ import { getHealth } from "../../api/endpoints.ts";
 import { Banner, Button, ErrorBanner } from "../../ui/kit.tsx";
 import { SiteShell } from "./SiteShell.tsx";
 import { Landing } from "./Landing.tsx";
+import { HowItWorks, Pricing, Product } from "./Pages.tsx";
 import { Device, Login, Logout, Signup, Verify } from "./Auth.tsx";
 import { CHANGELOG, PRIVACY, TERMS } from "./content.ts";
 import type { Block, Part } from "./content.ts";
@@ -156,6 +157,9 @@ function Routes() {
   const support = config?.support_email || "support@rentasweep.com";
   switch (loc.path) {
     case "/": return <Landing />;
+    case "/product": return <Product />;
+    case "/how-it-works": return <HowItWorks />;
+    case "/pricing": return <Pricing />;
     case "/login": return <Login />;
     case "/signup": return <Signup />;
     case "/verify": return <Verify />;
@@ -190,7 +194,7 @@ function Frame() {
   const { loc } = useRouter();
   // Focus the main region and set the title on navigation so keyboard and screen-reader users land at the new page.
   useEffect(() => {
-    const titles: Record<string, string> = { "/": "RentaSweep", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
+    const titles: Record<string, string> = { "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
     const t = titles[loc.path] || "Page not found";
     document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
