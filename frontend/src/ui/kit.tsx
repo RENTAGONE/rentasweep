@@ -267,7 +267,7 @@ export function ScoreBadge({ raw, big }: { raw: unknown; big?: boolean }) {
 
 export function ContactLabel({ lead }: { lead: ContactSource }) {
   const c = contactView(lead);
-  const icon: IconName = c.kind === "direct_mobile" || c.kind === "both" ? "mobile" : c.kind === "reception" ? "phone" : "info";
+  const icon: IconName = c.kind === "verified_whatsapp" || c.kind === "direct_mobile" || c.kind === "both" ? "mobile" : c.kind === "reception" ? "phone" : "info";
   return (
     <span className={`contact contact-${c.kind}`}>
       <Icon name={icon} size={16} />
