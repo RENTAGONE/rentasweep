@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RentaSweep mark">
+  <rect width="64" height="64" rx="16" fill="#17131B"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" fill="none" stroke="#3A303C" stroke-width="1.5"/>
+  <path d="M19 47V17h14.5c7.2 0 12 3.9 12 10 0 4.6-2.5 8-6.8 9.4L46.5 47h-9.2L30.8 38H27v9h-8Zm8-16h6.2c2.9 0 4.8-1.5 4.8-4s-1.9-4-4.8-4H27v8Z" fill="#E0608C"/>
+  <path d="M38.5 45.8 45.2 56.4" stroke="#5CC8D6" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+  <circle cx="47.6" cy="48.6" r="5.2" fill="#5CC8D6"/>
+</svg>
