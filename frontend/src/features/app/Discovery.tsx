@@ -40,6 +40,21 @@ function candidateKey(candidate: DiscoveryCandidate): string {
   return candidate.place_id || candidate.place_hash || candidate.website || candidate.business_name || "";
 }
 
+function candidatePayload(candidate: DiscoveryCandidate, location: string, category: string, country: string): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    business_name: candidate.business_name || candidate.normalized_domain || "Unnamed business",
+    city: location || undefined,
+    country: country || undefined,
+    niche: category || undefined,
+    phone: candidate.phone || undefined,
+    place_id: candidate.place_id || undefined,
+    rating: candidate.rating || undefined,
+    reviews: candidate.reviews || undefined,
+  };
+  if (candidate.website) body.url = candidate.website;
+  return body;
+}
+
 function CandidateRow({ candidate, location, category, country, onSaved }: {
   candidate: DiscoveryCandidate;
   location: string;
@@ -59,18 +74,7 @@ function CandidateRow({ candidate, location, category, country, onSaved }: {
     if (busy || saved) return;
     setBusy(true); setError(null);
     try {
-      const body: Record<string, unknown> = {
-        business_name: candidate.business_name || candidate.normalized_domain || "Unnamed business",
-        city: location || undefined,
-        country: country || undefined,
-        niche: category || undefined,
-        phone: candidate.phone || undefined,
-        place_id: candidate.place_id || undefined,
-        rating: candidate.rating || undefined,
-        reviews: candidate.reviews || undefined,
-      };
-      if (candidate.website) body.url = candidate.website;
-      const res = await addManualLead(body);
+      const res = await addManualLead(candidatePayload(candidate, location, category, country));
       setSaved(true);
       onSaved(key);
       toast.push("success", res.duplicate ? "That lead was already in your workspace." : "Lead saved to your workspace.");
@@ -83,9 +87,14 @@ function CandidateRow({ candidate, location, category, country, onSaved }: {
           <strong>{candidate.business_name || "Unnamed business"}</strong>
           {candidate.address ? <span className="small muted">{candidate.address}</span> : null}
           {candidate.website ? <a className="small wrap-any" href={candidate.website} target="_blank" rel="noopener noreferrer">{candidate.normalized_domain || candidate.website}</a> : <span className="small muted">No website</span>}
+          {candidate.business_profile_url ? <a className="small" href={candidate.business_profile_url} target="_blank" rel="noopener noreferrer">Listing profile<span className="sr-only"> (opens in a new tab)</span></a> : null}
+          {(candidate.social_profiles || []).length > 0 ? <span className="small muted">{candidate.social_profiles?.length} social link{candidate.social_profiles?.length === 1 ? "" : "s"} found · activity not checked</span> : null}
         </div>
       </td>
-      <td className="num">{candidate.phone || ""}</td>
+      <td>
+        <div className="num">{candidate.phone || ""}</div>
+        {candidate.phone_state_label ? <div className="small muted">{candidate.phone_state_label}</div> : null}
+      </td>
       <td>{typeof candidate.rating === "number" && candidate.rating > 0 ? `${candidate.rating} (${candidate.reviews || 0})` : ""}</td>
       <td>
         <div className="stack-sm">
@@ -111,8 +120,9 @@ export function Discovery() {
   const recent = useLoad(() => listDiscoveryJobs(5), []);
   const [location, setLocation] = useState("");
   const [category, setCategory] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState(() => { try { return window.localStorage.getItem("rs_default_country") || ""; } catch { return ""; } });
   const [mode, setMode] = useState("hybrid");
+  const [savingAll, setSavingAll] = useState(false);
   const [limit, setLimit] = useState("5");
   const [locationError, setLocationError] = useState("");
   const [categoryError, setCategoryError] = useState("");
@@ -158,7 +168,25 @@ export function Discovery() {
       setSavedKeys(new Set());
     } catch (e) { setError(e); }
   };
+  const saveAllEligible = async () => {
+    if (!job || savingAll) return;
+    const pending = (job.candidates || []).filter((c) => !c.already_saved && !savedKeys.has(candidateKey(c)) && c.audit_status !== "blocked");
+    if (pending.length === 0) return;
+    setSavingAll(true); setError(null);
+    let ok = 0; let failed = 0;
+    for (const c of pending) {
+      try {
+        await addManualLead(candidatePayload(c, job.location || location, job.category || category, job.country || country));
+        ok += 1;
+        setSavedKeys((s) => new Set(s).add(candidateKey(c)));
+      } catch (e) { failed += 1; setError(e); }
+    }
+    setSavingAll(false);
+    if (ok > 0) toast.push("success", `${ok} lead${ok === 1 ? "" : "s"} saved to your workspace.`);
+    if (failed > 0) toast.push("error", `${failed} candidate${failed === 1 ? "" : "s"} could not be saved. Review the error above.`);
+  };
   const candidates = job?.candidates ?? [];
+  const saveable = candidates.filter((c) => !c.already_saved && !savedKeys.has(candidateKey(c)) && c.audit_status !== "blocked").length;
   const counts = job?.counts;
   const modeUsed = job?.provider_used ? (providers.find((p) => p.id === job.provider_used)?.label || job.provider_used) : "";
 
@@ -214,6 +242,14 @@ export function Discovery() {
           ) : null}
           {job.status === "completed" && candidates.length === 0 ? (
             <EmptyState icon="search" title="No candidates to show">{job.error_summary || "No businesses matched this query."}</EmptyState>
+          ) : null}
+          {candidates.length > 0 ? (
+            <div className="row">
+              <Button variant="primary" icon="plus" loading={savingAll} disabledReason={readOnly ? readOnlyReason : saveable === 0 ? "Every eligible candidate in this run is already saved." : undefined} onClick={() => void saveAllEligible()}>
+                Save all eligible{saveable > 0 ? ` (${saveable})` : ""}
+              </Button>
+              <span className="small muted">Saving uses your normal plan allowance. Blocked website URLs are skipped.</span>
+            </div>
           ) : null}
           {candidates.length > 0 ? (
             <div className="table-wrap">
