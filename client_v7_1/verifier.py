@@ -275,9 +275,10 @@ def digits_only(value):
 def contact_routes(lead, market=None):
     """Return factual contact routes for one lead.
 
-    WhatsApp wins only when the number was confirmed as a mobile line. A
-    landline gets a tel: link plus Messenger and Instagram DM instead, so a
-    buyer never messages a landline on WhatsApp and gets no reply.
+    A wa.me link is produced only when the lead carries explicit WhatsApp
+    evidence (whatsapp_verified is True) and a usable number. A mobile number
+    alone is a direct mobile with WhatsApp unverified: it gets a tel: link and
+    an explicit state, never a guessed WhatsApp link.
     """
     lead = lead or {}
     phone_result = None
@@ -294,11 +295,20 @@ def contact_routes(lead, market=None):
     if phone_result is not None:
         wa_number = phone_result.get("wa_number") or wa_number
     digits = digits_only(phone_result.get("tel_number") if phone_result else raw_phone)
-    wa_link = "https://wa.me/" + wa_number if (mobile is True and wa_number) else ""
-    if mobile is False:
+    verified = bool(lead.get("whatsapp_verified") is True and wa_number)
+    wa_link = "https://wa.me/" + wa_number if verified else ""
+    if not verified:
         wa_number = ""
+    phone_state = (
+        "VERIFIED_WHATSAPP" if verified
+        else "DIRECT_MOBILE_UNVERIFIED" if mobile is True
+        else "RECEPTION_LANDLINE" if mobile is False
+        else "UNCLASSIFIED"
+    )
     routes = {
         "is_mobile": mobile,
+        "whatsapp_verified": verified,
+        "phone_state": phone_state,
         "wa_number": wa_number,
         "wa_link": wa_link,
         "tel_link": ("tel:+" + digits) if digits else "",
