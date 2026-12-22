@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { scoreView, readScore } from "../src/lib/score.ts";
-import { contactView, whatsappHref, telHref, LABEL_DIRECT_MOBILE, LABEL_RECEPTION, LABEL_UNKNOWN } from "../src/lib/contact.ts";
+import { contactView, whatsappHref, telHref, LABEL_DIRECT_MOBILE, LABEL_VERIFIED_WHATSAPP, LABEL_RECEPTION, LABEL_UNKNOWN } from "../src/lib/contact.ts";
+import { loadSavedViews, saveView, deleteSavedView } from "../src/lib/savedViews.ts";
 import { safeReturnPath, safeExternalUrl, normaliseWebsiteInput } from "../src/lib/safeUrl.ts";
 import { ApiError, describeError, classify } from "../src/lib/errors.ts";
 import { queryFromParams, queryToParams, queryToApiParams, withFilter, EMPTY_QUERY, activeFilterCount, clearFilters, pageCount } from "../src/lib/filters.ts";
@@ -30,22 +31,45 @@ test("score: missing, invalid and out-of-range are unavailable, never clamped or
   assert.equal(readScore("55"), 55);
 });
 
-test("contact: classification only from backend tags", () => {
+test("contact: classification only from backend evidence", () => {
   assert.equal(contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "+639170000001" }).label, LABEL_DIRECT_MOBILE);
+  assert.equal(contactView({ sniper_tags: ["DIRECT_MOBILE", "WHATSAPP_VERIFIED"], phone: "+639170000001" }).label, LABEL_VERIFIED_WHATSAPP);
   assert.equal(contactView({ sniper_tags: ["RECEPTION"], reception_number: "+6328000000" }).label, LABEL_RECEPTION);
   assert.equal(contactView({ sniper_tags: [], phone: "+639170000001" }).label, LABEL_UNKNOWN, "a mobile-looking number alone is not classified");
   assert.equal(contactView({ phone: "+639170000001" }).kind, "unknown");
   assert.equal(contactView({ sniper_tags: ["BURNING_AD_SPEND"] }).kind, "unknown");
   assert.equal(contactView({ sniper_tags: ["DIRECT_MOBILE", "RECEPTION"], phone: "+639170000001", reception_number: "+6328000000" }).kind, "both");
+  assert.equal(contactView({ sniper_tags: ["WHATSAPP_VERIFIED"], phone: "+639170000001" }).whatsappVerified, false, "verification alone without a mobile tag is not enough");
 });
 
-test("contact: WhatsApp link only for DIRECT MOBILE, never for reception or unknown", () => {
-  assert.equal(whatsappHref(contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "+63 917 000 0001" })), "https://wa.me/639170000001");
+test("contact: WhatsApp link only for verified WhatsApp evidence, never for an unverified mobile", () => {
+  assert.equal(whatsappHref(contactView({ sniper_tags: ["DIRECT_MOBILE", "WHATSAPP_VERIFIED"], phone: "+63 917 000 0001" })), "https://wa.me/639170000001");
+  assert.equal(whatsappHref(contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "+63 917 000 0001" })), "", "a mobile number alone never gets a WhatsApp link");
   assert.equal(whatsappHref(contactView({ sniper_tags: ["RECEPTION"], phone: "+63 917 000 0001" })), "");
   assert.equal(whatsappHref(contactView({ phone: "+63 917 000 0001" })), "");
-  assert.equal(whatsappHref(contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "12" })), "", "too short to dial");
+  assert.equal(whatsappHref(contactView({ sniper_tags: ["DIRECT_MOBILE", "WHATSAPP_VERIFIED"], phone: "12" })), "", "too short to dial");
   assert.equal(telHref("+63 2 8000 0000"), "tel:+63280000000");
   assert.equal(telHref("abc"), "");
+});
+
+test("saved views: stored in this browser only, trimmed and removable", () => {
+  const store: Record<string, string> = {};
+  const original = (globalThis as any).window;
+  (globalThis as any).window = { localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } } };
+  try {
+    assert.equal(loadSavedViews().length, 0);
+    saveView("Dentists", { ...EMPTY_QUERY, q: "dental", status: "New" });
+    saveView("Follow-ups", { ...EMPTY_QUERY, followupDue: true });
+    const views = loadSavedViews();
+    assert.equal(views.length, 2);
+    assert.equal(views[0].name, "Follow-ups");
+    assert.equal(views[0].query.followupDue, true);
+    assert.equal(views[1].query.q, "dental");
+    deleteSavedView("Follow-ups");
+    assert.equal(loadSavedViews().length, 1);
+  } finally {
+    (globalThis as any).window = original;
+  }
 });
 
 test("safeReturnPath rejects open redirects", () => {
