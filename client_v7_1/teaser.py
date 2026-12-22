@@ -101,7 +101,7 @@ def card_lines(lead):
         str(lead.get("name") or "Unnamed business"),
         "Zone: " + str(lead.get("zone") or "") + " | Track: " + str(lead.get("track") or ""),
         "Phone: " + str(lead.get("phone") or "not listed"),
-        "WhatsApp: " + str(lead.get("wa_link") or "landline only, use tel:") ,
+        "WhatsApp: " + str(lead.get("wa_link") or "not verified - use the call link"),
         "Friction: " + str(lead.get("friction_score") or 0) + "/100 ("
         + str(lead.get("leak_count") or 0) + " verified defects)",
     ]
