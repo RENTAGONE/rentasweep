@@ -289,10 +289,24 @@ class TestMobileRouting(unittest.TestCase):
     def setUp(self):
         self.market = Market(DHAKA_PACK)
 
-    def test_mobile_gets_whatsapp(self):
+    def test_mobile_without_evidence_stays_unverified(self):
         routes = verifier.contact_routes({"phone": "01712 345678"}, self.market)
         self.assertTrue(routes["is_mobile"])
+        self.assertEqual(routes["wa_link"], "")
+        self.assertEqual(routes["wa_number"], "")
+        self.assertEqual(routes["phone_state"], "DIRECT_MOBILE_UNVERIFIED")
+        self.assertTrue(routes["tel_link"].startswith("tel:"))
+
+    def test_verified_whatsapp_gets_link(self):
+        routes = verifier.contact_routes({"phone": "01712 345678", "whatsapp_verified": True}, self.market)
+        self.assertTrue(routes["whatsapp_verified"])
         self.assertTrue(routes["wa_link"].startswith("https://wa.me/880"))
+        self.assertEqual(routes["phone_state"], "VERIFIED_WHATSAPP")
+
+    def test_landline_state_is_reception(self):
+        routes = verifier.contact_routes({"phone": "+880 2 9556 0000", "is_mobile": False}, self.market)
+        self.assertEqual(routes["phone_state"], "RECEPTION_LANDLINE")
+        self.assertEqual(routes["wa_link"], "")
 
     def test_landline_gets_tel_only(self):
         # A Dhaka landline starts with 02 / 09 and cannot be on WhatsApp.
@@ -306,9 +320,17 @@ class TestMobileRouting(unittest.TestCase):
         routes = verifier.contact_routes({"phone": "12345"}, self.market)
         self.assertEqual(routes["wa_link"], "")
 
-    def test_dhaka_mobile_routes_whatsapp_primary(self):
+    def test_dhaka_mobile_without_evidence_is_not_whatsapp_primary(self):
         result = verifier.primary_channel(
             {"phone": "01712 345678", "country": "Bangladesh", "email_found": "a@b.co"},
+            self.market,
+        )
+        self.assertNotEqual(result["primary_channel"], "whatsapp")
+        self.assertNotIn("whatsapp", result["channels"])
+
+    def test_dhaka_verified_whatsapp_routes_whatsapp_primary(self):
+        result = verifier.primary_channel(
+            {"phone": "01712 345678", "whatsapp_verified": True, "country": "Bangladesh", "email_found": "a@b.co"},
             self.market,
         )
         self.assertEqual(result["primary_channel"], "whatsapp")
@@ -327,8 +349,13 @@ class TestMobileRouting(unittest.TestCase):
             {"phone": "+63 917 123 4567", "country": "Philippines"}, market
         )
         self.assertIn("viber", result["channels"])
-        self.assertIn("whatsapp", result["channels"])
-        self.assertIn(result["primary_channel"], ("viber", "whatsapp"))
+        self.assertNotIn("whatsapp", result["channels"], "a mobile number alone is not WhatsApp evidence")
+        self.assertEqual(result["primary_channel"], "viber")
+        verified = verifier.primary_channel(
+            {"phone": "+63 917 123 4567", "whatsapp_verified": True, "country": "Philippines"}, market
+        )
+        self.assertIn("whatsapp", verified["channels"])
+        self.assertIn(verified["primary_channel"], ("viber", "whatsapp"))
 
     def test_pampanga_facebook_gets_messenger(self):
         market = Market(PAMPANGA_PACK)
