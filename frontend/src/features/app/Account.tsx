@@ -68,7 +68,7 @@ function Devices() {
   );
 }
 
-function Plan() {
+export function Plan() {
   const { me, caps } = useSession();
   const quota = quotaView(me?.quota_used, me?.quota_limit);
   const god = quotaView(me?.god_tier_used, me?.god_tier_limit);
@@ -86,7 +86,7 @@ function Plan() {
   );
 }
 
-function Upgrade() {
+export function Upgrade() {
   const { config, caps, me, readOnly, readOnlyReason } = useSession();
   const toast = useToast();
   const rails = useMemo(() => visibleRails(config), [config]);
