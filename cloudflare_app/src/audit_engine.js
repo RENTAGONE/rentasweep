@@ -13,6 +13,211 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 
 export const PHONE_TYPES = ["MOBILE", "FIXED_LINE", "TOLL_FREE", "VOIP", "UNKNOWN"];
 
+/** Version of the audit rule registry. Bump on any rule change. */
+export const AUDIT_RULES_VERSION = "8.0.0";
+
+// ------------------------------------------------------------------ rule registry
+// Every finding the audit engine can emit is declared here with a stable rule
+// ID, severity, confidence, evidence requirement and remediation guidance.
+// Generic rules apply to every website. Niche rules apply only when the lead's
+// niche maps to a supported industry family.
+export const AUDIT_RULE_REGISTRY = [
+  { id: "NO_WEBSITE", name: "No website", family: "generic", niche: "all", severity: "high", confidence: "verified", evidence: "No website URL on the listing or in the lead record.", remediation: "Publish a simple site with services, location, hours and a contact path.", code: "NO_WEBSITE" },
+  { id: "NO_HTTPS", name: "No HTTPS", family: "generic", niche: "all", severity: "high", confidence: "verified", evidence: "The supplied website URL uses http instead of https.", remediation: "Install a TLS certificate and redirect all http traffic to https.", code: "NO_HTTPS" },
+  { id: "BROKEN_SSL", name: "Certificate problem", family: "generic", niche: "all", severity: "high", confidence: "medium", evidence: "The fetch reported a TLS/SSL failure or an http-only site.", remediation: "Renew or fix the TLS certificate and test the chain on a phone.", code: "BROKEN_SSL" },
+  { id: "BROKEN_LINK", name: "Broken or dead links", family: "generic", niche: "all", severity: "medium", confidence: "medium", evidence: "A sampled same-origin link returned an error, a 404-style path or a placeholder href.", remediation: "Fix or remove the dead links found in the evidence list.", code: "BROKEN_LINK" },
+  { id: "NO_CTA", name: "No clear call to action", family: "generic", niche: "all", severity: "high", confidence: "heuristic", evidence: "No form, tel:, mailto:, booking widget or contact call to action was found in the page HTML.", remediation: "Add a visible primary action above the fold: call, form, booking or message.", code: "NO_CTA" },
+  { id: "NO_LOCAL_SCHEMA", name: "No local business structured data", family: "generic", niche: "all", severity: "medium", confidence: "heuristic", evidence: "No LocalBusiness, Organization, Store or Service JSON-LD type was found.", remediation: "Add JSON-LD structured data with name, address, phone, hours and services.", code: "NO_LOCAL_SCHEMA" },
+  { id: "HEAVY_PAGE", name: "Heavy page", family: "generic", niche: "all", severity: "medium", confidence: "verified", evidence: "The page body was larger than 3 MB.", remediation: "Compress and resize images, and move large assets off the critical path.", code: "HEAVY_PAGE" },
+  { id: "NOT_MOBILE", name: "No mobile viewport", family: "generic", niche: "all", severity: "high", confidence: "verified", evidence: "The HTML has no viewport meta tag.", remediation: "Add a responsive viewport meta tag and test the main pages on a phone.", code: "NOT_MOBILE" },
+  { id: "SLOW_PAGE", name: "Slow response", family: "generic", niche: "all", severity: "medium", confidence: "medium", evidence: "The measured load time was over 3.5 seconds.", remediation: "Reduce server response time, cache assets and compress the page.", code: "SLOW_PAGE" },
+  { id: "BURNING_AD_SPEND", name: "Ads without a conversion path", family: "generic", niche: "all", severity: "high", confidence: "heuristic", evidence: "Ad or analytics pixels were found while no form or click-to-contact path was present.", remediation: "Send ad traffic to a page with a clear form, call button or booking path.", code: "BURNING_AD_SPEND" },
+  { id: "DIRECT_MOBILE", name: "Direct mobile number available", family: "generic", niche: "all", severity: "info", confidence: "medium", evidence: "The phone number classified as mobile or a second mobile number was found.", remediation: "Use the direct mobile route; verify WhatsApp before using a WhatsApp link.", code: "DIRECT_MOBILE" },
+  { id: "RECEPTION", name: "Reception or landline number", family: "generic", niche: "all", severity: "info", confidence: "medium", evidence: "The listed number classified as fixed line or toll free, or a reception number was found.", remediation: "Ask reception for the owner or the decision maker.", code: "RECEPTION" },
+  { id: "RICH_NO_WEBSITE", name: "Strong reviews without a real website", family: "generic", niche: "all", severity: "high", confidence: "medium", evidence: "Rating 4.3 or higher, 30 or more reviews, and no website or only a free subdomain.", remediation: "Build a simple owned website that turns the existing reputation into enquiries.", code: "RICH_NO_WEBSITE" },
+  // Niche families. These are evaluated only when the niche text matches the family.
+  { id: "HC_APPOINTMENT_ACCESS", name: "Appointment access", family: "niche", niche: "healthcare", severity: "medium", confidence: "heuristic", evidence: "No booking widget or appointment/book/schedule wording was found.", remediation: "Add a visible appointment or booking path near the top of the page." },
+  { id: "HC_PRACTITIONER_PROFILES", name: "Practitioner profiles", family: "niche", niche: "healthcare", severity: "low", confidence: "heuristic", evidence: "No doctor, practitioner, specialist or team section wording was found.", remediation: "Add short practitioner profiles with role and specialty." },
+  { id: "FOOD_MENU", name: "Menu visibility", family: "niche", niche: "restaurants", severity: "medium", confidence: "heuristic", evidence: "No menu wording or menu page link was found.", remediation: "Publish the menu as readable text or a fast page and link it in the header." },
+  { id: "FOOD_ORDERING", name: "Ordering path", family: "niche", niche: "restaurants", severity: "medium", confidence: "heuristic", evidence: "No online ordering, delivery or takeaway wording was found.", remediation: "Add an ordering or reservation path, or state clearly how to order." },
+  { id: "FOOD_HOURS", name: "Opening hours", family: "niche", niche: "restaurants", severity: "low", confidence: "heuristic", evidence: "No opening-hours wording was found in the page HTML.", remediation: "Show opening hours in text and in structured data." },
+  { id: "RE_LISTINGS", name: "Property listings", family: "niche", niche: "real_estate", severity: "medium", confidence: "heuristic", evidence: "No listing, property, for-sale or for-rent wording was found.", remediation: "Show current listings with clear photos, price and location." },
+  { id: "RE_INQUIRY", name: "Property inquiry path", family: "niche", niche: "real_estate", severity: "medium", confidence: "heuristic", evidence: "No form, contact, enquiry or viewing-request path was found.", remediation: "Add an inquiry form or viewing request on every listing." },
+  { id: "RE_AGENT_PROFILES", name: "Agent profiles", family: "niche", niche: "real_estate", severity: "low", confidence: "heuristic", evidence: "No agent, advisor or team profile wording was found.", remediation: "Add agent profiles with contact details and credentials." },
+  { id: "EC_CHECKOUT_PATH", name: "Cart and checkout path", family: "niche", niche: "ecommerce", severity: "high", confidence: "heuristic", evidence: "No cart, checkout, add-to-cart or buy-now wording was found.", remediation: "Make the product-to-checkout path obvious and test it on a phone." },
+  { id: "EC_POLICY_PAGES", name: "Shipping and returns information", family: "niche", niche: "ecommerce", severity: "medium", confidence: "heuristic", evidence: "No shipping, returns, refund or policy wording was found.", remediation: "Publish shipping, returns and refund policy pages and link them in the footer." },
+  { id: "EC_PRODUCT_INFO", name: "Product information", family: "niche", niche: "ecommerce", severity: "low", confidence: "heuristic", evidence: "No product, price or stock wording was found on the audited page.", remediation: "Show price, stock and key product details on each product page." },
+  { id: "HOSP_BOOKING_PATH", name: "Booking path", family: "niche", niche: "hospitality", severity: "high", confidence: "heuristic", evidence: "No booking, reservation or availability wording was found.", remediation: "Add a clear booking or reservation action with dates and rates." },
+  { id: "HOSP_ROOM_INFO", name: "Room and rate information", family: "niche", niche: "hospitality", severity: "medium", confidence: "heuristic", evidence: "No rooms, suites, accommodation or rates wording was found.", remediation: "Add room types with photos and rate information." },
+  { id: "HOSP_AMENITIES", name: "Amenities information", family: "niche", niche: "hospitality", severity: "low", confidence: "heuristic", evidence: "No amenities wording such as wifi, breakfast, pool or parking was found.", remediation: "List the amenities guests care about on the main page." },
+  { id: "PRO_SERVICES", name: "Services clarity", family: "niche", niche: "professional_services", severity: "medium", confidence: "heuristic", evidence: "No services, practice areas, solutions or expertise wording was found.", remediation: "Describe services and who they are for in plain language." },
+  { id: "PRO_CREDENTIALS", name: "Credentials and trust signals", family: "niche", niche: "professional_services", severity: "medium", confidence: "heuristic", evidence: "No credentials, licence, certification or award wording was found.", remediation: "Show relevant licences, certifications and professional memberships." },
+  { id: "PRO_TEAM", name: "Team visibility", family: "niche", niche: "professional_services", severity: "low", confidence: "heuristic", evidence: "No team, partner, advisor or about-us wording was found.", remediation: "Add a short team section with names, roles and contact details." },
+];
+
+const INDUSTRY_KEYWORDS = {
+  healthcare: ["dent", "clinic", "doctor", "medical", "health", "hospital", "physio", "chiro", "dermatolog", "orthodont", "optom", "pharmac", "therap", "veterinar", "surgeon", "pediatr", "cardio"],
+  restaurants: ["restaurant", "cafe", "café", "coffee", "bakery", "bistro", "pub", "pizzeria", "pizza", "catering", "kitchen", "grill", "diner", "food", "tea house", "juice", "burger", "sushi"],
+  real_estate: ["real estate", "realty", "property", "properties", "realtor", "estate agent", "broker", "apartment", "homes"],
+  ecommerce: ["e-commerce", "ecommerce", "online shop", "online store", "shopify", "boutique shop", "boutique store", "boutique clothing", "retail", "store"],
+  hospitality: ["hotel", "resort", "hostel", "guest house", "guesthouse", "lodge", "inn", "bed and breakfast", "bnb", "motel", "villa"],
+  professional_services: ["law", "lawyer", "attorney", "legal", "accounting", "accountant", "consult", "architect", "financial", "insurance", "tax", "audit firm", "agency"],
+};
+
+export const INDUSTRY_LABELS = {
+  healthcare: "Healthcare and clinics",
+  restaurants: "Restaurants and food",
+  real_estate: "Real estate",
+  ecommerce: "E-commerce",
+  hospitality: "Hospitality",
+  professional_services: "Professional services",
+};
+
+export function detectIndustry(nicheText) {
+  const text = String(nicheText || "").toLowerCase();
+  if (!text) return "";
+  for (const [industry, words] of Object.entries(INDUSTRY_KEYWORDS)) {
+    if (words.some((word) => text.includes(word))) return industry;
+  }
+  return "";
+}
+
+export function rulesForNiche(nicheText) {
+  const industry = detectIndustry(nicheText);
+  return AUDIT_RULE_REGISTRY.filter((rule) => rule.family === "generic" || (industry && rule.niche === industry));
+}
+
+// Each niche rule passes when the expected element is present. A missing
+// element produces a finding with the rule's copy as remediation guidance.
+const NICHE_TESTS = {
+  HC_APPOINTMENT_ACCESS: (low) => /(calendly|fresha|cliniko|setmore|booksy|doctolib|zocdoc|appointment|book (now|online|an appointment)|schedule (an? )?(appointment|visit)|request (an? )?appointment)/i.test(low),
+  HC_PRACTITIONER_PROFILES: (low) => /(our (doctors|team|specialists|staff|practitioners)|dr\.?\s+[a-z]|meet (our|the) (doctors|team|specialists)|practitioner|our specialists|consultant)/i.test(low),
+  FOOD_MENU: (low) => /(menu|menus|dinner|lunch)/i.test(low),
+  FOOD_ORDERING: (low) => /(order (online|now|food)|online order|delivery|takeaway|take-out|takeout|uber eats|doordash|grubhub|zomato|swiggy|foodpanda|glovo|deliveroo|reserve (a table|now))/i.test(low),
+  FOOD_HOURS: (low) => /(opening hours|business hours|open (daily|monday|mon|every day)|hours|mon\s*[--]\s*(fri|sun|sat)|monday)/i.test(low),
+  RE_LISTINGS: (low) => /(listings?|properties|for sale|for rent|featured homes|search homes)/i.test(low),
+  RE_INQUIRY: (low) => /(<form|contact|enquir|inquir|viewing|schedule (a )?visit)/i.test(low),
+  RE_AGENT_PROFILES: (low) => /(our agents?|meet (our|the) team|agents?|advisor|adviser|realtor|our team)/i.test(low),
+  EC_CHECKOUT_PATH: (low) => /(add to cart|cart|checkout|buy now|order now|shop now)/i.test(low),
+  EC_POLICY_PAGES: (low) => /(shipping|return policy|returns|refund|privacy policy|terms of (service|sale))/i.test(low),
+  EC_PRODUCT_INFO: (low) => /(product|price|in stock|sku|[$€£¥]\s?\d)/i.test(low),
+  HOSP_BOOKING_PATH: (low) => /(book (now|a room|your stay)|reserve|reservation|availability|check-?in|booking)/i.test(low),
+  HOSP_ROOM_INFO: (low) => /(rooms?|suites?|accommodation|stay|rates)/i.test(low),
+  HOSP_AMENITIES: (low) => /(amenities|wi-?fi|pool|spa|breakfast|parking|gym)/i.test(low),
+  PRO_SERVICES: (low) => /(services|practice areas|what we do|solutions|expertise)/i.test(low),
+  PRO_CREDENTIALS: (low) => /(credentials|certified|licensed|accredited|years of experience|awards?|memberships?)/i.test(low),
+  PRO_TEAM: (low) => /(our team|attorneys|lawyers|partners|consultants|advisors|advisers|meet us|about us)/i.test(low),
+};
+
+function nicheFindingsFor(industry, low, html) {
+  if (!industry || !html) return [];
+  const out = [];
+  for (const rule of AUDIT_RULE_REGISTRY) {
+    if (rule.family !== "niche" || rule.niche !== industry) continue;
+    const test = NICHE_TESTS[rule.id];
+    if (!test || test(low, html)) continue;
+    out.push({
+      rule_id: rule.id,
+      name: rule.name,
+      family: "niche",
+      niche: industry,
+      severity: rule.severity,
+      confidence: rule.confidence,
+      evidence: rule.evidence,
+      remediation: rule.remediation,
+      version: AUDIT_RULES_VERSION,
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ social presence
+// Extract publicly linked business social profiles from audited HTML only.
+// This never logs in, never bypasses access controls and never claims that a
+// profile is inactive. Activity checks are a separate, disabled-by-default step.
+const SOCIAL_PATTERNS = [
+  ["facebook", /https?:\/\/(?:www\.|m\.)?facebook\.com\/(?!sharer|share\.php|dialog|plugins|login|tr\?)[A-Za-z0-9_.\-\/]+/i],
+  ["instagram", /https?:\/\/(?:www\.)?instagram\.com\/(?!accounts|p\/|explore|direct|developer)[A-Za-z0-9_.]+\/?/i],
+  ["linkedin", /https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/(?:company|in|school)\/[A-Za-z0-9_%\-.]+/i],
+  ["x", /https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(?!intent|share|home|search|i\/)[A-Za-z0-9_]{2,30}\/?/i],
+  ["youtube", /https?:\/\/(?:www\.)?youtube\.com\/(?:@|c\/|channel\/|user\/)[A-Za-z0-9_\-\/]+/i],
+  ["tiktok", /https?:\/\/(?:www\.)?tiktok\.com\/@[A-Za-z0-9_.]+/i],
+];
+
+export function extractSocialProfiles(html, options = {}) {
+  const source = String(html || "");
+  const observedAt = String(options.observedAt || new Date().toISOString());
+  const out = [];
+  for (const [platform, pattern] of SOCIAL_PATTERNS) {
+    const match = source.match(pattern);
+    if (!match) continue;
+    const url = String(match[0] || "").replace(/["'<>\s]+$/g, "");
+    if (!url) continue;
+    out.push({
+      platform,
+      url: url.slice(0, 300),
+      source: "website_html",
+      verification: "public_link_found",
+      state: "linked_from_website",
+      observed_at: observedAt,
+      activity: { state: "not_checked", note: "Public activity was not checked. This is not a claim of inactivity." },
+    });
+  }
+  return out;
+}
+
+export function assessSocialActivity(profiles, providerResult) {
+  // Extension point: a permitted provider can return { platform, state,
+  // last_activity_at, lookback_days } per profile. Without a result every
+  // profile stays not_checked. Never infer inactivity from a failed fetch.
+  const list = Array.isArray(profiles) ? profiles : [];
+  const results = providerResult && typeof providerResult === "object" ? providerResult : {};
+  return list.map((profile) => {
+    const observed = results[profile.platform];
+    if (!observed || !observed.state) {
+      return { ...profile, activity: { state: "not_checked", note: "Public activity was not checked. This is not a claim of inactivity." } };
+    }
+    return {
+      ...profile,
+      activity: {
+        state: observed.state,
+        last_activity_at: observed.last_activity_at || null,
+        lookback_days: observed.lookback_days || null,
+        observed_at: observed.observed_at || null,
+        note: observed.note || "",
+      },
+    };
+  });
+}
+
+// ------------------------------------------------------------------ phone states
+// Four conservative states. A mobile number alone does not prove WhatsApp.
+export const PHONE_STATES = {
+  VERIFIED_WHATSAPP: "Verified WhatsApp-capable contact",
+  DIRECT_MOBILE_UNVERIFIED: "Direct mobile - WhatsApp unverified",
+  RECEPTION_LANDLINE: "Reception or landline",
+  UNCLASSIFIED: "Unclassified or uncertain",
+};
+
+export function whatsappState(input = {}) {
+  const type = String(input.phoneType || "").toUpperCase();
+  if (input.whatsappVerified === true) return { state: "VERIFIED_WHATSAPP", label: PHONE_STATES.VERIFIED_WHATSAPP };
+  if (type === "MOBILE" || String(input.secondaryPhone || "").trim()) {
+    return { state: "DIRECT_MOBILE_UNVERIFIED", label: PHONE_STATES.DIRECT_MOBILE_UNVERIFIED };
+  }
+  if (type === "FIXED_LINE" || type === "TOLL_FREE" || String(input.receptionNumber || "").trim()) {
+    return { state: "RECEPTION_LANDLINE", label: PHONE_STATES.RECEPTION_LANDLINE };
+  }
+  return { state: "UNCLASSIFIED", label: PHONE_STATES.UNCLASSIFIED };
+}
+
+// Business listing/profile URL from a source place ID. Returns "" when no ID exists.
+export function businessProfileUrl(placeId) {
+  const id = String(placeId || "").trim();
+  if (!id) return "";
+  return "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(id);
+}
+
 // Global fallback, used when no country pack matches. Direct mobile first.
 export const GLOBAL_CHANNEL_ORDER = [
   "whatsapp",
@@ -331,10 +536,44 @@ export function auditLead(lead, facts = {}) {
     .filter(Boolean)
     .slice(0, 4);
   const summary = leaks.length ? leaks.join(" ") : "No verifiable conversion problem found in the audited page.";
+  const auditedAt = String(facts.audited_at || item.audited_at || new Date().toISOString());
+  const industry = detectIndustry(item.niche);
+  const nicheFindings = nicheFindingsFor(industry, low, html);
+  const socialProfiles = siteUrl && html ? extractSocialProfiles(html, { observedAt: auditedAt }) : [];
+  const genericFindings = defects.map((d) => {
+    const rule = AUDIT_RULE_REGISTRY.find((r) => r.code === d.code) || {};
+    return {
+      rule_id: d.code,
+      name: rule.name || String(d.code || "").replace(/_/g, " ").toLowerCase(),
+      family: "generic",
+      niche: "all",
+      severity: rule.severity || "medium",
+      confidence: rule.confidence || "medium",
+      evidence: rule.evidence || String(d.impact || ""),
+      remediation: rule.remediation || "Review the finding and fix the page.",
+      version: AUDIT_RULES_VERSION,
+    };
+  });
+  const phoneState = whatsappState({
+    phoneType: item.phone_type,
+    whatsappVerified: item.whatsapp_verified === true,
+    secondaryPhone: item.secondary_phone,
+    receptionNumber: item.reception_number,
+  });
   return {
     defects,
     defect_codes: defects.map((d) => d.code),
     money_leak_summary: summary,
+    findings: [...genericFindings, ...nicheFindings],
+    niche_findings: nicheFindings,
+    niche_detected: industry,
+    niche_label: INDUSTRY_LABELS[industry] || "",
+    social_profiles: socialProfiles,
+    social_activity: { state: "not_checked", note: "Public social activity is not checked by default. No inactivity claim is made." },
+    phone_state: phoneState.state,
+    phone_state_label: phoneState.label,
+    rules_version: AUDIT_RULES_VERSION,
+    audited_at: auditedAt,
     tech_stack: tech,
     dead_links: dead.slice(0, 3),
     detect: detectAdSpend(html),
