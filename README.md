@@ -18,6 +18,8 @@ Read these first:
 1. `docs/RentaSweep_Master_Engineering_Constitution.md` - rule hierarchy and change discipline.
 2. `docs/engineering/architecture_map.md` - components, routes, data flow, and test inventory.
 3. `docs/TASK_TRACKER.md` - completed work, open items, blockers, and next actions.
+4. `docs/pass5/PASS5_OWNER_TESTING_GUIDE.md` - how the owner can run and test the Pass 5 build.
+5. `docs/pass5/PASS5_KNOWN_LIMITATIONS.md` - what is verified locally and what remains blocked or unverified.
 4. `docs/quality/release_acceptance_matrix.md` - what is verified and what is not.
 5. `docs/API_CONTRACT.md` - Worker API behavior.
 6. `docs/STAGING.md` - local and Cloudflare staging.
