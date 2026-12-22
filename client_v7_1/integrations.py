@@ -382,7 +382,12 @@ def maps_link(lead):
 
 
 def god_buttons(lead):
-    links = [("Open WhatsApp", lead.get("wa_link")), ("Google Maps", maps_link(lead))]
+    links = []
+    if lead.get("wa_link"):
+        links.append(("Open WhatsApp", lead.get("wa_link")))
+    elif lead.get("tel_link") or lead.get("phone"):
+        links.append(("Call", lead.get("tel_link") or ("tel:" + digits_only(lead.get("phone")))))
+    links.append(("Google Maps", maps_link(lead)))
     if lead.get("fb_url"):
         links.append(("Facebook Page", lead.get("fb_url")))
     return action_rows(links)
@@ -412,8 +417,8 @@ def god_tier_embed(lead):
         {"name": "Track", "value": _clip(lead.get("track_note") or lead.get("track")), "inline": True},
         {"name": "Phone", "value": _clip(phone), "inline": True},
         {
-            "name": "WhatsApp",
-            "value": _clip("[Open chat](" + wa + ")") if wa else "no mobile",
+            "name": "WhatsApp (verified)",
+            "value": _clip("[Open chat](" + wa + ")") if wa else ("not verified - call instead" if phone else "not available"),
             "inline": True,
         },
         {"name": "Facebook", "value": _clip(lead.get("fb_url")) or "none found", "inline": True},
