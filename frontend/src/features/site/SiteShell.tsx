@@ -6,15 +6,11 @@ import { Button, IconButton } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { readTheme, saveTheme } from "../../lib/theme.ts";
 import type { Theme } from "../../lib/theme.ts";
+import { BrandLockup, BrandMark } from "../../ui/Brand.tsx";
 
 export function Brand({ to }: { to?: string }) {
-  const inner = (
-    <>
-      <span className="brand-mark" aria-hidden="true">R</span>
-      <span>RentaSweep</span>
-    </>
-  );
-  return to ? <Link to={to} className="brand">{inner}</Link> : <span className="brand">{inner}</span>;
+  const inner = <BrandLockup />;
+  return to ? <Link to={to} className="brand" aria-label="RentaSweep home">{inner}</Link> : <span className="brand">{inner}</span>;
 }
 
 export function ThemeToggle() {
@@ -39,9 +35,10 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [loc.path]);
   const links = [
+    { to: "/product", label: "Product" },
+    { to: "/how-it-works", label: "How it works" },
+    { to: "/pricing", label: "Pricing" },
     { to: "/docs", label: "Docs" },
-    { to: "/changelog", label: "Changelog" },
-    { to: "/status", label: "Status" },
   ];
   // No flash of contradictory signed-in / signed-out controls while the session resolves.
   const auth =
@@ -96,14 +93,18 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
       <main id="main" tabIndex={-1}>{children}</main>
       <footer className="pub-foot">
         <div className="pub-foot-in">
-          <span>RentaSweep</span>
+          <span className="brand brand-foot"><BrandMark size={26} /><span className="brand-words"><span className="brand-word">RentaSweep</span><span className="brand-by">BY RENTAGONE</span></span></span>
           <nav aria-label="Footer" className="row">
+            <Link to="/product">Product</Link>
+            <Link to="/how-it-works">How it works</Link>
+            <Link to="/pricing">Pricing</Link>
             <Link to="/docs">Docs</Link>
             <Link to="/changelog">Changelog</Link>
             <Link to="/status">Status</Link>
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
           </nav>
+          <span className="small muted">© {new Date().getFullYear()} RENTAGONE</span>
         </div>
       </footer>
     </>
