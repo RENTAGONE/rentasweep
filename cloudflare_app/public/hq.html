@@ -10,9 +10,9 @@
 <link rel="icon" href="/icon.svg">
 </head>
 <body>
-<header class="rs-head"><a class="rs-brand" href="/">RentaSweep HQ</a><div class="row"><span class="badge" id="pill">LOCK</span><a class="btn" href="/workspace">Workspace</a><button type="button" class="btn" id="theme">Theme</button><button type="button" class="btn" id="lock">Lock</button></div></header>
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/logo-mark.svg" width="22" height="22" alt="" style="vertical-align:-4px;margin-right:6px">RentaSweep HQ</a><div class="row"><span class="badge" id="pill">LOCK</span><a class="btn" href="/workspace">Workspace</a><button type="button" class="btn" id="theme">Theme</button><button type="button" class="btn" id="lock">Lock</button></div></header>
 <main class="rs-main"><p class="rs-err" id="err" role="alert" hidden></p><form novalidate class="card stack" id="gate"><input class="input" id="secret" type="password" autocomplete="off" placeholder="Admin secret" aria-label="Admin secret"><button class="btn btn-primary">Connect</button></form>
-<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section></div></main>
+<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section><section id="t-j" style="margin-top:12px" hidden></section><section id="t-r" style="margin-top:12px" hidden></section><section id="t-d" style="margin-top:12px" hidden></section></div></main>
 <footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer><aside class="drawer" id="sheet" aria-label="User inspector"></aside>
 <script src="/ui.js"></script><script>(function(){var $=RS.qs;
 function n(p,t,x,c){var e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;if(t==='button')e.type='button';if(p)p.appendChild(e);return e}
@@ -52,7 +52,84 @@ act(c,'Save changes','config',function(){var b={};Object.keys(g).forEach(functio
 function ops(){var r=clear('#t-p'),br=card(r,'Branches');RS.api.get('/api/branches/summary').then(function(d){d.branches.forEach(function(b){n(br,'strong',b.name);var st,split=I(br,'Commission %',b.commission_split_pct),cap=I(br,'Monthly lead cap','');P(br,['active','paused','suspended'],'',function(v){st=v});act(br,'Update branch','branches/update',function(){var o={branch_id:b.branch_id,commission_split_pct:+split.value};if(st)o.status=st;if(cap.value)o.monthly_lead_cap=+cap.value;return o})})},function(){n(br,'p','Sign in to the workspace as a manager to list branches.')});
 var pk=card(r,'Country packs');A('packs').then(function(d){d.packs.forEach(function(p){act(pk,'Delete '+p.slug,'packs/delete',{slug:p.slug},ops,1)});var t=I(pk,'Packs JSON array','',1);B(pk,'Upload packs',function(){var a;try{a=JSON.parse(t.value);if(!Array.isArray(a))throw 0}catch(e){return RS.toast('Paste a valid JSON array')}A('packs',{packs:a}).then(ops,fail)})},fail);
 var bc=card(r,'Discord broadcast'),m=I(bc,'Message','',1);act(bc,'Send broadcast','broadcast',function(){return{message:m.value}},null,1);act(card(r,'QA cleanup'),'Run QA cleanup','qa/cleanup',{},function(d){RS.toast('Removed '+JSON.stringify(d.removed))},1)}
-var V={u:users,t:triage,c:config,p:ops,o:function(){A('overview').then(overview,fail)}};function go(v){RS.tabs.select($('#nav'),v);V[v]()}
+function jobs(){
+  var r=clear('#t-j');
+  var st='';
+  var list=n(r,'div',null,'stack');
+  P(r,['','completed','failed','queued','running'],'',function(v){st=v;loadJobs();});
+  function loadJobs(){
+    var p=new URLSearchParams({limit:'50'});
+    if(st)p.set('status',st);
+    A('jobs?'+p).then(function(d){
+      list.textContent='';
+      if(!d.jobs.length)n(list,'p','No jobs found.');
+      d.jobs.forEach(function(j){
+        var c=card(list);
+        n(c,'strong','#'+j.id+' | '+j.job_type+' | '+j.status+' | user '+j.user_id);
+        n(c,'p',[j.query,j.provider_used,'found '+((j.counts&&j.counts.found)||0),j.created_at].filter(Boolean).join(' | '));
+        if(j.error_summary)n(c,'p','Error: '+j.error_summary);
+        if((j.provider_attempts||[]).length){
+          n(c,'p',j.provider_attempts.map(function(a){return a.provider+' '+a.status+(a.error?' ('+a.error+')':'')+(a.reason?' ('+a.reason+')':'');}).join(', '));
+        }
+        B(c,'Inspect job',function(b){
+          RS.busy(b,A('jobs/detail?id='+j.id).then(function(x){
+            var s=clear('#sheet');
+            B(s,'Close',function(){s.classList.remove('is-open');});
+            n(s,'h2','Job #'+x.job.id);
+            n(s,'p',[x.job.job_type,x.job.status,x.job.query].filter(Boolean).join(' | '));
+            n(s,'p','User '+x.job.user_id+' | provider '+(x.job.provider_used||'none'));
+            if(x.job.error_summary)n(s,'p','Error: '+x.job.error_summary);
+            (x.job.candidates||[]).forEach(function(c){
+              n(s,'p',[c.business_name,c.website,c.audit_status,c.friction_score==null?'':c.friction_score].filter(Boolean).join(' | '));
+            });
+            s.classList.add('is-open');
+          },fail));
+        });
+      });
+    },fail);
+  }
+  loadJobs();
+}
+function rules(){
+  var r=clear('#t-r');
+  A('rules').then(function(d){
+    var c=card(r,'Audit rules v'+d.version);
+    n(c,'p',d.note);
+    n(c,'p','Industry families: '+d.industries.map(function(i){return i.label;}).join(', '));
+    d.rules.forEach(function(x){
+      var l=n(c,'div',null,'leak');
+      n(l,'strong',x.id+' | '+x.name);
+      n(l,'span',[x.family,x.niche,x.severity,x.confidence,x.version].filter(Boolean).join(' | '));
+      if(x.evidence)n(l,'p',x.evidence);
+    });
+  },fail);
+  A('diagnostics').then(function(d){
+    var c=card(r,'Providers');
+    d.providers.forEach(function(p){
+      n(c,'p',[p.priority,p.label,p.free?'free':(p.configured?'configured':'not configured'),p.key_storage].join(' | '));
+    });
+    n(c,'p','Secret presence: '+Object.keys(d.secrets_present).map(function(k){return k+'='+(d.secrets_present[k]?'yes':'no');}).join(', '));
+  },fail);
+}
+function diag(){
+  var r=clear('#t-d');
+  A('diagnostics').then(function(d){
+    var c=card(r,'Diagnostics');
+    n(c,'p','Version: '+(d.version||'unknown')+' | rules v'+d.rules_version+' | users '+d.users+' | leads '+d.leads);
+    n(c,'p','Runtime: '+Object.keys(d.runtime).map(function(k){return k+'='+(d.runtime[k]?'on':'off');}).join(', '));
+    n(c,'p','Jobs: '+(d.jobs||[]).map(function(j){return j.status+'='+j.total;}).join(', '));
+    if(d.latest_failure)n(c,'p','Latest failure: job #'+d.latest_failure.id+' '+d.latest_failure.error_summary);
+    n(c,'p',d.note);
+  },fail);
+  A('reports').then(function(d){
+    var c=card(r,'Reports');
+    ['plans','accounts','leads_by_band','jobs','payments','upgrade_requests','provider_usage'].forEach(function(k){
+      n(c,'p',k.replace(/_/g,' ')+': '+(d[k]||[]).map(function(x){return (x.plan||x.status||x.band||x.provider||'?')+'='+x.total;}).join(', '));
+    });
+    n(c,'p',d.note);
+  },fail);
+}
+var V={u:users,t:triage,c:config,p:ops,j:jobs,r:rules,d:diag,o:function(){A('overview').then(overview,fail)}};function go(v){RS.tabs.select($('#nav'),v);V[v]()}
 RS.tabs($('#nav'),go);function locked(){document.querySelectorAll('#deck section').forEach(function(x){x.textContent=''});$('#deck').hidden=true;$('#gate').hidden=false;$('#pill').textContent='LOCKED';$('#pill').className='badge';$('#secret').value=''}
 function unlocked(){RS.note($('#err'),'');$('#gate').hidden=true;$('#deck').hidden=false;$('#pill').textContent='UNLOCKED';$('#pill').className='badge ok';go('o')}
 $('#gate').onsubmit=function(e){e.preventDefault();RS.note($('#err'),'');var pass=$('#secret').value;if(!pass)return RS.note($('#err'),'Enter the owner passphrase.');RS.busy(e.target.querySelector('button'),RS.api.post('/api/admin/unlock',{secret:pass}).then(function(){$('#secret').value='';unlocked()},function(x){$('#secret').value='';fail(x)}))};
