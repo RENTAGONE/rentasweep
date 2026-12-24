@@ -61,6 +61,17 @@ export const previewDiscoveryPlan = (body: Record<string, unknown>) =>
 export const getUsage = () => api.get<UsageResponse>("/api/usage");
 export const getDiscoveryJob = (id: number) => api.get<DiscoveryJobResponse>(`/api/discovery/jobs/${id}`);
 export const listDiscoveryJobs = (limit = 5) => api.get<DiscoveryJobsResponse>("/api/discovery/jobs", { query: { limit } });
+export const discoveryJobAction = (id: number, action: "run" | "pause" | "resume" | "cancel" | "retry", body: Record<string, unknown> = {}) =>
+  api.post<DiscoveryJobResponse>(`/api/discovery/jobs/${id}/${action}`, body, { timeoutMs: 120000 });
+export const saveProviderKey = (provider: string, api_key: string) =>
+  api.post<{ ok: boolean; provider: string; masked: string }>("/api/providers/keys", { provider, api_key });
+export const deleteProviderKey = (provider: string) =>
+  api.post<{ ok: boolean; provider: string; deleted: number }>("/api/providers/keys/delete", { provider });
+export const resolveGeo = (body: { query: string; country?: string }) =>
+  api.post<{ ok: boolean; resolved: boolean; ambiguous: boolean; candidates: { name: string; label: string; type: string; country_code: string; coords: string; lat: number | null; lng: number | null }[]; selected?: { name: string; country_code: string; coords: string } | null; bounds: Record<string, unknown>; message: string; microgrid?: { enabled: boolean; strategy: string } }>("/api/geo/resolve", body);
+export const listSavedLocations = () => api.get<{ ok: boolean; locations: { id: number; name: string; raw_input: string; country_code: string; coords: string; radius_km: number }[] }>("/api/saved-locations");
+export const addSavedLocation = (body: { name: string; raw_input?: string; country?: string; coords?: string }) => api.post<{ ok: boolean; location: { id: number; name: string } }>("/api/saved-locations", body);
+export const deleteSavedLocation = (id: number) => api.post<{ ok: boolean; deleted: number }>("/api/saved-locations/delete", { id });
 
 export const listLeads = (query: LeadQuery, o?: RequestOptions) => api.get<LeadsResponse>("/api/leads", { ...o, query: queryToApiParams(query) });
 export const getLead = (id: number, o?: RequestOptions) => api.get<LeadDetailResponse>(`/api/leads/${id}`, o);
