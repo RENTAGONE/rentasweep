@@ -147,8 +147,13 @@ export function Verify() {
     }
   };
   const resend = async () => {
+    if (resending) return;
     const e = email.trim().toLowerCase();
-    if (!EMAIL_RE.test(e) || resending) return;
+    if (!EMAIL_RE.test(e)) {
+      setNotice("");
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter the email address for your account before requesting a new code." }));
+      return;
+    }
     setResending(true);
     setError(null);
     try {
@@ -261,7 +266,7 @@ export function Device() {
     return (
       <AuthCard title="Approve a device" intro="Sign in first, then approve the code shown in your terminal.">
         <Link to={`/login?return=${encodeURIComponent(back)}`} className="btn btn-primary btn-lg">Log in</Link>
-        <p className="small muted">After signing in you will land in your workspace; open this page again with your code.</p>
+        <p className="small muted">After signing in you will return to this page with your code.</p>
       </AuthCard>
     );
   }
