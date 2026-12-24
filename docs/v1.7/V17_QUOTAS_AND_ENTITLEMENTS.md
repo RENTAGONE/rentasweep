@@ -59,3 +59,7 @@ Two authorities still exist by design: admission counters (`daily_used`, `monthl
 ## GOD-TIER
 
 Existing qualification is rule-based from lead evidence and tier. The plan allowance is enforced by `godLimitFor`. A full explanation UI with reasons, confidence and rule version is partial and should be completed before selling the feature as explainable.
+
+## Completion update (2026-12-23)
+
+The single quota authority is the guarded `users` daily and monthly counter shared by web and CLI. `usage_ledger` is the idempotent audit and reconciliation record, not a second admission path. v18 proves a parallel one-lead race has one success and one 403, a denied request charges nothing, and replaying the winning request id charges zero.
