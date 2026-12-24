@@ -85,3 +85,12 @@ At customer choice, RentaSweep will return or delete Customer Personal Data at t
 - Actual subprocessors, locations and contracts must be verified.
 - Counsel must review the clauses against EU GDPR Article 28, UK GDPR, Bangladesh law and other target markets as applicable.
 - Do not present this template as executed or as making the service compliant.
+
+## Annex: Phase 1 completion data locations
+
+- Saved discovery locations are stored in the `saved_locations` table and are deleted with the account through HQ data operations.
+- Optional customer-supplied provider keys are stored encrypted in `user_provider_keys`, are never logged in full, and are deleted on customer request or account deletion.
+- Taxonomy lifecycle tables hold operational category data and no customer personal data.
+- Discovery job checkpoints hold plan state and candidate results in the existing `jobs` table.
+
+[OWNER TO CONFIRM: this annex must be reviewed by qualified counsel before execution.]
