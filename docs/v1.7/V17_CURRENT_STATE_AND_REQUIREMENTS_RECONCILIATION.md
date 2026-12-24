@@ -18,7 +18,7 @@ Owner rule applied: no production deploy, no secret changes, no billing changes,
 ## 2. Architecture
 
 - Cloudflare Worker: `cloudflare_app/src/worker.js` (single file, D1 binding `DB`, static assets binding `ASSETS`).
-- Database: Cloudflare D1 schema in `cloudflare_app/schema.sql`. Tables: users, branches, devices, leads, dnc_list, jobs, country_packs, payments, sessions, events, meta, auth_tokens, device_codes, upgrade_requests, referrals, usage_ledger. No table or column was added in V1.7; existing `usage_ledger` and pack status columns are reused.
+- Database: Cloudflare D1 schema in `cloudflare_app/schema.sql`. Tables include the earlier schema plus `saved_locations`, `user_provider_keys`, `taxonomy_items` and `taxonomy_revisions` added for Phase 1 audit items. `usage_ledger` remains the idempotent audit trail; the guarded `users` daily and monthly counters are the single shared quota authority.
 - Web frontend: React 18 and Vite in `frontend/`, built into `cloudflare_app/public/` (site bundle at `/` and workspace bundle at `/workspace`).
 - Owner HQ: `cloudflare_app/public/hq.html`, also embedded in `cloudflare_app/src/html_assets.js` via `tools/build_html_assets.py`.
 - Audit engine: `cloudflare_app/src/audit_engine.js`, rules version 9.0.0, exports `INDUSTRY_KEYWORDS`.
@@ -36,7 +36,9 @@ Other: `/hq`, `/hq.html`, `/admin` (redirect to `/hq`), `/p/:id` proof cards, `/
 Health and config: `/api/health`, `/api/config`.
 Auth: `/api/auth/request-code`, signup, verify, logout, me, profile, device start/approve/poll/revoke. Request-code failure from email provider returns 502 `EMAIL_SEND_FAILED` with an `email_send_failed` event; rate limit 3 requests per email per 15 minutes.
 Legacy signed session: `POST /` and `POST /api/session` with actions session, billing, register, status, consume_quota, submit_payment. Root POST now reaches the API dispatcher. `consume_quota` verifies HMAC when `signature` is present, enforces a 15 minute timestamp window, limits to 30 calls per minute per IP, and optionally rejects unsigned calls when `ENFORCE_LEGACY_CONSUME_SIGNATURE=true`.
-Discovery: `/api/discovery/plan`, `/api/discovery/jobs`, `/api/discovery/jobs/:id`, `/api/usage`, `/api/providers`. Job list and detail accept a valid session cookie or a signed query (`email`, `timestamp`, `nonce`, `signature`); replay and unsigned requests are rejected.
+Discovery: `/api/discovery/plan`, `/api/discovery/jobs`, `/api/discovery/jobs/:id`, `/api/discovery/jobs/:id/{run,pause,resume,cancel,retry}`, `/api/usage`, `/api/providers`. Job list and detail accept a valid session cookie or a signed query (`email`, `timestamp`, `nonce`, `signature`); replay and unsigned requests are rejected. Job actions accept a browser session or a signed CLI body with `dncUser`.
+Geo and saved locations: `POST /api/geo/resolve`, `GET/POST /api/saved-locations`, `POST /api/saved-locations/delete`.
+Provider keys: `GET/POST /api/providers/keys`, `POST /api/providers/keys/delete`.
 Leads: `/api/leads`, `/api/leads/:id`, add-manual, sync, ingest, bulk, status, delete, export, audit, pitch, hunt-owner, push-webhook, test-webhook.
 Audit: `/api/audit-rules`, `/api/leads/audit`, `/api/sandbox`.
 DNC: GET/POST `/api/dnc`, `/api/dnc/delete`.
@@ -46,13 +48,13 @@ Agency and branches: `/api/agency/profile`, `/api/branches/mint`, members, summa
 Proof cards: `/p/:id`.
 Admin (HQ, admin secret header or signed admin session plus OWNER console gate):
 - Existing: users, provision, suspend, packs, packs/archive, packs/restore, packs/delete, impact, jobs, job detail, rules, diagnostics, reports, config, overview, unlock, lock, triage, payments, upgrade-requests, branches, broadcast, qa/cleanup, devices/kick, users/rotate, users/rotate-sessions, users/kick-device, devices/reset, keys/mint, keys/revoke.
-- New V1.7: `usage` and `usage/reconcile` GET, `usage/adjust` POST, `devices` GET, `providers` GET, `taxonomy` GET, `billing` GET, `security` GET, `data-ops/summary` GET, `data-ops/purge-expired` POST, `data-ops/export-user` POST, `data-ops/delete-user` POST, `packs/activate` POST.
+- New V1.7: `usage` and `usage/reconcile` GET, `usage/adjust` POST, `devices` GET, `providers` GET, `taxonomy` GET, `taxonomy/history`, `taxonomy/transition`, `taxonomy/impact`, `taxonomy/rollback`, `billing` GET, `security` GET, `data-ops/summary` GET, `data-ops/purge-expired` POST, `data-ops/export-user` POST, `data-ops/delete-user` POST, `packs/activate` POST. Rules GET also returns `edit_mode: read_only_fallback` and the Part 6.9 assessment.
 - Config GET returns `schema` rows with key, type, default, allowed, category, label, requires_redeploy, safe_in_staging and owner_approval. Config POST accepts a map or `{ config: map }`, validates ranges and returns 400 `INVALID_INPUT` on failure.
 - Pack upload validates the payload first (400 `INVALID_INPUT` with details, nothing saved) and saves valid packs as `status='draft'`. `packs/activate` validates and activates. Pack list shows status, coverage_state and ISO.
 
 ## 5. CLI inventory
 
-New TUI CLI (`rentasweep`): login, status, logout, sweep, discover (alias of sweep), plan, packs, config (`--set KEY VALUE` with allowlist and no secret read or write), jobs (`--id`, `--limit`), audits (`--url`, connect-only; demo output clearly labelled sample), sync, leads, dnc list/add, export csv/xlsx/json, doctor, diagnostics (alias of doctor), version, interactive home. Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--compact`, `--wide`, `--demo`, `--yes`, `--plain` where supported.
+New TUI CLI (`rentasweep`): login, status, logout, sweep, discover (alias of sweep), plan, packs, config (`--set KEY VALUE` with allowlist and no secret read or write), jobs (`--id`, `--limit`), audits (`--url`, connect-only; demo output clearly labelled sample), sync, leads, dnc list/add, export csv/xlsx/json, doctor, diagnostics (alias of doctor), version, interactive home. Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--compact`, `--wide`, `--demo`, `--yes`, `--plain`, `--quiet`, `--verbose`, `--no-input`. Server discovery uses `--server` with structured country, location, niche, target, scope and search-mode flags plus `--queue`. Jobs supports `--action run|pause|resume|cancel|retry|inspect`, `--partition` and `--max-units`. Export supports csv, xlsx, json and jsonl. Errors use a stable envelope with message, exit_code, retry_after and details.
 DemoApi adds `/api/discovery/jobs` with detail and `/api/sandbox`, returning `live:false, sample:true`.
 Legacy CLI (`main.py`): positional login/sweep/doctor/version plus many flags; still present for backward compatibility. `auth_gatekeeper.consume_quota` signs the payload when a session HMAC secret is configured.
 
@@ -120,3 +122,12 @@ V1.4 discovery plan preview and v1 partition jobs, audit engine v9, DNC enforcem
 - HQ rule editing, taxonomy editing, queued discovery pause/resume/cancel/selective retry, one quota authority, geocoder and full taxonomy expansion are Phase 1.1 backlog. Not started.
 - Proposed commercial quotas (FREE 300 per month, burst 15 per 12 hours, PRO 3000, AGENCY 200 fair use) remain off. `FREE_MONTHLY_CAP=0`, `FREE_BURST_LIMIT=0`, `PRO_BURST_LIMIT=0`, `AGENCY_FAIR_USE_CAP=0`.
 - Owner must approve staging access, provider spend, email sender, legal details and review, pack corrections, tester invitations, any production deploy, and any commit or push.
+
+
+## Completion update (2026-12-23)
+
+Scope classification correction: all 15 audit items are Phase 1 requirements. They are not moved to Phase 1.1 because a part was unfinished. Only the Part 20 expansion list stays in `V17_PHASE_1_1_BACKLOG.md`. Microgrid tiling is a documented Phase 1.1 strategy item inside the Phase 1 geocoder requirement; the Phase 1 geocoder itself is implemented locally.
+
+Final-source results and evidence are in `V17_PHASE_1_COMPLETION_REPORT.md` and `release/v1.7/evidence/`. Node suites total 872 passed, TUI 88 passed, frontend unit 26 passed, safety and ASCII 61 passed, local staging verify 45 passed, browser checks 51 plus 15 passed, and local SQLite backup and restore passed.
+
+Honest verdict: Phase 1 local implementation is complete; release status is PARTIAL / NOT RELEASED because remote staging and D1, live providers, live email, production pack review, legal counsel, TRWW accounts and real device accessibility checks remain external gates.
