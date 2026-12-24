@@ -5,6 +5,7 @@ Exit codes: 0 success, 1 handled error, 2 usage error. A rejected sync never exi
 
 import argparse
 import csv
+import io
 import json
 import os
 import shlex
@@ -52,7 +53,7 @@ class App:
         self.ui = ui
         self.keys = keysrc
         self.demo = bool(getattr(args, "demo", False))
-        self.auto = bool(getattr(args, "yes", False))
+        self.auto = bool(getattr(args, "yes", False) or getattr(args, "no_input", False))
         self.script_dir = Path(__file__).resolve().parent.parent
         self.config_path = settings.config_path(env, script_dir=self.script_dir)
         self.config = settings.load_config(self.config_path)
@@ -94,6 +95,9 @@ def _common(parser, suppress):
     parser.add_argument("--wide", action="store_true", default=f, help="force the desktop layout")
     parser.add_argument("--demo", action="store_true", default=f, help="run offline with simulated data")
     parser.add_argument("--yes", action="store_true", default=f, help="accept defaults, no prompts")
+    parser.add_argument("--no-input", dest="no_input", action="store_true", default=f, help="never prompt; same non-interactive behavior as --yes")
+    parser.add_argument("--quiet", action="store_true", default=f, help="suppress normal human output; errors and JSON still print")
+    parser.add_argument("--verbose", action="store_true", default=f, help="print extra request detail to stderr")
 
 
 def _add_sweep_args(parser):
@@ -105,6 +109,14 @@ def _add_sweep_args(parser):
     parser.add_argument("--deep", action="store_true", help="read more result pages")
     parser.add_argument("--mode", choices=["auto", "free", "serp"], default="auto", help="discovery mode, default auto")
     parser.add_argument("--free", action="store_true", help="Free Mode through DuckDuckGo, no key needed")
+    parser.add_argument("--server", action="store_true", help="use the shared server discovery pipeline instead of local scanning")
+    parser.add_argument("--countries", help="comma-separated ISO codes for the shared server plan")
+    parser.add_argument("--locations", help="comma-separated locations for the shared server plan")
+    parser.add_argument("--niches", help="comma-separated niches for the shared server plan")
+    parser.add_argument("--target", type=int, help="target unique leads for the shared server plan")
+    parser.add_argument("--scope", choices=["job_total_unique", "per_location", "per_niche", "per_location_niche"], help="target scope")
+    parser.add_argument("--search-mode", dest="search_mode", choices=["precise", "balanced", "expanded", "custom"], help="server search mode")
+    parser.add_argument("--queue", action="store_true", help="queue the server job and return without waiting")
 
 
 def build_parser():
@@ -130,6 +142,9 @@ def build_parser():
     _common(jb, True)
     jb.add_argument("--id", type=int, help="show one discovery job by id")
     jb.add_argument("--limit", type=int, default=10, help="most jobs to list, up to 20")
+    jb.add_argument("--action", choices=["run", "pause", "resume", "cancel", "retry", "inspect"], help="control or inspect one job (needs --id)")
+    jb.add_argument("--partition", dest="partitions", action="append", help="retry only this failed partition id; repeatable")
+    jb.add_argument("--max-units", dest="max_units", type=int, help="process at most this many units in one step")
     au = sub.add_parser("audits", help="audit one public website without a session")
     _common(au, True)
     au.add_argument("--url", required=True, help="public website URL to audit")
@@ -155,7 +170,7 @@ def build_parser():
     dn.add_argument("--phone")
     ex = sub.add_parser("export", help="write leads to a file")
     _common(ex, True)
-    ex.add_argument("--format", choices=["csv", "xlsx", "json"], default="csv")
+    ex.add_argument("--format", choices=["csv", "xlsx", "json", "jsonl"], default="csv")
     ex.add_argument("--out", default=None)
     pl = sub.add_parser("plan", help="preview or run a saved discovery plan")
     _common(pl, True)
@@ -178,7 +193,13 @@ def emit(app, payload):
 def fail(app, err_or_text, code=1):
     text = explain(err_or_text) if isinstance(err_or_text, ApiError) else str(err_or_text)
     if getattr(app.args, "json", False):
-        emit(app, {"ok": False, "error": text, "code": getattr(err_or_text, "code", "ERROR")})
+        envelope = {"ok": False, "error": text, "code": getattr(err_or_text, "code", "ERROR"),
+                    "message": getattr(err_or_text, "message", "") or text, "exit_code": code,
+                    "retry_after": getattr(err_or_text, "retry_after", None)}
+        details = getattr(err_or_text, "detail", None)
+        if details:
+            envelope["details"] = details
+        emit(app, envelope)
     else:
         app.ui.error(text)
     return code
@@ -193,6 +214,8 @@ def make_ui(args, env, keysrc, stream=None):
     quiet_json = bool(getattr(args, "json", False))
     if quiet_json and stream is None:
         stream = sys.stderr
+    elif getattr(args, "quiet", False) and stream is None:
+        stream = io.StringIO()
     return UI(profile, keysrc if interactive else None, auto=bool(getattr(args, "yes", False)), brand=brand, stream=stream,
               force_plain=quiet_json)
 
@@ -605,12 +628,101 @@ def cmd_plan(app):
     return 1 if error else 0
 
 
+def _split_csv(value):
+    return [item.strip() for item in str(value or "").split(",") if item.strip()]
+
+
+def _server_plan_payload(app, params=None):
+    a = app.args
+    if getattr(a, "countries", None) or getattr(a, "locations", None) or getattr(a, "niches", None):
+        return {
+            "plan_version": "1.0",
+            "countries": _split_csv(getattr(a, "countries", "")),
+            "locations": [{"raw_input": item} for item in _split_csv(getattr(a, "locations", ""))],
+            "niches": [{"custom_phrase": item, "name": item} for item in _split_csv(getattr(a, "niches", "") or getattr(a, "niche", ""))],
+            "target": {"scope": getattr(a, "scope", None) or "job_total_unique", "value": int(getattr(a, "target", None) or getattr(a, "limit", None) or 25)},
+            "search": {"mode": getattr(a, "search_mode", None) or "balanced"},
+            "queue": bool(getattr(a, "queue", False)),
+        }
+    place = (params.place if params else {}) or {}
+    location = (getattr(a, "zone", None) or getattr(a, "place", None) or getattr(a, "place", None) or place.get("name") or "").strip()
+    category = (getattr(a, "niche", None) or "").strip()
+    country = (getattr(a, "country", None) or place.get("iso") or place.get("country_code") or place.get("country") or "").strip()
+    raw_mode = getattr(a, "mode", None) or "auto"
+    if getattr(a, "free", False) or raw_mode == "free":
+        mode = "free"
+    elif raw_mode == "serp":
+        mode = "api"
+    else:
+        mode = "hybrid"
+    return {"location": location, "category": category, "country": country,
+            "limit": max(1, min(100, int(getattr(a, "limit", None) or 25))), "mode": mode,
+            "queue": bool(getattr(a, "queue", False))}
+
+
+def run_server_discovery(app, params=None):
+    payload = _server_plan_payload(app, params)
+    if not payload.get("countries") and (not payload.get("location") or not payload.get("category")):
+        return fail(app, "Server discovery needs --niche with --country/--zone/--place, or --countries with --niches.", 2)
+    try:
+        data = ingest.start_server_discovery(app.api, app.email, app.secret, payload)
+    except ApiError as err:
+        return fail(app, err)
+    job = data.get("job") or {}
+    if payload.get("queue") or job.get("status") in ("queued", "running", "paused"):
+        if getattr(app.args, "json", False):
+            emit(app, {"ok": True, "shared_pipeline": True, "queued": True, "job": job})
+        else:
+            app.ui.header(app.header_info())
+            app.ui.good("Job %s is queued in the shared pipeline. Manage it with: rentasweep jobs --id %s --action resume" % (job.get("id"), job.get("id")))
+        return 0
+    candidates = job.get("candidates") or []
+    leads = []
+    for item in candidates:
+        leads.append({
+            "place_id": item.get("place_id") or None,
+            "business_name": item.get("business_name") or "Unnamed business",
+            "niche": item.get("category") or payload.get("category") or "",
+            "country": item.get("country") or payload.get("country") or "",
+            "zone": item.get("location") or payload.get("location") or "",
+            "website": item.get("website") or None,
+            "phone": item.get("phone") or None,
+            "rating": item.get("rating"),
+            "reviews": item.get("reviews"),
+            "source_provider": item.get("source_provider") or job.get("provider_used") or "server",
+        })
+    leads = [{k: v for k, v in lead.items() if v is not None} for lead in leads]
+    synced = {"synced": 0, "skipped_dnc": 0, "god_tier": 0}
+    if leads:
+        try:
+            synced = ingest.sync_leads(app.api, app.email, app.secret, leads, sleep=app.sleep)
+        except ApiError as err:
+            return fail(app, err)
+    result = {"ok": True, "shared_pipeline": True, "job": job, "candidates": len(candidates), "synced": synced.get("synced", 0),
+              "skipped_dnc": synced.get("skipped_dnc", 0), "god_tier": synced.get("god_tier", 0)}
+    if getattr(app.args, "json", False):
+        emit(app, result)
+    else:
+        app.ui.header(app.header_info())
+        app.ui.good("Shared pipeline job %s: %d candidates, %d synced, %d skipped by DNC, %d GOD-TIER" % (job.get("id"), len(candidates), result["synced"], result["skipped_dnc"], result["god_tier"]))
+    return 0
+
+
 def cmd_sweep(app):
     code = ensure_ready(app)
     if code:
         return code
     a = app.args
     flags_given = any(getattr(a, k, None) for k in ("country", "zone", "place"))
+    if getattr(a, "server", False):
+        params = None
+        if flags_given and getattr(a, "niche", None):
+            params, problem = params_from_flags(app)
+            if problem and not (getattr(a, "countries", None) or getattr(a, "niches", None)):
+                return fail(app, problem, 2)
+        elif not (getattr(a, "countries", None) or getattr(a, "locations", None)) and not app.ui.can_prompt and not app.auto:
+            return fail(app, "server discovery needs --niche with --country/--zone/--place, or --countries with --niches when there is no terminal", 2)
+        return run_server_discovery(app, params)
     if flags_given and getattr(a, "niche", None):
         params, problem = params_from_flags(app)
         if problem:
@@ -744,8 +856,15 @@ def cmd_jobs(app):
     code = ensure_ready(app)
     if code:
         return code
+    action = getattr(app.args, "action", None)
     try:
-        if getattr(app.args, "id", None):
+        if action and action != "inspect":
+            if not getattr(app.args, "id", None):
+                return fail(app, "jobs --action needs --id", 2)
+            data = ingest.job_action(app.api, app.email, app.secret, int(app.args.id), action,
+                                     partition_ids=getattr(app.args, "partitions", None),
+                                     max_units=getattr(app.args, "max_units", None))
+        elif getattr(app.args, "id", None):
             data = ingest.fetch_job(app.api, app.email, app.secret, int(app.args.id))
         else:
             data = ingest.fetch_jobs(app.api, app.email, app.secret, limit=max(1, min(int(getattr(app.args, "limit", 10) or 10), 20)))
@@ -770,6 +889,11 @@ def cmd_jobs(app):
             for key in ("query", "mode", "limit", "provider_used", "error_summary", "updated_at"):
                 if job.get(key) not in (None, ""):
                     app.ui.say("      %s: %s" % (key, job.get(key)), "rs.dim")
+            checkpoint = job.get("checkpoint") or {}
+            if checkpoint:
+                app.ui.say("      checkpoint: %s/%s units | pending %s | retries %s" % (checkpoint.get("processed_units", 0), checkpoint.get("total_units", 0), checkpoint.get("pending_units", 0), checkpoint.get("retries", 0)), "rs.dim")
+            for unit in job.get("failed_units") or []:
+                app.ui.say("      failed unit %s: %s" % (unit.get("partition_id"), unit.get("error")), "rs.dim")
             for candidate in job.get("candidates") or []:
                 app.ui.say("      - %s | score %s" % (candidate.get("business_name") or "lead", candidate.get("friction_score", "-")), "rs.dim")
     return 0
@@ -988,6 +1112,10 @@ def cmd_export(app):
                 cols.append(k)
     if app.args.format == "json":
         path.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
+    elif app.args.format == "jsonl":
+        with open(path, "w", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
     elif app.args.format == "csv":
         with open(path, "w", newline="", encoding="utf-8") as handle:
             w = csv.DictWriter(handle, fieldnames=cols)
@@ -1161,7 +1289,10 @@ def main(argv=None, env=None, keysrc="auto", stream=None):
         if args.doctor:
             return cmd_doctor(app)
         if args.command:
-            return COMMANDS[args.command](app)
+            result = COMMANDS[args.command](app)
+            if getattr(args, "verbose", False):
+                sys.stderr.write("rentasweep: command=%s exit=%s api=%s\n" % (args.command, result, app.base_url or "offline"))
+            return result
         if getattr(args, "json", False):
             if app.demo:
                 return cmd_status(app)
