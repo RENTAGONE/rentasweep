@@ -12,7 +12,7 @@
 <body>
 <header class="rs-head"><a class="rs-brand" href="/"><img src="/logo-mark.svg" width="22" height="22" alt="" style="vertical-align:-4px;margin-right:6px">RentaSweep HQ</a><div class="row"><span class="badge" id="pill">LOCK</span><a class="btn" href="/workspace">Workspace</a><button type="button" class="btn" id="theme">Theme</button><button type="button" class="btn" id="lock">Lock</button></div></header>
 <main class="rs-main"><p class="rs-err" id="err" role="alert" hidden></p><form novalidate class="card stack" id="gate"><input class="input" id="secret" type="password" autocomplete="off" placeholder="Admin secret" aria-label="Admin secret"><button class="btn btn-primary">Connect</button></form>
-<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section><section id="t-j" style="margin-top:12px" hidden></section><section id="t-r" style="margin-top:12px" hidden></section><section id="t-d" style="margin-top:12px" hidden></section></div></main>
+<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button><button type="button" class="tab" data-v="e" aria-controls="t-e">Devices</button><button type="button" class="tab" data-v="f" aria-controls="t-f">Providers</button><button type="button" class="tab" data-v="y" aria-controls="t-y">Taxonomy</button><button type="button" class="tab" data-v="q" aria-controls="t-q">Usage</button><button type="button" class="tab" data-v="b" aria-controls="t-b">Billing</button><button type="button" class="tab" data-v="s" aria-controls="t-s">Security</button><button type="button" class="tab" data-v="x" aria-controls="t-x">Data</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section><section id="t-j" style="margin-top:12px" hidden></section><section id="t-r" style="margin-top:12px" hidden></section><section id="t-d" style="margin-top:12px" hidden></section><section id="t-e" style="margin-top:12px" hidden></section><section id="t-f" style="margin-top:12px" hidden></section><section id="t-y" style="margin-top:12px" hidden></section><section id="t-q" style="margin-top:12px" hidden></section><section id="t-b" style="margin-top:12px" hidden></section><section id="t-s" style="margin-top:12px" hidden></section><section id="t-x" style="margin-top:12px" hidden></section></div></main>
 <footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer><aside class="drawer" id="sheet" aria-label="User inspector"></aside>
 <script src="/ui.js"></script><script>(function(){var $=RS.qs;
 function n(p,t,x,c){var e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;if(t==='button')e.type='button';if(p)p.appendChild(e);return e}
@@ -45,12 +45,118 @@ act(s,'Rotate sessions','users/rotate-sessions',em,null,1);act(s,'Reset devices'
 d.devices.forEach(function(v){act(s,'Kick '+(v.device_name||'device'),'users/kick-device',{device_hash:v.device_hash},again,1)});
 d.upgrade_requests.concat(d.payments).forEach(function(v){n(s,'p',[v.status,v.requested_plan||v.plan||v.plan_requested,v.transaction_id||v.trx_id,v.created_at].filter(Boolean).join(' | '))});s.classList.add('is-open')},fail)}
 function triage(){var r=clear('#t-t');function queue(title,items,base){var c=card(r,title);if(!items.length)n(c,'p','Queue is clear.');items.forEach(function(q){var x=card(c);n(x,'strong',q.email+' | '+(q.requested_plan||q.plan||q.plan_requested));n(x,'p',[q.contact_handle,q.note,q.method].filter(Boolean).join(' | '));var trx=q.transaction_id||q.trx_id;if(trx)B(x,'Copy '+trx,function(b){RS.copyText(trx,b)});var note=I(x,'Admin note','');['approve','reject'].forEach(function(a){act(x,a,base+'/'+a,function(){return{id:q.id,admin_note:note.value}},triage,1)})})}
-Promise.all([A('upgrade-requests'),A('overview')]).then(function(d){r.textContent='';queue('Upgrade requests',d[0].requests.filter(function(z){return z.status==='PENDING'}),'upgrade-requests');queue('Payments',d[1].queue,'payments');var c=card(r,'Provision user'),e=I(c,'Email',''),plan='FREE',o=n(null,'p');P(c,PL,plan,function(v){plan=v});act(c,'Provision','users/provision',function(){return{email:e.value.trim(),plan:plan}},function(m){o.textContent='OTP '+m.otp_code+' | '+m.magic_url;o.style.overflowWrap='anywhere'});c.appendChild(o)},fail)}
-function config(){A('config').then(function(d){var c=card(clear('#t-c'),'Runtime config'),g={};'PUBLIC_SIGNUP_ENABLED PAYMENTS_ENABLED MAINTENANCE_MODE HUNT_OWNER_AGENCY_ENABLED'.split(' ').forEach(function(k){n(c,'span',k,'label');var v=String(d.config[k])==='true'||d.config[k]===1;var o=g[k]={was:v,v:v};P(c,['on','off'],v?'on':'off',function(x){o.v=x==='on'})});
-var num='FREE_DAILY_CAP PRO_MONTHLY_CAP PRO_GOD_CAP AGENCY_GOD_CAP DEFAULT_MAX_DEVICES REFERRAL_BONUS_UNLOCKS REFERRAL_CAP'.split(' ');num.concat('PRICE_PRO PRICE_AGENCY UPDATE_NOTICE PAY_BKASH_NUMBER PAY_NAGAD_NUMBER PAY_USDT_ADDRESS PAY_USDT_NETWORK PAY_PAYONEER_EMAIL SUPPORT_EMAIL PAYMENT_INSTRUCTIONS SOCIAL_IG_URL SOCIAL_X_URL SOCIAL_TT_URL SOCIAL_YT_URL'.split(' ')).forEach(function(k){var i=I(c,k,d.config[k]),was=i.value;if(num.indexOf(k)>-1)i.inputMode='numeric';g[k]={was:was,get v(){return i.value!==was&&num.indexOf(k)>-1?+i.value:i.value}}});
-act(c,'Save changes','config',function(){var b={};Object.keys(g).forEach(function(k){if(String(g[k].v)!==String(g[k].was))b[k]=g[k].v});return b},config,1)},fail)}
+Promise.all([A('upgrade-requests'),A('overview')]).then(function(d){r.textContent='';queue('Upgrade requests',d[0].requests.filter(function(z){return z.status==='PENDING'}),'upgrade-requests');queue('Payments',d[1].queue,'payments');var c=card(r,'Provision user'),ed=n(c,'div',null,'stack-sm'),e=I(ed,'Email',''),fe=n(ed,'p','','small'),plan='FREE',o=n(c,'p','');P(c,PL,plan,function(v){plan=v});
+B(c,'Provision',function(b){
+  RS.note(fe,'');o.textContent='';e.removeAttribute('aria-invalid');
+  if(!e.value.trim()){RS.note(fe,'Enter an email address to provision.');e.setAttribute('aria-invalid','true');e.focus();return;}
+  RS.busy(b,A('users/provision',{email:e.value.trim(),plan:plan}).then(function(m){o.textContent='OTP '+m.otp_code+' | '+m.magic_url;o.style.overflowWrap='anywhere'},function(x){RS.note(fe,x.message);e.setAttribute('aria-invalid','true');e.focus();}));
+});},fail)}
+function config(){
+  A('config').then(function(d){
+    var r=clear('#t-c');
+    var groups=[
+      ['Amounts and caps',[
+        ['FREE_DAILY_CAP','FREE leads per UTC day'],['FREE_MONTHLY_CAP','FREE monthly cap (0 = off)'],
+        ['FREE_BURST_LIMIT','FREE leads per rolling window (0 = off)'],['BURST_WINDOW_HOURS','Rolling window length in hours'],
+        ['PRO_MONTHLY_CAP','PRO leads per calendar month'],['PRO_BURST_LIMIT','PRO leads per rolling window (0 = off)'],
+        ['PRO_GOD_CAP','PRO GOD-TIER leads'],['AGENCY_GOD_CAP','AGENCY GOD-TIER leads'],
+        ['AGENCY_FAIR_USE_CAP','AGENCY monthly fair-use cap (0 = off)'],['DEFAULT_MAX_DEVICES','Default paired device slots'],
+        ['REFERRAL_BONUS_UNLOCKS','Referral bonus unlocks'],['REFERRAL_CAP','Referral cap']
+      ]],
+      ['Prices and payment rails',[
+        ['PAYMENTS_ENABLED','Manual payment requests enabled'],['PRICE_PRO','PRO price label'],['PRICE_AGENCY','AGENCY price label'],
+        ['PAY_BKASH_NUMBER','bKash number'],['PAY_NAGAD_NUMBER','Nagad number'],['PAY_USDT_ADDRESS','USDT address'],
+        ['PAY_USDT_NETWORK','USDT network'],['PAY_PAYONEER_EMAIL','Payoneer email'],['PAYMENT_INSTRUCTIONS','Payment instructions']
+      ]],
+      ['Access and switches',[
+        ['PUBLIC_SIGNUP_ENABLED','Public signup enabled'],['MAINTENANCE_MODE','Maintenance mode'],
+        ['HUNT_OWNER_AGENCY_ENABLED','Owner hunt for AGENCY'],['EMAIL_AUTH_ENABLED','Email sign-in enabled']
+      ]],
+      ['Messages and links',[
+        ['UPDATE_NOTICE','Update notice'],['SUPPORT_EMAIL','Support email'],['SOCIAL_IG_URL','Instagram URL'],
+        ['SOCIAL_X_URL','X URL'],['SOCIAL_TT_URL','TikTok URL'],['SOCIAL_YT_URL','YouTube URL']
+      ]]
+    ];
+    var boolKeys='PUBLIC_SIGNUP_ENABLED PAYMENTS_ENABLED MAINTENANCE_MODE HUNT_OWNER_AGENCY_ENABLED EMAIL_AUTH_ENABLED'.split(' ');
+    var numKeys='FREE_DAILY_CAP FREE_MONTHLY_CAP FREE_BURST_LIMIT BURST_WINDOW_HOURS PRO_MONTHLY_CAP PRO_BURST_LIMIT PRO_GOD_CAP AGENCY_GOD_CAP AGENCY_FAIR_USE_CAP DEFAULT_MAX_DEVICES REFERRAL_BONUS_UNLOCKS REFERRAL_CAP'.split(' ');
+    var allKeys=[];groups.forEach(function(g){g[1].forEach(function(x){allKeys.push(x[0])})});
+    var state={};allKeys.forEach(function(k){state[k]={was:String(d.config[k]==null?'':d.config[k]),editor:null}});
+    var wrap=card(r,'Runtime config');
+    n(wrap,'p','Limits set to 0 are not enforced. The V1.4 proposal (FREE 300 per month and 15 per rolling 12 hours, PRO 3,000 per month, AGENCY 200 GOD-TIER leads) is NOT active until you enter and save it here. Saving changes live server behaviour.','small muted');
+    var search=I(wrap,'Search settings by key or description','');
+    var container=n(wrap,'div',null,'stack');
+    var saveRow=n(wrap,'div',null,'row');
+    var status=n(saveRow,'span','','small muted');
+    var save=B(saveRow,'Save changes',function(){
+      var b={};allKeys.forEach(function(k){var st=state[k];if(st.editor){var v=st.editor();if(String(v)!==st.was)b[k]=v;}});
+      if(!Object.keys(b).length){RS.note(status,'No changes to save.');return;}
+      RS.busy(save,A('config',b).then(function(){RS.toast('Settings saved');RS.note(status,'Saved just now');config();},fail));
+    },'btn-primary');
+    function draw(filter){
+      container.textContent='';
+      groups.forEach(function(g){
+        var sec=n(container,'section',null,'card stack');
+        var shown=0;
+        g[1].forEach(function(pair){
+          var k=pair[0],help=pair[1];
+          if(filter && (k+' '+help).toLowerCase().indexOf(filter)<0)return;
+          shown++;
+          var st=state[k];
+          var row=n(sec,'div',null,'stack-sm');
+          var meta=(d.schema||[]).filter(function(x){return x.key===k})[0];
+          if(boolKeys.indexOf(k)>-1){
+            n(row,'span',k+' - '+help,'label');
+            var cur=st.editor?st.editor():st.was;
+            P(row,['on','off'],(cur==='true'||cur==='1')?'on':'off',function(x){st.editor=function(){return x==='on'?'true':'false'};RS.note(status,'Unsaved changes');});
+          }else{
+            var i=I(row,k+' - '+help,st.editor?st.editor():st.was);
+            if(numKeys.indexOf(k)>-1)i.inputMode='numeric';
+            (function(st,k,i,num){st.editor=function(){return num?+i.value:i.value};i.oninput=function(){RS.note(status,'Unsaved changes');};})(st,k,i,numKeys.indexOf(k)>-1);
+          }
+          if(meta)n(row,'span','Default '+JSON.stringify(meta.default)+' | allowed '+(Array.isArray(meta.allowed)?meta.allowed.join(' to '):meta.allowed)+(meta.requires_redeploy?' | redeploy needed':'')+(meta.owner_approval?' | owner approval required':''),'small muted');
+        });
+        if(!shown)sec.parentNode.removeChild(sec);else n(sec,'h3',g[0]);
+      });
+      if(!container.children.length)n(container,'p','No setting matches that search.');
+    }
+    search.oninput=function(){draw(search.value.trim().toLowerCase())};
+    draw('');
+  },fail);
+}
 function ops(){var r=clear('#t-p'),br=card(r,'Branches');RS.api.get('/api/branches/summary').then(function(d){d.branches.forEach(function(b){n(br,'strong',b.name);var st,split=I(br,'Commission %',b.commission_split_pct),cap=I(br,'Monthly lead cap','');P(br,['active','paused','suspended'],'',function(v){st=v});act(br,'Update branch','branches/update',function(){var o={branch_id:b.branch_id,commission_split_pct:+split.value};if(st)o.status=st;if(cap.value)o.monthly_lead_cap=+cap.value;return o})})},function(){n(br,'p','Sign in to the workspace as a manager to list branches.')});
-var pk=card(r,'Country packs');A('packs').then(function(d){d.packs.forEach(function(p){act(pk,'Delete '+p.slug,'packs/delete',{slug:p.slug},ops,1)});var t=I(pk,'Packs JSON array','',1);B(pk,'Upload packs',function(){var a;try{a=JSON.parse(t.value);if(!Array.isArray(a))throw 0}catch(e){return RS.toast('Paste a valid JSON array')}A('packs',{packs:a}).then(ops,fail)})},fail);
+var pk=card(r,'Country packs');A('packs').then(function(d){
+  n(pk,'p','Active packs: '+(d.active||0)+' | archived: '+(d.archived||0)+'. Archive is reversible and keeps the pack row and audit trail.','small muted');
+  d.packs.forEach(function(p){
+    var c=card(pk);
+    n(c,'strong',p.slug+' | '+(p.name||'')+' | '+p.status);
+    n(c,'p',[p.currency,p.dial_code,p.zone_count+' zones','coverage '+p.coverage_state,p.updated_at?'updated '+p.updated_at:''].filter(Boolean).join(' | '),'small muted');
+    if(p.status==='draft'){
+      n(c,'p','Draft: not served to workspaces until activated. ISO '+(p.iso||'unknown')+'.','small');
+      B(c,'Activate '+p.slug,function(b){RS.confirmDialog({title:'Activate '+p.slug+'?',body:'The pack becomes available to allowed workspaces and CLI sessions.'}).then(function(y){if(y)RS.busy(b,A('packs/activate',{slug:p.slug}).then(function(){RS.toast('Pack activated');ops()},fail))})},'btn-primary');
+    }else if(p.status==='archived'){
+      n(c,'p','Archived '+(p.archived_at||'')+' by '+(p.archived_by||'')+': '+(p.archive_reason||''),'small');
+      B(c,'Restore '+p.slug,function(b){RS.busy(b,A('packs/restore',{slug:p.slug}).then(function(){RS.toast('Pack restored');ops()},fail))},'btn-primary');
+    }else{
+      var reason=I(c,'Archive reason (required)','');
+      B(c,'Archive '+p.slug,function(b){
+        if(!reason.value.trim()){RS.toast('Enter a short reason before archiving.');reason.focus();return;}
+        A('packs/impact?slug='+encodeURIComponent(p.slug)).then(function(imp){
+          RS.confirmDialog({title:'Archive '+p.slug+'?',body:'Reason: '+reason.value+'\nUsers with this pack allowed: '+imp.impact.users_with_pack_allowed+' (all-country users: '+imp.impact.users_with_all_countries+'). '+imp.impact.note+' You can restore it later.'}).then(function(y){
+            if(!y)return;
+            RS.busy(b,A('packs/archive',{slug:p.slug,reason:reason.value}).then(function(){RS.toast('Pack archived');ops()},fail));
+          });
+        },fail);
+      });
+      var del=I(c,'Type the slug to confirm permanent delete','');
+      B(c,'Permanently delete '+p.slug,function(b){
+        if(del.value.trim()!==p.slug){RS.toast('Type '+p.slug+' in the field to confirm permanent delete, or use Archive.');return;}
+        RS.confirmDialog({title:'Permanently delete '+p.slug+'?',body:'This removes the row and cannot be undone. Archive is the safe option.'}).then(function(y){
+          if(y)RS.busy(b,A('packs/delete',{slug:p.slug,confirm_slug:del.value.trim()}).then(function(){RS.toast('Pack deleted');ops()},fail));
+        });
+      },'btn-danger');
+    }
+  });
+  var t=I(pk,'Packs JSON array','',1);B(pk,'Upload packs',function(){var a;try{a=JSON.parse(t.value);if(!Array.isArray(a))throw 0}catch(e){return RS.toast('Paste a valid JSON array')}A('packs',{packs:a}).then(function(res){RS.toast('Saved '+res.packs+' packs as drafts. Review, then activate.');ops()},fail)})},fail);
 var bc=card(r,'Discord broadcast'),m=I(bc,'Message','',1);act(bc,'Send broadcast','broadcast',function(){return{message:m.value}},null,1);act(card(r,'QA cleanup'),'Run QA cleanup','qa/cleanup',{},function(d){RS.toast('Removed '+JSON.stringify(d.removed))},1)}
 function jobs(){
   var r=clear('#t-j');
@@ -62,7 +168,12 @@ function jobs(){
     if(st)p.set('status',st);
     A('jobs?'+p).then(function(d){
       list.textContent='';
-      if(!d.jobs.length)n(list,'p','No jobs found.');
+      if(!d.jobs.length){
+        var empty=card(list);
+        n(empty,'strong',st?'No jobs match this status filter.':'No jobs have been recorded yet.');
+        n(empty,'p',st?'Clear the filter to see every job.':'Jobs appear here after a workspace runs discovery. If you expected a job, check provider diagnostics before assuming the job did not run.','small muted');
+        if(st)B(empty,'Show all jobs',function(){st='';loadJobs()});
+      }
       d.jobs.forEach(function(j){
         var c=card(list);
         n(c,'strong','#'+j.id+' | '+j.job_type+' | '+j.status+' | user '+j.user_id);
@@ -78,7 +189,11 @@ function jobs(){
             n(s,'h2','Job #'+x.job.id);
             n(s,'p',[x.job.job_type,x.job.status,x.job.query].filter(Boolean).join(' | '));
             n(s,'p','User '+x.job.user_id+' | provider '+(x.job.provider_used||'none'));
+            if(x.job.target_summary)n(s,'p','Target: '+x.job.target_summary.value+' per '+x.job.target_summary.scope+' | ceiling '+x.job.target_summary.max_intended+' | partitions '+x.job.target_summary.partitions,'small');
             if(x.job.error_summary)n(s,'p','Error: '+x.job.error_summary);
+            (x.job.partitions||[]).forEach(function(pt){
+              n(s,'p',[pt.partition_id,pt.state,'found '+pt.found,'candidates '+pt.candidates,pt.error].filter(Boolean).join(' | '),'small');
+            });
             (x.job.candidates||[]).forEach(function(c){
               n(s,'p',[c.business_name,c.website,c.audit_status,c.friction_score==null?'':c.friction_score].filter(Boolean).join(' | '));
             });
@@ -86,22 +201,43 @@ function jobs(){
           },fail));
         });
       });
-    },fail);
+    },function(e){
+      list.textContent='';
+      var er=card(list);
+      n(er,'strong','Jobs could not be loaded');
+      n(er,'p','The jobs API returned an error: '+e.message,'small');
+      n(er,'p','This is a request failure, not an empty job list. Retry, or check Diagnostics for database health.','small muted');
+    });
   }
   loadJobs();
 }
 function rules(){
   var r=clear('#t-r');
   A('rules').then(function(d){
-    var c=card(r,'Audit rules v'+d.version);
-    n(c,'p',d.note);
-    n(c,'p','Industry families: '+d.industries.map(function(i){return i.label;}).join(', '));
-    d.rules.forEach(function(x){
-      var l=n(c,'div',null,'leak');
-      n(l,'strong',x.id+' | '+x.name);
-      n(l,'span',[x.family,x.niche,x.severity,x.confidence,x.version].filter(Boolean).join(' | '));
-      if(x.evidence)n(l,'p',x.evidence);
-    });
+    var top=card(r,'Audit rules v'+d.version);
+    n(top,'p',d.note,'small secondary');
+    n(top,'p','Industry families: '+d.industries.map(function(i){return i.label;}).join(', '),'small');
+    var fam='',q=I(top,'Filter rules by id, name, family or niche','');
+    P(top,['','generic','niche'],'',function(v){fam=v;draw()});
+    var list=n(r,'div',null,'stack');
+    function draw(){
+      list.textContent='';
+      var needle=q.value.trim().toLowerCase();
+      var shown=d.rules.filter(function(x){if(fam&&x.family!==fam)return false;if(!needle)return true;return (x.id+' '+x.name+' '+x.niche+' '+x.family).toLowerCase().indexOf(needle)>-1});
+      if(!shown.length){n(list,'p','No rules match those filters.','small muted');return;}
+      shown.forEach(function(x){
+        var det=n(list,'details',null,'card stack-sm');
+        var sum=n(det,'summary');
+        n(sum,'strong',x.id+' - '+x.name);
+        n(sum,'span',' '+[x.family,x.niche,x.severity,x.confidence,'v'+(x.version||d.version)].filter(Boolean).join(' | '),'small muted');
+        n(det,'p','Evidence: '+(x.evidence||'-'),'small');
+        n(det,'p','Remediation: '+(x.remediation||'-'),'small');
+        if(x.applies_to)n(det,'p','Applies to: '+x.applies_to,'small');
+      });
+    }
+    q.onkeydown=function(e){if(e.key==='Enter')draw()};
+    q.oninput=function(){draw()};
+    draw();
   },fail);
   A('diagnostics').then(function(d){
     var c=card(r,'Providers');
@@ -111,15 +247,23 @@ function rules(){
     n(c,'p','Secret presence: '+Object.keys(d.secrets_present).map(function(k){return k+'='+(d.secrets_present[k]?'yes':'no');}).join(', '));
   },fail);
 }
+
 function diag(){
   var r=clear('#t-d');
   A('diagnostics').then(function(d){
     var c=card(r,'Diagnostics');
     n(c,'p','Version: '+(d.version||'unknown')+' | rules v'+d.rules_version+' | users '+d.users+' | leads '+d.leads);
-    n(c,'p','Runtime: '+Object.keys(d.runtime).map(function(k){return k+'='+(d.runtime[k]?'on':'off');}).join(', '));
+    n(c,'p','Runtime switches: '+Object.keys(d.runtime).filter(function(k){return typeof d.runtime[k]==='boolean'}).map(function(k){return k+'='+(d.runtime[k]?'on':'off')}).join(', '));
     n(c,'p','Jobs: '+(d.jobs||[]).map(function(j){return j.status+'='+j.total;}).join(', '));
     if(d.latest_failure)n(c,'p','Latest failure: job #'+d.latest_failure.id+' '+d.latest_failure.error_summary);
-    n(c,'p',d.note);
+    if(d.checks){
+      n(c,'h3','Configured vs verified');
+      Object.keys(d.checks).forEach(function(k){
+        var v=d.checks[k];
+        n(c,'p',k+' | configured: '+(v.configured?'yes':'no')+' | verified: '+(v.verified?'yes':'no')+' | '+v.status+' | '+(v.note||''),'small');
+      });
+    }
+    n(c,'p',d.note,'small muted');
   },fail);
   A('reports').then(function(d){
     var c=card(r,'Reports');
@@ -129,7 +273,162 @@ function diag(){
     n(c,'p',d.note);
   },fail);
 }
-var V={u:users,t:triage,c:config,p:ops,j:jobs,r:rules,d:diag,o:function(){A('overview').then(overview,fail)}};function go(v){RS.tabs.select($('#nav'),v);V[v]()}
+function devices(){
+  var r=clear('#t-e'),filter={status:''};
+  var top=card(r,'Devices and sessions');
+  var note=n(top,'p','','small muted');
+  P(top,['','active','revoked'],'',function(v){filter.status=v;load()});
+  var q=I(top,'Search email or device (press Enter)','');
+  q.onkeydown=function(e){if(e.key==='Enter')load()};
+  var list=n(r,'div',null,'stack');
+  function load(){
+    var p=new URLSearchParams({limit:'100'});
+    if(filter.status)p.set('status',filter.status);
+    if(q.value.trim())p.set('q',q.value.trim());
+    A('devices?'+p).then(function(d){
+      RS.note(note,'Active '+d.counts.active+' | revoked '+d.counts.revoked+' | pending codes '+d.counts.pending_device_codes+' | revoked session markers '+d.counts.revoked_session_markers+'. '+d.note);
+      list.textContent='';
+      if(!d.devices.length){n(list,'p','No devices match these filters.','small muted');return;}
+      d.devices.forEach(function(v){
+        var c=card(list);
+        n(c,'strong',(v.email||('user '+v.user_id))+' | '+(v.device_name||'unnamed')+' | '+(v.revoked_at?'revoked':'active'));
+        n(c,'p',[v.plan,v.account_status,'last seen '+(v.last_seen_at||'-'),v.revoked_at?'revoked '+v.revoked_at:''].filter(Boolean).join(' | '),'small muted');
+        n(c,'p','hash '+(v.device_hash||'-'),'small');
+        if(!v.revoked_at)act(c,'Kick device','devices/kick',{device_hash:v.device_hash},load,1);
+      });
+    },fail);
+  }
+  load();
+}
+function providers(){
+  var r=clear('#t-f');
+  A('providers').then(function(d){
+    var c=card(r,'Discovery providers');
+    n(c,'p',d.note,'small muted');
+    d.providers.forEach(function(p){
+      var box=card(c);
+      n(box,'strong',p.label+' | '+(p.free?'free':(p.configured?'configured':'not configured'))+' | verified '+(p.verified?'yes':'no'));
+      n(box,'p',[p.check.status,p.check.note].filter(Boolean).join(' | '),'small muted');
+      if(p.recent)n(box,'p','Stored attempts: '+p.recent.attempts+' | ok '+p.recent.ok+' | empty '+p.recent.empty+' | errors '+p.recent.errors+' | skipped '+p.recent.skipped+(p.recent.last_success_at?' | last success '+p.recent.last_success_at:'')+(p.recent.last_error?' | last error '+p.recent.last_error+' at '+(p.recent.last_error_at||''):''),'small');
+    });
+    var s=card(r,'Diagnostic checks');
+    Object.keys(d.checks).forEach(function(k){var v=d.checks[k];n(s,'p',k+' | configured '+(v.configured?'yes':'no')+' | verified '+(v.verified?'yes':'no')+' | '+v.status,'small');});
+  },fail);
+}
+function taxonomy(){
+  var r=clear('#t-y');
+  A('taxonomy').then(function(d){
+    var top=card(r,'Niche taxonomy v'+d.version);
+    n(top,'p',d.note,'small muted');
+    var list=n(r,'div',null,'stack');
+    d.industries.forEach(function(x){
+      var c=card(list);
+      n(c,'strong',x.label+' | '+x.niche_rules.length+' niche rules');
+      n(c,'p','Sample keywords: '+x.keywords.slice(0,14).join(', '),'small muted');
+      n(c,'p','Rules: '+x.niche_rules.map(function(z){return z.id+' - '+z.name;}).join(', '),'small');
+    });
+  },fail);
+}
+function usage(){
+  var r=clear('#t-q');
+  var top=card(r,'Usage and entitlements');
+  var note=n(top,'p','','small muted');
+  var list=n(r,'div',null,'stack');
+  B(top,'Refresh',load);
+  var form=card(r,'Adjust usage with audit event');
+  n(form,'p','Positive adds usage, negative removes it. One ledger row is written and the daily and monthly counters for the current UTC windows move together. Actor and reason are logged.','small muted');
+  var fe=I(form,'Account email',''),fq=I(form,'Quantity (for example -5)',''),fr=I(form,'Reason (required)','');
+  B(form,'Apply adjustment',function(b){
+    if(!fe.value.trim()||!fq.value||!fr.value.trim()){RS.toast('Email, quantity and reason are required.');return;}
+    RS.confirmDialog({title:'Adjust usage for '+fe.value.trim()+'?',body:'Quantity '+fq.value+'. Reason: '+fr.value.trim()}).then(function(y){
+      if(!y)return;
+      RS.busy(b,A('usage/adjust',{email:fe.value.trim(),quantity:+fq.value,reason:fr.value.trim()}).then(function(d){RS.toast('Adjusted by '+d.quantity);load();},fail));
+    });
+  },'btn-primary');
+  function load(){
+    A('usage?limit=200').then(function(d){
+      RS.note(note,'Month '+d.month+' | counter total '+d.totals.counter_monthly+' | ledger total '+d.totals.ledger_monthly+' | matched '+d.totals.matched+' | mismatch '+d.totals.mismatch+'. '+d.note);
+      list.textContent='';
+      if(!d.users.length){n(list,'p','No users yet.','small muted');return;}
+      d.users.forEach(function(u){
+        var c=card(list);
+        n(c,'strong',u.email+' | '+u.plan+' | '+(u.matched===false?'MISMATCH':u.matched===true?'matched':'ledger unavailable'));
+        n(c,'p','Month counter '+u.counter_monthly+' vs ledger '+u.ledger_monthly+' (delta '+u.delta_monthly+') | Day counter '+u.counter_daily+' vs ledger '+u.ledger_daily+' (delta '+u.delta_daily+')','small');
+        n(c,'p',['monthly cap '+(u.monthly_limit==null?'none':u.monthly_limit),'daily cap '+(u.daily_limit==null?'none':u.daily_limit),'burst '+(u.burst_limit==null?'off':u.burst_limit),'GOD '+u.god_used+'/'+(u.god_limit<0?'unlimited':u.god_limit)].join(' | '),'small muted');
+      });
+    },fail);
+  }
+  load();
+}
+function billing(){
+  var r=clear('#t-b');
+  A('billing').then(function(d){
+    var top=card(r,'Billing and payments');
+    n(top,'p',['PRO price '+d.prices.PRO,'AGENCY price '+d.prices.AGENCY,'manual payments '+(d.payments_enabled?'on':'off'),'gateway '+d.gateway,'checkout URL '+(d.checkout_url_configured?'configured':'not set')].join(' | '),'small');
+    n(top,'p',d.note,'small muted');
+    n(top,'p','Rails: '+d.payment_rails.map(function(x){return x.name+' '+(x.configured?'configured':'not configured');}).join(', '),'small');
+    var pay=card(r,'Payments');
+    if(!d.payments.length)n(pay,'p','No payment records.','small muted');
+    d.payments.forEach(function(x){n(pay,'p',[x.id,x.email||('user '+x.user_id),x.provider,x.trx_id,x.amount,x.plan_requested,x.status,x.created_at].filter(Boolean).join(' | '),'small');});
+    var req=card(r,'Upgrade requests');
+    if(!d.requests.length)n(req,'p','No upgrade requests.','small muted');
+    d.requests.forEach(function(x){n(req,'p',[x.id,x.email||('user '+x.user_id),x.requested_plan||x.plan,x.method,x.transaction_id,x.status,x.created_at].filter(Boolean).join(' | '),'small');});
+  },fail);
+}
+function security(){
+  var r=clear('#t-s');
+  A('security?limit=100').then(function(d){
+    var top=card(r,'Security overview');
+    n(top,'p','Failed admin auth 24h: '+d.stats.failed_admin_last_24h+' | admin events 24h: '+d.stats.admin_events_last_24h+' | suspended users: '+d.stats.suspended_users+' | active devices: '+d.stats.active_devices+' | revoked devices: '+d.stats.revoked_devices,'small');
+    n(top,'p',d.note,'small muted');
+    var list=card(r,'Admin and security events');
+    if(!d.events.length)n(list,'p','No matching events.','small muted');
+    d.events.forEach(function(v){n(list,'div',[v.created_at,v.kind,v.actor,v.action,v.detail].filter(Boolean).join(' | '),'leak');});
+  },fail);
+}
+function dataops(){
+  var r=clear('#t-x');
+  function load(){
+    A('data-ops/summary').then(function(d){
+      r.textContent='';
+      var top=card(r,'Data operations');
+      n(top,'p',d.note,'small muted');
+      var c=card(r,'Row counts');
+      Object.keys(d.counts).forEach(function(k){n(c,'p',k+': '+(d.counts[k]==null?'unavailable':d.counts[k]),'small');});
+      n(c,'p','Cleanup candidates: expired tokens '+d.cleanup.expired_auth_tokens+' | expired device codes '+d.cleanup.expired_device_codes+' | old revoked sessions '+d.cleanup.expired_revoked_sessions,'small');
+      act(top,'Purge expired auth and session rows','data-ops/purge-expired',{},function(res){RS.toast('Removed '+JSON.stringify(res.removed));load();},1);
+      var p=card(r,'Retention notes');
+      Object.keys(d.retention).forEach(function(k){n(p,'p',k+': '+d.retention[k],'small');});
+      var ex=card(r,'Export account data (access request)');
+      var ee=I(ex,'Account email','');
+      B(ex,'Export bundle',function(b){
+        if(!ee.value.trim()){RS.toast('Enter an account email.');return;}
+        RS.busy(b,A('data-ops/export-user',{email:ee.value.trim()}).then(function(res){
+          var s=clear('#sheet');B(s,'Close',function(){s.classList.remove('is-open')});n(s,'h2','Export for '+res.bundle.user.email);
+          n(s,'p',['leads '+(res.bundle.leads||[]).length,'dnc '+(res.bundle.dnc_list||[]).length,'jobs '+(res.bundle.jobs||[]).length,'ledger '+(res.bundle.usage_ledger||[]).length,'payments '+(res.bundle.payments||[]).length,'events '+(res.bundle.events||[]).length].join(' | '),'small');
+          n(s,'p',res.note,'small muted');
+          B(s,'Copy JSON',function(bb){RS.copyText(JSON.stringify(res.bundle),bb)});
+          var pre=n(s,'pre','','small');pre.textContent=JSON.stringify(res.bundle,null,2);
+          s.classList.add('is-open');
+        },fail));
+      });
+      var del=card(r,'Delete account data (privacy deletion, irreversible)');
+      n(del,'p','Removes active D1 rows for the account. Cloudflare backups, provider copies and customer webhook deliveries are not removed here. Record the request and complete the backup step in the runbook.','small muted');
+      var de=I(del,'Account email to delete',''),dc=I(del,'Type the email again to confirm',''),dr=I(del,'Reason (required)','');
+      B(del,'Delete account data',function(b){
+        if(!de.value.trim()||dc.value.trim().toLowerCase()!==de.value.trim().toLowerCase()||!dr.value.trim()){RS.toast('Email, matching confirmation and reason are required.');return;}
+        RS.confirmDialog({title:'Delete all active data for '+de.value.trim()+'?',body:'This cannot be undone in D1. Reason: '+dr.value.trim()}).then(function(y){
+          if(!y)return;
+          RS.confirmDialog({title:'Confirm irreversible delete',body:'The account and its leads, DNC, jobs, ledger, devices and tokens will be removed. Cloud backups are not removed here.',action:'Delete now'}).then(function(y2){
+            if(y2)RS.busy(b,A('data-ops/delete-user',{email:de.value.trim(),confirm_email:dc.value.trim(),reason:dr.value.trim()}).then(function(res){RS.toast('Deleted '+res.email);load();},fail));
+          });
+        });
+      },'btn-danger');
+    },fail);
+  }
+  load();
+}
+var V={u:users,t:triage,c:config,p:ops,j:jobs,r:rules,d:diag,e:devices,f:providers,y:taxonomy,q:usage,b:billing,s:security,x:dataops,o:function(){A('overview').then(overview,fail)}};function go(v){RS.note($('#err'),'');RS.tabs.select($('#nav'),v);if(V[v])V[v]()}
 RS.tabs($('#nav'),go);function locked(){document.querySelectorAll('#deck section').forEach(function(x){x.textContent=''});$('#deck').hidden=true;$('#gate').hidden=false;$('#pill').textContent='LOCKED';$('#pill').className='badge';$('#secret').value=''}
 function unlocked(){RS.note($('#err'),'');$('#gate').hidden=true;$('#deck').hidden=false;$('#pill').textContent='UNLOCKED';$('#pill').className='badge ok';go('o')}
 $('#gate').onsubmit=function(e){e.preventDefault();RS.note($('#err'),'');var pass=$('#secret').value;if(!pass)return RS.note($('#err'),'Enter the owner passphrase.');RS.busy(e.target.querySelector('button'),RS.api.post('/api/admin/unlock',{secret:pass}).then(function(){$('#secret').value='';unlocked()},function(x){$('#secret').value='';fail(x)}))};
