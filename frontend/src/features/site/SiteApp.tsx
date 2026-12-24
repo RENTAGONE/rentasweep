@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, RouterProvider, useRouter } from "../../router.tsx";
-import { SITE_BASE } from "../../router.tsx";
+import { SITE_BASE, appHref } from "../../router.tsx";
 import { SessionProvider, useSession } from "../../state/session.tsx";
 import { ToastProvider } from "../../state/toast.tsx";
 import { getHealth } from "../../api/endpoints.ts";
@@ -9,7 +9,7 @@ import { SiteShell } from "./SiteShell.tsx";
 import { Landing } from "./Landing.tsx";
 import { HowItWorks, Pricing, Product } from "./Pages.tsx";
 import { Device, Login, Logout, Signup, Verify } from "./Auth.tsx";
-import { CHANGELOG, PRIVACY, TERMS } from "./content.ts";
+import { CHANGELOG, COOKIES, PRIVACY, REFUND, TERMS } from "./content.ts";
 import type { Block, Part } from "./content.ts";
 
 function Parts({ parts, support }: { parts: Part[]; support: string }) {
@@ -153,10 +153,15 @@ function Simple({ title, children }: { title: string; children: React.ReactNode 
 
 function Routes() {
   const { loc } = useRouter();
-  const { config } = useSession();
+  const { config, status } = useSession();
   const support = config?.support_email || "support@rentasweep.com";
+  // Owner-locked first-entry rule: a signed-in visitor who opens the public
+  // landing page goes straight to the workspace, not back through marketing.
+  useEffect(() => {
+    if (status === "authed" && loc.path === "/") window.location.replace(appHref("/overview"));
+  }, [status, loc.path]);
   switch (loc.path) {
-    case "/": return <Landing />;
+    case "/": return status === "authed" ? null : <Landing />;
     case "/product": return <Product />;
     case "/how-it-works": return <HowItWorks />;
     case "/pricing": return <Pricing />;
@@ -171,6 +176,8 @@ function Routes() {
     case "/status": return <Status />;
     case "/privacy": return <Legal doc={PRIVACY} />;
     case "/terms": return <Legal doc={TERMS} />;
+    case "/refund": return <Legal doc={REFUND} />;
+    case "/cookies": return <Legal doc={COOKIES} />;
     case "/offline":
       return <Simple title="You are offline"><p>Reconnect, then reload this page.</p></Simple>;
     case "/500":
@@ -194,7 +201,7 @@ function Frame() {
   const { loc } = useRouter();
   // Focus the main region and set the title on navigation so keyboard and screen-reader users land at the new page.
   useEffect(() => {
-    const titles: Record<string, string> = { "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service" };
+    const titles: Record<string, string> = { "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service", "/refund": "Refund policy", "/cookies": "Cookie policy" };
     const t = titles[loc.path] || "Page not found";
     document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
