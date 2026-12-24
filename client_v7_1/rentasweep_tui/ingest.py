@@ -189,6 +189,28 @@ def fetch_job(api, email, secret, job_id, nonce=canon.new_nonce, now=canon.iso_n
     return api.get("/api/discovery/jobs/%d" % int(job_id), {k: str(v) for k, v in params.items()})
 
 
+def post_signed(api, email, secret, path, body=None, nonce=canon.new_nonce, now=canon.iso_now):
+    """POST a body signed with the device HMAC. Used for discovery job actions."""
+    data = dict(body or {})
+    data.update({"email": email, "timestamp": now(), "nonce": nonce()})
+    data["signature"] = canon.sign_body(data, secret)
+    return api.post(path, data)
+
+
+def job_action(api, email, secret, job_id, action, partition_ids=None, max_units=None):
+    body = {}
+    if partition_ids:
+        body["partition_ids"] = list(partition_ids)
+    if max_units:
+        body["max_units"] = int(max_units)
+    return post_signed(api, email, secret, "/api/discovery/jobs/%d/%s" % (int(job_id), action), body)
+
+
+def start_server_discovery(api, email, secret, payload):
+    """Start or queue a discovery plan through the shared web/CLI Worker pipeline."""
+    return post_signed(api, email, secret, "/api/discovery/jobs", payload)
+
+
 def server_view(row):
     """Normalize one GET /api/leads row into the fields the UI shows."""
     def as_text(value):
