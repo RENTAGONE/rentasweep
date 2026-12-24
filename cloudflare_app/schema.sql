@@ -188,7 +188,11 @@ CREATE TABLE IF NOT EXISTS country_packs (
   currency TEXT,
   dial_code TEXT,
   pack_json TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  archived_at TEXT,
+  archived_by TEXT,
+  archive_reason TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_packs_name ON country_packs(name);
 CREATE INDEX IF NOT EXISTS idx_packs_updated ON country_packs(updated_at);
@@ -291,3 +295,20 @@ CREATE TABLE IF NOT EXISTS referrals (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_user_id, created_at);
+
+-- V1.4 usage ledger: one row per billable event, idempotent by key.
+CREATE TABLE IF NOT EXISTS usage_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  branch_id INTEGER,
+  event_type TEXT NOT NULL,
+  meter TEXT NOT NULL DEFAULT 'accepted_unique_leads',
+  quantity INTEGER NOT NULL DEFAULT 1,
+  lead_id INTEGER,
+  job_id INTEGER,
+  idempotency_key TEXT,
+  meta_json TEXT DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_ledger_idem ON usage_ledger(idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_usage_ledger_user_time ON usage_ledger(user_id, meter, created_at);
