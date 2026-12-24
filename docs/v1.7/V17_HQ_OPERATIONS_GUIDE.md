@@ -67,3 +67,7 @@ Privileged admin actions write to the events table with actor, action, target, t
 - Billing tab is read-only; payment approvals stay in Triage.
 - Adjustment removes drift but two records (counters and ledger) remain by design; collapsing to one authority is Phase 1.1.
 - Browser run recorded two benign console noise classes: `/favicon.ico` 404 on dev server and a pre-gate `/api/admin/config` 403 probe. The console works after unlocking; no page errors occurred.
+
+## Completion update (2026-12-23)
+
+HQ rules display the Part 6.9 read-only fallback assessment and limitation. HQ taxonomy supports lifecycle transitions, impact preview, history and rollback with audit events. Pack lists include provenance, validation and coverage fields. Full config dependency review remains an owner gate.
