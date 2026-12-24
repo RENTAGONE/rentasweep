@@ -39,7 +39,8 @@ The exact data depends on the features used. This list matches the current D1 sc
 - Lead records saved by a customer: business name, category or niche, country, zone, website and domain, public business phone and email where available, social profiles, rating and review count, public audit findings, friction score and evidence references, technical observations from public pages, customer pipeline status, notes, deal value, tags, follow-up fields, outreach links and Proof Card view count and last viewed time.
 - Audit target URLs and technical facts fetched from public pages needed to produce an audit.
 - Do Not Contact entries: normalized domain, phone number, reason and timestamp.
-- Workspace configuration, saved views and preferences. Saved views and theme live in browser local storage, not in our database.
+- Workspace configuration, saved views, saved discovery locations and preferences. Named saved locations store the location name, raw place text, country code, latitude, longitude and radius in D1. Saved views and theme live in browser local storage, not in our database.
+- Optional customer-supplied discovery provider keys (BYOK): the provider name, an encrypted key value, a masked display value and timestamps. The full key is never returned to the browser or written to audit events. The key is sent only to the selected provider when the customer runs discovery.
 
 ### Payments and billing data
 - Payment records: user reference, provider or rail label, transaction reference, amount, requested plan, status, reviewer note and timestamps.
