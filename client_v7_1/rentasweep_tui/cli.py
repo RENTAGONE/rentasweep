@@ -96,6 +96,17 @@ def _common(parser, suppress):
     parser.add_argument("--yes", action="store_true", default=f, help="accept defaults, no prompts")
 
 
+def _add_sweep_args(parser):
+    parser.add_argument("--country", help="pack slug, ISO alpha-2 code or country name")
+    parser.add_argument("--zone", help="pack zone name or any free text area")
+    parser.add_argument("--place", "--city", dest="place", help="custom area, no country needed")
+    parser.add_argument("--niche", help="free text niche")
+    parser.add_argument("--limit", type=int, help="leads to scan, default 25")
+    parser.add_argument("--deep", action="store_true", help="read more result pages")
+    parser.add_argument("--mode", choices=["auto", "free", "serp"], default="auto", help="discovery mode, default auto")
+    parser.add_argument("--free", action="store_true", help="Free Mode through DuckDuckGo, no key needed")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="rentasweep", description="RentaSweep terminal client")
     p.add_argument("--version", action="store_true", help="print the version")
@@ -103,18 +114,30 @@ def build_parser():
     _common(p, False)
     sub = p.add_subparsers(dest="command")
     for name, text in (("login", "pair this device"), ("status", "account and quota"),
-                       ("logout", "forget this device")):
+                       ("logout", "forget this device"), ("packs", "list packs unlocked for this account"),
+                       ("version", "print the client version"), ("diagnostics", "check the whole chain")):
         _common(sub.add_parser(name, help=text), True)
     sw = sub.add_parser("sweep", help="scan an area for a niche")
     _common(sw, True)
-    sw.add_argument("--country", help="pack slug, ISO alpha-2 code or country name")
-    sw.add_argument("--zone", help="pack zone name or any free text area")
-    sw.add_argument("--place", "--city", dest="place", help="custom area, no country needed")
-    sw.add_argument("--niche", help="free text niche")
-    sw.add_argument("--limit", type=int, help="leads to scan, default 25")
-    sw.add_argument("--deep", action="store_true", help="read more result pages")
-    sw.add_argument("--mode", choices=["auto", "free", "serp"], default="auto", help="discovery mode, default auto")
-    sw.add_argument("--free", action="store_true", help="Free Mode through DuckDuckGo, no key needed")
+    _add_sweep_args(sw)
+    dv = sub.add_parser("discover", help="discover leads for an area and niche (alias of sweep)")
+    _common(dv, True)
+    _add_sweep_args(dv)
+    cfg = sub.add_parser("config", help="show or change non-secret local settings")
+    _common(cfg, True)
+    cfg.add_argument("--set", dest="set_values", nargs=2, action="append", metavar=("KEY", "VALUE"), help="set one allowed setting, repeatable")
+    jb = sub.add_parser("jobs", help="list discovery jobs or show one job")
+    _common(jb, True)
+    jb.add_argument("--id", type=int, help="show one discovery job by id")
+    jb.add_argument("--limit", type=int, default=10, help="most jobs to list, up to 20")
+    au = sub.add_parser("audits", help="audit one public website without a session")
+    _common(au, True)
+    au.add_argument("--url", required=True, help="public website URL to audit")
+    au.add_argument("--niche")
+    au.add_argument("--city")
+    au.add_argument("--country")
+    au.add_argument("--phone")
+    au.add_argument("--name")
     sy = sub.add_parser("sync", help="send queued leads")
     _common(sy, True)
     sy.add_argument("--limit", type=int, default=100, help="most leads to send, up to 100")
@@ -134,6 +157,10 @@ def build_parser():
     _common(ex, True)
     ex.add_argument("--format", choices=["csv", "xlsx", "json"], default="csv")
     ex.add_argument("--out", default=None)
+    pl = sub.add_parser("plan", help="preview or run a saved discovery plan")
+    _common(pl, True)
+    pl.add_argument("--file", required=True, help="plan JSON file exported from the workspace")
+    pl.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate and print partitions only")
     return p
 
 
@@ -250,7 +277,13 @@ def ensure_ready(app, need_session=True):
     problem = connect(app)
     if problem:
         return fail(app, problem)
-    if app.demo or not app.account:
+    if app.demo:
+        # Demo mode is a local simulator. It must not run the pairing flow (or
+        # print PAIR THIS DEVICE) on every command.
+        app.email = demo.DEMO_EMAIL
+        app.plan = "PRO"
+        app.device_id = demo_device(app)
+    elif not app.account:
         try:
             pair(app)
         except ApiError as err:
@@ -364,7 +397,7 @@ def params_from_flags(app):
     elif getattr(a, "zone", None):
         place = geo.geocode_custom(a.zone, app.packs, places)
     if not place:
-        return None, "Could not place that area offline. Give coordinates, for example --place \"51.52,-0.15\"."
+        return None, "No saved place or unlocked pack zone matches that area. Enter coordinates, for example --place \"51.52,-0.15\", or choose a country pack."
     app.last_command = None
     from .wizard import command_string
     app.last_command = command_string(place, niche, batch, pack)
@@ -374,6 +407,202 @@ def params_from_flags(app):
 def Params_(niche, coords, batch, place):
     from .engine import Params
     return Params(niche=niche, coords=coords, batch=batch, place=place)
+
+
+MAX_PLAN_PARTITIONS = 12
+MAX_PLAN_TARGET = 1000
+PLAN_SCOPES = ("job_total_unique", "per_location", "per_niche", "per_location_niche")
+
+
+def _plan_iso(packs, value):
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if len(raw) == 2 and raw.isalpha():
+        return raw.upper()
+    pack = geo.find_pack(packs, raw)
+    return geo.pack_iso(pack) if pack else ""
+
+
+def _resolve_plan_place(app, location, saved):
+    """Resolve one plan location to a place dict. Returns (place, error text)."""
+    if isinstance(location, dict):
+        raw = str(location.get("raw_input") or location.get("name") or location.get("label") or "").strip()
+        country = str(location.get("country_code") or location.get("country") or "").strip()
+    else:
+        raw, country = str(location or "").strip(), ""
+    wanted = _plan_iso(app.packs, country)
+    if raw and geo.parse_coords(raw):
+        place = geo.geocode_custom(raw, app.packs, saved)
+        if place:
+            return place, None
+    pack = geo.find_pack(app.packs, country) if country else None
+    if country and not pack:
+        return None, "No unlocked country pack matches %s. Load the pack or change the plan." % country
+    if pack is not None:
+        if raw:
+            zone = geo.find_zone(pack, raw)
+            if zone:
+                return geo.zone_place(pack, zone), None
+            place = geo.geocode_custom(raw, [pack], saved)
+            if place:
+                return place, None
+            return None, "Location \"%s\" was not found in the %s pack. Pick a listed zone or use coordinates." % (raw, geo.pack_label(pack))
+        zone = (pack.get("zones") or [None])[0]
+        if zone:
+            return geo.zone_place(pack, zone), None
+        center = geo.parse_coords(pack.get("center") or "")
+        if center:
+            synthetic = {"number": 0, "name": str(pack.get("city") or geo.pack_label(pack)),
+                         "coords": geo.coords_text(center[0], center[1], pack.get("maps_zoom") or "12z"),
+                         "city": pack.get("city", ""), "tier": "Tier-1"}
+            return geo.zone_place(pack, synthetic), None
+        return None, "The %s pack has no zone or center coordinates." % geo.pack_label(pack)
+    if not raw:
+        return None, "A location needs a place name, a country pack or coordinates."
+    place = geo.geocode_custom(raw, app.packs, saved)
+    if not place:
+        return None, "No unlocked pack zone or saved place matches \"%s\". Use coordinates as lat,lng in the plan." % raw
+    if wanted and place.get("iso") and str(place["iso"]).upper() != wanted:
+        return None, "Location \"%s\" resolves to %s, not %s." % (raw, place["iso"], wanted)
+    return place, None
+
+
+def build_plan_units(app, plan):
+    """Turn a saved workspace plan into ordered location x niche work units."""
+    if not isinstance(plan, dict):
+        raise ValueError("plan must be a JSON object")
+    target = plan.get("target") if isinstance(plan.get("target"), dict) else {}
+    scope = str(target.get("scope") or "job_total_unique").strip()
+    if scope not in PLAN_SCOPES:
+        raise ValueError("target.scope must be job_total_unique, per_location, per_niche or per_location_niche")
+    try:
+        value = int(target.get("value", 10))
+    except (TypeError, ValueError):
+        raise ValueError("target.value must be a whole number")
+    if value < 1 or value > MAX_PLAN_TARGET:
+        raise ValueError("target.value must be from 1 to %d" % MAX_PLAN_TARGET)
+    niches = []
+    for item in plan.get("niches") or []:
+        if isinstance(item, dict):
+            phrase = item.get("phrase") or item.get("custom_phrase") or item.get("name") or str(item.get("taxonomy_id") or "").replace("_", " ")
+        else:
+            phrase = item
+        text = str(phrase or "").strip()
+        if text and text.lower() not in [n.lower() for n in niches]:
+            niches.append(text)
+    if not niches:
+        raise ValueError("The plan needs at least one niche.")
+    locations = list(plan.get("locations") or [])
+    if not locations:
+        locations = [{"raw_input": "", "country_code": str(c), "type": "country"} for c in (plan.get("countries") or [])]
+    if not locations:
+        raise ValueError("The plan needs at least one location or country.")
+    saved = geo.load_custom_places(geo.custom_places_path(app.env))
+    resolved = []
+    for item in locations:
+        place, problem = _resolve_plan_place(app, item, saved)
+        if problem:
+            raise ValueError(problem)
+        if isinstance(item, dict):
+            label = str(item.get("raw_input") or item.get("name") or "").strip()
+            code = item.get("country_code") or item.get("country") or ""
+        else:
+            label, code = str(item or "").strip(), ""
+        resolved.append({"place": place, "label": label or place.get("name", ""),
+                         "country": _plan_iso(app.packs, code) or place.get("iso") or ""})
+    units = []
+    loc_count, niche_count = len(resolved), len(niches)
+    for loc in resolved:
+        for niche in niches:
+            units.append({"location": loc["label"], "country": loc["country"], "niche": niche,
+                          "coords": loc["place"].get("coords", ""), "place": loc["place"],
+                          "query": niche + " in " + loc["label"], "batch": min(100, value)})
+    if len(units) > MAX_PLAN_PARTITIONS:
+        raise ValueError("This plan has %d location x niche partitions; the limit is %d." % (len(units), MAX_PLAN_PARTITIONS))
+    for unit in units:
+        if scope == "per_location":
+            unit["batch"] = min(100, max(1, (value + niche_count - 1) // niche_count))
+        elif scope == "per_niche":
+            unit["batch"] = min(100, max(1, (value + loc_count - 1) // loc_count))
+    return units, scope, value
+
+
+def cmd_plan(app):
+    code = ensure_ready(app)
+    if code:
+        return code
+    path = getattr(app.args, "file", None)
+    if not path:
+        return fail(app, "--file is required", 2)
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            raw = handle.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("plan file is larger than 1 MB")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("plan file must contain a JSON object")
+        plan = data.get("plan") if isinstance(data.get("plan"), dict) else data.get("normalized_plan") if isinstance(data.get("normalized_plan"), dict) else data
+        units, scope, target = build_plan_units(app, plan)
+    except (OSError, ValueError) as err:
+        return fail(app, "Invalid plan: " + str(err), 2)
+    dry = bool(getattr(app.args, "dry_run", False))
+    preview = [{"location": u["location"], "country": u["country"], "niche": u["niche"], "query": u["query"],
+                "coords": u["coords"], "batch": u["batch"]} for u in units]
+    if dry:
+        if getattr(app.args, "json", False):
+            emit(app, {"ok": True, "dry_run": True, "scope": scope, "target": target, "partitions": preview})
+        else:
+            app.ui.header(app.header_info())
+            app.ui.rule("PLAN PREVIEW")
+            app.ui.say("Scope: %s | target: %d | partitions: %d" % (scope, target, len(units)), "rs.text")
+            for item in preview:
+                app.ui.say("  %s | %s | batch %d | %s" % (item["location"], item["niche"], item["batch"], item["coords"]), "rs.subtle")
+        return 0
+    if not app.auto and not app.ui.can_prompt:
+        return fail(app, "plan needs --yes when there is no terminal", 2)
+    if not app.auto and app.ui.can_prompt:
+        if not app.ui.ask_confirm("Run %d partitions for up to %d leads?" % (len(units), target), True):
+            return 1
+    provider = provider_for(app)
+    if provider is None:
+        return fail(app, "SerpApi Mode needs a SERP key. Pass --serp-key, set SERPAPI_KEY or use --free.")
+    auditor = (lambda url: demo.demo_audit(url, 0.02 if app.auto else 0.18)) if app.demo else audit_site
+    if not getattr(app.args, "json", False):
+        app.ui.header(app.header_info())
+        app.ui.rule("PLAN RUN")
+    engine = Engine(app.api, app.email, app.secret, app.store, provider, auditor, app.ui, sleep=app.sleep)
+    totals = {"scanned": 0, "synced": 0, "skipped_dnc": 0, "god_tier": 0, "duplicates": 0}
+    results = []
+    error = None
+    for unit in units:
+        batch = unit["batch"]
+        if scope == "job_total_unique":
+            remaining = target - totals["scanned"]
+            if remaining <= 0:
+                break
+            batch = max(1, min(100, remaining))
+        params = Params_(unit["niche"], unit["coords"], batch, unit["place"])
+        stats = engine.run(params)
+        stats.pop("rows", None)
+        for key in totals:
+            totals[key] += int(stats.get(key) or 0)
+        error = engine.error
+        results.append({"location": unit["location"], "country": unit["country"], "niche": unit["niche"],
+                        "batch": batch, "stats": stats, "error": str(error) if error else ""})
+        if error:
+            break
+    app.last_command = "rentasweep plan --file " + shlex.quote(str(path))
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": error is None, "scope": scope, "target": target, "partitions": results,
+                   "totals": totals, "error": str(error) if error else ""})
+    else:
+        app.ui.summary(totals)
+        app.ui.info("Partitions run: %d of %d" % (len(results), len(units)))
+        if error:
+            app.ui.error(str(error))
+    return 1 if error else 0
 
 
 def cmd_sweep(app):
@@ -415,21 +644,191 @@ def cmd_login(app):
     return 0
 
 
+def cmd_version(app):
+    brand = getattr(app.ui, "brand", DEFAULT_BRAND)
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": True, "name": "rentasweep", "version": __version__, "runtime": "python"})
+    else:
+        app.ui.say("%s CLI %s (python)" % (brand, __version__))
+    return 0
+
+
+def cmd_packs(app):
+    code = ensure_ready(app)
+    if code:
+        return code
+    packs = list(app.packs or [])
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": True, "email": app.email, "plan": app.plan, "count": len(packs), "packs": packs})
+        return 0
+    app.ui.header(app.header_info())
+    if not packs:
+        app.ui.info("No packs are unlocked for this account. Use the workspace or ask the owner to enable a country pack.")
+        return 0
+    for pack in packs:
+        name = pack.get("name") or pack.get("slug") or "pack"
+        slug = pack.get("slug") or ""
+        zones = pack.get("zone_count") if pack.get("zone_count") is not None else len(pack.get("zones") or [])
+        app.ui.say("%-18s %-28s %s zones" % (slug, name, zones if zones is not None else "-"))
+    app.ui.info("%d packs unlocked" % len(packs))
+    return 0
+
+
+CONFIG_ALLOWED = {
+    "min_rating": ("float", 1.0, 5.0),
+    "min_reviews": ("int", 0, 100000),
+    "page_limit": ("int", 1, 100),
+    "pages_per_query": ("int", 1, 10),
+    "target_quota": ("int", 1, 500),
+    "backend_url": ("url", None, None),
+}
+
+
+def _safe_config(config):
+    safe = {}
+    for key, value in config.items():
+        low = str(key).lower()
+        if any(word in low for word in ("secret", "token", "password", "api_key", "apikey", "license")):
+            continue
+        if key in CONFIG_ALLOWED or key in ("schema_version", "brand", "model", "language"):
+            safe[key] = value
+    return safe
+
+
+def cmd_config(app):
+    path = app.config_path
+    changes = getattr(app.args, "set_values", None) or []
+    if changes:
+        raw = settings.read_json(path)
+        for key, value in changes:
+            spec = CONFIG_ALLOWED.get(key)
+            if not spec:
+                return fail(app, "Unknown or secret setting: %s. Allowed: %s." % (key, ", ".join(sorted(CONFIG_ALLOWED))), 2)
+            kind, low, high = spec
+            text = str(value).strip()
+            if kind == "url":
+                if not settings.valid_url(text):
+                    return fail(app, "%s must start with http:// or https://" % key, 2)
+                parsed = text.rstrip("/")
+            elif kind == "int":
+                try:
+                    parsed = int(text)
+                except ValueError:
+                    return fail(app, "%s must be a whole number" % key, 2)
+                if parsed < low or parsed > high:
+                    return fail(app, "%s must be from %s to %s" % (key, low, high), 2)
+            else:
+                try:
+                    parsed = float(text)
+                except ValueError:
+                    return fail(app, "%s must be a number" % key, 2)
+                if parsed < low or parsed > high:
+                    return fail(app, "%s must be from %s to %s" % (key, low, high), 2)
+            raw[key] = parsed
+        raw.setdefault("schema_version", 8)
+        settings.atomic_write_json(path, raw, 0o600)
+        app.config = settings.load_config(path)
+    safe = _safe_config(app.config)
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": True, "saved": bool(changes), "path": str(path), "config": safe})
+        return 0
+    for key in sorted(safe):
+        app.ui.say("%-18s %s" % (key, safe[key]))
+    app.ui.info("Config file: %s" % path)
+    if changes:
+        app.ui.good("Saved. Secrets cannot be set here; use --hmac-secret or the environment.")
+    return 0
+
+
+def cmd_jobs(app):
+    code = ensure_ready(app)
+    if code:
+        return code
+    try:
+        if getattr(app.args, "id", None):
+            data = ingest.fetch_job(app.api, app.email, app.secret, int(app.args.id))
+        else:
+            data = ingest.fetch_jobs(app.api, app.email, app.secret, limit=max(1, min(int(getattr(app.args, "limit", 10) or 10), 20)))
+    except ApiError as err:
+        return fail(app, err)
+    if getattr(app.args, "json", False):
+        emit(app, data)
+        return 0
+    single = data.get("job") if isinstance(data.get("job"), dict) else None
+    jobs = [single] if single else (data.get("jobs") or [])
+    if not jobs:
+        app.ui.info("No discovery jobs yet")
+        return 0
+    for job in jobs:
+        counts = job.get("counts") or {}
+        parts = [str(job.get("status") or ""), str(job.get("location") or ""), str(job.get("category") or "")]
+        if counts.get("returned") is not None:
+            parts.append("%s leads" % counts.get("returned"))
+        parts.append(str(job.get("created_at") or ""))
+        app.ui.say("%-5s %s" % (job.get("id"), " | ".join(p for p in parts if p)))
+        if single:
+            for key in ("query", "mode", "limit", "provider_used", "error_summary", "updated_at"):
+                if job.get(key) not in (None, ""):
+                    app.ui.say("      %s: %s" % (key, job.get(key)), "rs.dim")
+            for candidate in job.get("candidates") or []:
+                app.ui.say("      - %s | score %s" % (candidate.get("business_name") or "lead", candidate.get("friction_score", "-")), "rs.dim")
+    return 0
+
+
+def cmd_audits(app):
+    problem = connect(app)
+    if problem:
+        return fail(app, problem)
+    url = str(getattr(app.args, "url", "") or "").strip()
+    if not url:
+        return fail(app, "audits needs --url", 2)
+    body = {"url": url}
+    for key in ("niche", "city", "country", "phone", "name"):
+        value = getattr(app.args, key, None)
+        if value:
+            body[key] = value
+    try:
+        data = app.api.post("/api/sandbox", body)
+    except ApiError as err:
+        return fail(app, err)
+    if getattr(app.args, "json", False):
+        emit(app, data)
+        return 0
+    if not data.get("live"):
+        app.ui.info(data.get("note") or "Sample preview only. No live audit was run.")
+    audit = data.get("audit") or {}
+    app.ui.say("URL: %s" % url)
+    app.ui.say("Friction score: %s / %s" % (audit.get("friction_score", "-"), audit.get("friction_max", 100)))
+    for leak in audit.get("money_leaks") or []:
+        app.ui.say("  - %s: %s" % (leak.get("code", ""), leak.get("impact", "")), "rs.dim")
+    if audit.get("leak_summary"):
+        app.ui.say(str(audit.get("leak_summary")))
+    return 0
+
+
 def cmd_status(app):
     code = ensure_ready(app)
     if code:
         return code
     info = app.session_info
     if getattr(app.args, "json", False):
+        quota = {"limit": info["limit"], "remaining": info["remaining"],
+                 "daily_used": info["daily_used"], "monthly_used": info["monthly_used"]}
+        for key in ("monthly_cap_effective", "burst_limit", "burst_window_hours"):
+            if info.get(key) is not None:
+                quota[key] = info[key]
         emit(app, {"ok": True, "email": info["email"] or app.email, "plan": app.plan, "device_id": app.device_id,
-                   "api": app.base_url, "quota": {"limit": info["limit"], "remaining": info["remaining"],
-                                                  "daily_used": info["daily_used"], "monthly_used": info["monthly_used"]},
+                   "api": app.base_url, "quota": quota,
                    "packs": len(app.packs), "pending_leads": len(app.store.pending)})
         return 0
     app.ui.header(app.header_info())
     rows = [("Email", info["email"] or app.email), ("Plan", app.plan), ("Packs", str(len(app.packs))),
             ("Used today", str(info["daily_used"])), ("Used this month", str(info["monthly_used"])),
             ("Queued leads", str(len(app.store.pending)))]
+    if info.get("monthly_cap_effective") is not None:
+        rows.append(("Monthly cap", str(info["monthly_cap_effective"])))
+    if info.get("burst_limit") is not None:
+        rows.append(("Rolling window", "%s per %sh" % (info["burst_limit"], info.get("burst_window_hours") or 12)))
     for label, value in rows:
         app.ui.say("%-16s %s" % (label, value), "rs.text")
     return 0
@@ -737,8 +1136,10 @@ def home(app):
             return 0
 
 
-COMMANDS = {"login": cmd_login, "status": cmd_status, "sweep": cmd_sweep, "sync": cmd_sync, "leads": cmd_leads,
-            "dnc": cmd_dnc, "export": cmd_export, "logout": cmd_logout}
+COMMANDS = {"login": cmd_login, "status": cmd_status, "sweep": cmd_sweep, "discover": cmd_sweep, "plan": cmd_plan, "sync": cmd_sync,
+            "leads": cmd_leads, "dnc": cmd_dnc, "export": cmd_export, "logout": cmd_logout, "packs": cmd_packs,
+            "config": cmd_config, "jobs": cmd_jobs, "audits": cmd_audits, "diagnostics": cmd_doctor,
+            "version": cmd_version}
 
 
 def main(argv=None, env=None, keysrc="auto", stream=None):
