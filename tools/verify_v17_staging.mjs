@@ -133,7 +133,7 @@ const provRes = await adminReq("providers");
 const serper = ((provRes.body || {}).providers || []).find((p) => p.id === "serper");
 check("providers keeps configured separate from verified", Boolean(serper) && serper.verified === false && Boolean(serper.check) && typeof serper.recent === "object", JSON.stringify(serper).slice(0, 200));
 const taxonomy = (await adminReq("taxonomy")).body || {};
-check("taxonomy is read-only with version and industries", taxonomy.lifecycle === "read-only" && Array.isArray(taxonomy.industries) && taxonomy.industries.length > 0 && typeof taxonomy.version === "string", JSON.stringify({ version: taxonomy.version, n: (taxonomy.industries || []).length }));
+check("taxonomy exposes managed lifecycle, version, items and industries", taxonomy.lifecycle === "managed" && Array.isArray(taxonomy.industries) && taxonomy.industries.length > 0 && Array.isArray(taxonomy.items) && taxonomy.items.length > 0 && typeof taxonomy.version === "string", JSON.stringify({ version: taxonomy.version, lifecycle: taxonomy.lifecycle, items: (taxonomy.items || []).length, n: (taxonomy.industries || []).length }));
 
 // ---------------------------------------------------------------- usage reconcile, adjust and audit
 const pro = await createUser("v17pro", "PRO");
