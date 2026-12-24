@@ -102,7 +102,7 @@ export function Audits() {
             ))}
           </div>
         </div>
-        <p className="small muted" style={{ padding: "0 16px" }}>Counts and filters cover the latest {rows.length} lead{rows.length === 1 ? "" : "s"} loaded from the server, highest friction first.</p>
+        <p className="small muted" style={{ padding: "0 16px" }}>This view audits the latest {rows.length} lead{rows.length === 1 ? "" : "s"} loaded from the server, highest friction first. It is not the full history when you have more leads.</p>
         {leads.error && !leads.data ? <div style={{ padding: 16 }}><ErrorBanner error={leads.error} onRetry={leads.reload} /></div> : leads.loading && !leads.data ? (
           <div className="stack" style={{ padding: 16 }} role="status" aria-label="Loading audits">{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={36} />)}</div>
         ) : rows.length === 0 ? (
@@ -112,48 +112,33 @@ export function Audits() {
         ) : shown.length === 0 ? (
           <EmptyState icon="filter" title="No leads in this band" action={<Button onClick={() => setBand("all")}>Show all</Button>}>Try another friction band.</EmptyState>
         ) : (
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="tbl">
-              <caption className="sr-only">Lead website audits</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Business</th>
-                  <th scope="col">Score</th>
-                  <th scope="col">Findings</th>
-                  <th scope="col">Last audited</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((lead) => {
-                  const findings = (lead.audit_findings && lead.audit_findings.length ? lead.audit_findings.length : null) ?? (lead.defect_codes?.length ?? lead.money_leaks?.length ?? 0);
-                  const nicheFindings = lead.niche_findings?.length ?? 0;
-                  return (
-                    <tr key={lead.id}>
-                      <td>
-                        <Link to={`/leads/${lead.id}`} className="lead-name">{lead.business_name || "Unnamed lead"}</Link>
-                        <div className="small muted">{[hostOf(lead.website), lead.niche, lead.zone].filter(Boolean).join(" · ") || "No website"}</div>
-                      </td>
-                      <td><ScoreBadge raw={lead.friction_score} /></td>
-                      <td>
-                        <div className="small">{findings} general{nicheFindings ? ` · ${nicheFindings} niche` : ""}</div>
-                        {lead.rules_version ? <div className="small muted">Rules v{lead.rules_version}</div> : null}
-                      </td>
-                      <td className="small">{lead.last_audited_at ? formatDateTime(lead.last_audited_at) : <span className="muted">Not recorded</span>}</td>
-                      <td>
-                        <div className="row">
-                          <Link to={`/leads/${lead.id}`} className="btn">Open lead</Link>
-                          <Button icon="refresh" loading={running === lead.id} disabledReason={readOnly ? readOnlyReason : !lead.website ? "No website is stored for this lead. The score stays at the no-website rule." : undefined} onClick={() => void rerun(lead)}>
-                            Re-run audit
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="audit-list" aria-label="Lead website audits">
+            {shown.map((lead) => {
+              const findings = (lead.audit_findings && lead.audit_findings.length ? lead.audit_findings.length : null) ?? (lead.defect_codes?.length ?? lead.money_leaks?.length ?? 0);
+              const nicheFindings = lead.niche_findings?.length ?? 0;
+              return (
+                <li key={lead.id} className="audit-card">
+                  <div className="row-between" style={{ alignItems: "flex-start", gap: 12 }}>
+                    <div className="stack-sm" style={{ minWidth: 0 }}>
+                      <Link to={`/leads/${lead.id}`} className="lead-name">{lead.business_name || "Unnamed lead"}</Link>
+                      <div className="small muted wrap-any">{[hostOf(lead.website), lead.niche, lead.zone].filter(Boolean).join(" | ") || "No website"}</div>
+                    </div>
+                    <ScoreBadge raw={lead.friction_score} />
+                  </div>
+                  <dl className="audit-meta">
+                    <div><dt>Findings</dt><dd className="small">{findings} general{nicheFindings ? ` | ${nicheFindings} niche` : ""}{lead.rules_version ? ` | Rules v${lead.rules_version}` : ""}</dd></div>
+                    <div><dt>Last audited</dt><dd className="small">{lead.last_audited_at ? formatDateTime(lead.last_audited_at) : <span className="muted">Not recorded</span>}</dd></div>
+                  </dl>
+                  <div className="row">
+                    <Link to={`/leads/${lead.id}`} className="btn">Open lead</Link>
+                    <Button icon="refresh" loading={running === lead.id} disabledReason={readOnly ? readOnlyReason : !lead.website ? "No website is stored for this lead. The score stays at the no-website rule." : undefined} onClick={() => void rerun(lead)}>
+                      Re-run audit
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>
