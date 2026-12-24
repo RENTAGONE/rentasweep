@@ -113,7 +113,7 @@ const otherCookie = await cookieFor(otherEmail);
 
 // ---------------------------------------------------------------- rule registry
 {
-  check("rule registry has a version", AUDIT_RULES_VERSION === "8.0.0", AUDIT_RULES_VERSION);
+  check("rule registry has a version", AUDIT_RULES_VERSION === "9.0.0", AUDIT_RULES_VERSION);
   check("registry has generic and niche rules", AUDIT_RULE_REGISTRY.filter((r) => r.family === "generic").length >= 12 && AUDIT_RULE_REGISTRY.filter((r) => r.family === "niche").length >= 15, String(AUDIT_RULE_REGISTRY.length));
   const required = ["id", "name", "family", "niche", "severity", "confidence", "evidence", "remediation"];
   check("every rule declares its metadata", AUDIT_RULE_REGISTRY.every((r) => required.every((k) => typeof r[k] === "string" && r[k].trim().length > 0)), JSON.stringify(AUDIT_RULE_REGISTRY.filter((r) => !required.every((k) => typeof r[k] === "string" && r[k].trim()))));
