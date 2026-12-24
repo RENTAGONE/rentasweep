@@ -407,9 +407,8 @@ export function Leads() {
 
       {openId && detailLead ? <LeadDrawer lead={detailLead} onClose={close} onChanged={reload} /> : null}
       {openId && !openLead && !loading && data && deep.id === openId && deep.error ? (
-        <Dialog title="Lead not available" onClose={close} actions={<Button variant="primary" onClick={close}>Close</Button>}>
+        <Dialog title="Lead not available" onClose={close} actions={<><Button onClick={close}>Close</Button><Button variant="primary" onClick={() => go(clearFilters(query))}>Show all leads</Button></>}>
           <p className="secondary">{deep.error} The lead may have been deleted, or it belongs to another workspace.</p>
-          <div className="row"><Button onClick={close}>Close</Button><Button variant="primary" onClick={() => go(clearFilters(query))}>Show all leads</Button></div>
         </Dialog>
       ) : null}
 
