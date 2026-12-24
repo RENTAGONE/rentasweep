@@ -62,3 +62,19 @@ Result: 51 of 51 checks passed, 0 page errors, 0 failed requests. 24 screenshots
 ## Not tested
 
 Remote staging; Safari, Firefox or Edge; real iOS or Android devices; screen readers and keyboard-only full pass; automated axe or Lighthouse accessibility scan; light theme on every page; slow network and offline behavior beyond existing service worker tests; all workspace module pages re-walk (only overview loaded in V1.7); billing checkout since payments are unchanged and no live billing test is approved.
+
+## Completion update (2026-12-23)
+
+Final build was checked on port 3012 with headless Chromium. `browser_v17.cjs` passed 51 of 51 checks. `browser_v18.cjs` passed 15 of 15 checks for discovery queue and cancel, Connections BYOK mask, DataForSEO card, lead drawer GOD-TIER explanation, HQ taxonomy lifecycle, HQ rule fallback assessment and mobile accessibility metrics. Evidence is under `release/v1.7/evidence/completion_browser/`. Real devices, Safari, Firefox and screen readers remain unavailable.
+
+## Stabilization browser rerun (2026-12-24)
+
+The final stabilized build was checked on port 3012 with headless Chromium 131 and extracted system libraries. Results are stored in `release/v1.7/evidence/stabilization/`.
+
+- `browser_v17.cjs`: 51 of 51 passed, 0 page errors, 0 failed requests. Four expected console messages were recorded: two cloaked `/hq` 404 responses and two pre-unlock admin config 403 probes.
+- `browser_v18.cjs`: 15 of 15 passed, 0 page errors, 0 console errors.
+- `browser_stabilization.cjs`: 16 of 16 passed, 0 page errors, 0 console errors. It covers Verify resend validation, device signed-out copy, Discovery validation message, Settings theme synchronization, Settings device link, deal value validation and clearing, mobile Connections table scrolling and mobile HQ event row stacking.
+- Fresh screenshots in `release/v1.7/evidence/stabilization/browser_stab/` were reviewed manually. Reviewed states: Verify validation banner, device signed-out page, light-theme Settings after header toggle, device approval page through the Settings link, deal invalid error, deal cleared success, mobile Connections scrolled table and mobile HQ Security stacked events.
+- The long synthetic email in the public header was corrected to one-line truncation with full address title; the build was rerun.
+
+Remote staging, Safari, Firefox, real iOS or Android devices and screen readers remain untested external areas.
