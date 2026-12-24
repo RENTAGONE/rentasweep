@@ -49,3 +49,11 @@ Session-only web auth with HMAC-signed cookie. Device approval and revocation. O
 ## Not tested in this slice
 
 Remote staging, production secrets, WAF and Cloudflare rate limiting, email token delivery, real device flow on staging, dependency CVE scan, browser CSP report review, SQL injection fuzzing beyond existing tests, pen test, backup deletion proof.
+
+## Stabilization security update (2026-12-24)
+
+- Replaced every `Math.random()` use in `cloudflare_app/src/worker.js` with Web Crypto helpers. Affected values include sign-in OTPs, device approval user codes, fallback job IDs, idempotency fallback and report hash fallback. No `Math.random(` remains in the Worker.
+- Removed the hardcoded `rentasweep-byok-local` encryption fallback. `providerCipherKey()` now fails closed when no secret exists, and BYOK save returns 503 `FEATURE_DISABLED` if encryption is not configured.
+- Account export now includes `saved_locations` and provider key metadata without `key_cipher`. Account deletion now removes `saved_locations` and `user_provider_keys` with the other active D1 rows and reports both removed counts.
+- Data-ops summary counts now include both V1.7 tables.
+- Verified by rerun: v17 69 passed (including new export and deletion assertions for the two tables), v18 37 passed, staging security 39 passed, worker e2e 395 passed, local staging script 45 passed. Residual external risks and the legacy `consume_quota` note above are unchanged. Remote Cloudflare staging, D1 backup deletion proof and live provider or email checks remain external gates.
