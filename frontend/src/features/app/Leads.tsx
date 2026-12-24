@@ -145,13 +145,18 @@ function AddLeadDialog({ onClose, onCreated, remaining }: { onClose: () => void;
     >
       <Banner tone="info" title="What this uses">A new lead runs a live audit of the website and uses one unlock of your allowance ({remaining}). A lead that already exists uses nothing. The audit can take a while.</Banner>
       <form className="form-grid two" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <TextField className="span-2" label="Website" value={f.url} onChange={set("url")} inputMode="url" placeholder="example.com" error={fieldError} />
+        <TextField className="span-2" label="Website" value={f.url} onChange={set("url")} inputMode="url" placeholder="example.com" error={fieldError} help="Required unless you enter a business name." />
         <TextField label="Business name" value={f.name} onChange={set("name")} maxLength={120} />
         <TextField label="Niche" value={f.niche} onChange={set("niche")} maxLength={80} />
-        <TextField label="City" value={f.city} onChange={set("city")} maxLength={80} />
-        <TextField label="Country" value={f.country} onChange={set("country")} maxLength={80} />
-        <TextField label="Phone" value={f.phone} onChange={set("phone")} inputMode="tel" maxLength={40} />
-        <TextField label="Email" value={f.email} onChange={set("email")} inputMode="email" maxLength={120} />
+        <details className="span-2 stack-sm">
+          <summary className="btn">More details (optional)</summary>
+          <div className="form-grid two" style={{ marginTop: 12 }}>
+            <TextField label="City" value={f.city} onChange={set("city")} maxLength={80} />
+            <TextField label="Country" value={f.country} onChange={set("country")} maxLength={80} />
+            <TextField label="Phone" value={f.phone} onChange={set("phone")} inputMode="tel" maxLength={40} />
+            <TextField label="Email" value={f.email} onChange={set("email")} inputMode="email" maxLength={120} />
+          </div>
+        </details>
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
       {error ? <ErrorBanner error={error} /> : null}
