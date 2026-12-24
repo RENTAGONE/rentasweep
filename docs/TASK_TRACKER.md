@@ -1,3 +1,17 @@
+## V1.4 master build slice (uncommitted)
+
+- Device pairing gets dedicated rate buckets; CLI demo no longer pairs on every command; coordinate places and repeat commands keep real input; READY shows country/pack and coordinates.
+- Usage ledger plus atomic guarded increments and opt-in runtime caps; `/api/usage`; usage in `/api/auth/me` and signed session. Proposal values are not live until the owner saves them in HQ.
+- DNC enforced on add-manual, export and webhook push.
+- Discovery v1 plan preview and multi-country/location/niche jobs with target scopes, partitions, dedupe and warnings; web composer, plan JSON download and single-query CLI command.
+- Audit engine v9.0.0 with archetype applicability, evidence items, coverage and honest wording.
+- HQ tab error reset, grouped searchable config, pack archive/restore/impact, field-bound provision errors, jobs empty vs error state, rule cards, configured vs verified diagnostics.
+- Frontend contact label fix, audit cards, pricing cards, optional fields disclosure, account usage. CLI status shows monthly/burst limits when set.
+- New `tests/test_v14.mjs` (57 checks); updated existing tests for version, delete confirmation, contact label and DNC error copy.
+- Final verification 2026-12-23: headless Chromium desktop/mobile checks on pricing, Discovery, Audits, Leads, Account, device approval and every HQ tab; fixed D14 DNC error copy, D15 HQ rule version, D16 diagnostics notes, D17 invalid provision email. Local workerd + D1 schema apply passed; `tools/verify_v14_staging.mjs` 39/39; `tools/verify_v14_load.mjs` 13/13 with measured numbers; full regression passed (Node suites, Python 61 + TUI 80, frontend 26 + build, installer syntax).
+- Release blockers before production: remote Cloudflare staging deploy and D1 migration, controlled live provider test, production country-pack review, real email delivery if email auth is enabled. Legacy CLI ledger wiring is required before enabling proposed caps.
+- Reports and handoff manifest in `docs/v1.4/`, including `V14_TEST_REPORT.md` and `V14_RELEASE_HANDOFF.md`. No deploy, migration, commit or push.
+
 # RentaSweep Living Task Tracker
 
 Updated: 2026-12-20 after Pass 4 (Phase 1 Starter completion). This file records exact progress, blockers, and next actions so work can resume without repeating earlier steps. Pass 4 evidence: `docs/pass4/PASS4_INDEPENDENT_RELEASE_AUDIT.md`; Pass 3 evidence: `docs/quality/independent_release_audit_v1.1.2.md`.
@@ -198,3 +212,26 @@ Remaining blockers/owner actions: `docs/pass4/PASS4_OWNER_ACTIONS.md`. Pass 5 no
 - Verification (this source tree): Worker 10/10; HTML audit 16/16; Worker E2E 394/394; Pass 4 51/51; Pass 5 79/79; remediation 40/40; staging security 39/39; frontend integration 70/70; frontend unit 25/25; production build passed; Python CLI 61/61; TUI 77/77; local staging seed/verify 21/21; CLI bundle 57 files verified. Local browser checks covered new public pages, workspace routes, lead detail deep link and HQ unlock with Jobs, Rules, Diagnostics.
 - Deliverables: 21 reports in `docs/pass5/`, owner testing guide `docs/pass5/PASS5_OWNER_TESTING_GUIDE.md`, archive `rentasweep-v1.1.2-pass5.zip` plus SHA-256 sidecar.
 - Not verified live: Cloudflare staging/D1, provider keys, email delivery, social activity providers, production routing, other browsers/OS/devices, full accessibility scan. Production deploy, commit and push were not performed. Owner actions: `docs/pass5/PASS5_OWNER_ACTIONS.md`.
+
+## V1.7 Phase 1 completion slice 1 (2026-12-23, uncommitted)
+
+- Reconciliation: `docs/v1.7/V17_CURRENT_STATE_AND_REQUIREMENTS_RECONCILIATION.md` and `V17_REQUIREMENTS_TRACEABILITY.md`.
+- Fixed legacy CLI ledger gap: `/api/score-and-filter` and `consume_quota` now write idempotent `usage_ledger` rows; root POST and action dispatch fixed so legacy calls reach handlers; legacy client sends `request_id`.
+- Fixed cross-country plan gap: active pack zone index rejects a location listed under another country in plan preview, v1 jobs and legacy jobs with `LOCATION_COUNTRY_MISMATCH` before provider work.
+- Fixed returning-user routing: signed-in visitor at `/` redirects to `/workspace/overview`; checked in headless Chromium on local dev server; anonymous visitor stays on landing.
+- Added `rentasweep plan --file plan.json [--dry-run]` for multi-location and multi-niche plans with scope allocation, pack resolution and mismatch rejection.
+- Tests: v14 66 (9 new), TUI 82 (2 new), worker 10, html 16, e2e 395, pass4 51, pass5 79, remediation 40, staging security 39, frontend integration 70, python 61, frontend unit 26, build exit 0, installer syntax exit 0.
+- Verdict: NOT READY for TRWW or production. Remaining blockers: remote staging and D1, live provider test, real email delivery, production pack review, legal reconciliation and review, real scraping benchmark, full staging browser walkthrough, TRWW accounts and invitations, HQ rule editing. See `docs/v1.7/V17_MASTER_HANDOFF.md` and `V17_OWNER_APPROVALS.md`. No deploy, commit, push, secret, billing or commercial quota change.
+
+## V1.7 Phase 1 completion slice 2 (2026-12-23, uncommitted)
+
+- Worker: runtime config schema and range validation; admin audit events with request id and result; pack upload validation, draft status, coverage state, activate, archive reason and guarded delete; discovery job list/detail session or signed query; request-code 502 EMAIL_SEND_FAILED and event; legacy consume_quota HMAC verify, 15 minute window, 30/min IP limit and optional strict mode; public `/refund` and `/cookies` routes and sitemap entries.
+- Usage: reconciliation endpoint, baseline-aware audited adjustment with idempotency and adjustment exclusion from consumption sums; no commercial cap changed (all proposed caps remain 0).
+- New admin endpoints: usage/usage/reconcile, usage/adjust, devices, providers, taxonomy, billing, security, data-ops/summary, data-ops/purge-expired, data-ops/export-user, data-ops/delete-user. Data ops export strips api_key_hash; delete requires confirm email and reason, refuses OWNER and branch-with-members, scope note states backups not covered.
+- HQ: 7 new tabs (Devices, Providers, Taxonomy, Usage, Billing, Security, Data), config metadata, pack draft and activate, usage adjustment, data operations actions. Rules and taxonomy remain read-only. html_assets regenerated.
+- CLI: plan, discover, packs, config allowlist, jobs with signed query, audits connect-only with labelled demo sample, diagnostics, version; DemoApi jobs and sandbox return live:false sample:true; legacy consume signs when secret present and sends request_id.
+- Frontend: `/refund` and `/cookies` summaries, footer links, sitemap; rebuilt `site-CfGwV_D8.js`, `workspace-CWdzk1lv.js`, `app-BpSu6AD7.js`, `app-0rkP0KUC.css`.
+- Legal: 14 ASCII reconciled drafts in `docs/v1.7/legal/` with owner placeholders and official-source research index; not reviewed by counsel, not published as full policies.
+- Tools: `benchmark_scraping.mjs` (21 scenarios, mock 21/21, gated live), `verify_email_live.mjs` (gated real inbox flow), `verify_v17_staging.mjs` (45 checks, local dev server 45/45), `verify_v14_staging.mjs` pack payload fix, `dev_server.mjs` routes.
+- Tests final rerun: worker 10, html audit 16, e2e 395, pass4 51, pass5 79, remediation 40, staging security 39, frontend integration 72, v14 66, v17 68, Python core 61, TUI 88, frontend unit 26, build exit 0, installer syntax exit 0, benchmark mock 21/21, local staging script 45/45, browser walkthrough 51/51 with 0 page errors (24 screenshots, evidence outside repo in `release/v1.7/evidence/`), ASCII scan clean.
+- Verdict: **READY WITH OWNER BLOCKERS**. Engineering scope locally verified; release to TRWW or production remains blocked by remote staging and D1, live provider key, real email delivery, production pack review, legal review and publication, remote load measurement and TRWW accounts. See `docs/v1.7/V17_MASTER_HANDOFF.md`. No deploy, commit, push, secret, billing or commercial quota change; no Phase 1.1 work started.
