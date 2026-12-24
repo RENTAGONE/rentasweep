@@ -815,9 +815,18 @@ def consume_quota(account, config=None, leads_used=0, sweeps_today_count=0):
         "license_key": str((account or {}).get("license_key") or ""),
         "device_id": device_id(),
         "timestamp": _iso(_now()),
+        "request_id": secrets.token_hex(12),
         "leads_used": int(leads_used),
         "sweeps_today": int(sweeps_today_count),
     }
+    # Sign when an HMAC secret is available. Older deployments ignore the extra
+    # field; updated deployments verify it and can require it.
+    secret = _clean_secret(config.get("session_hmac_secret") or os.environ.get("RENTAGONE_HMAC_SECRET") or os.environ.get("RENTASWEEP_HMAC_SECRET"))
+    if secret:
+        try:
+            payload["signature"] = sign_payload(payload, secret)
+        except ValueError:
+            pass
     data, error = _post_backend_json(config, payload, timeout=6)
     if not data:
         return {"ok": False, "error": error, "source": "remote"}
