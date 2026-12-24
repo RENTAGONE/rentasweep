@@ -88,5 +88,8 @@ def summarize(payload):
         "remaining": quota.get("remaining"),
         "daily_used": quota.get("daily_used"),
         "monthly_used": quota.get("monthly_used"),
+        "monthly_cap_effective": quota.get("monthly_cap_effective"),
+        "burst_limit": quota.get("burst_limit"),
+        "burst_window_hours": quota.get("burst_window_hours"),
         "packs": [p for p in (payload.get("unlocked_packs") or []) if isinstance(p, dict)],
     }
