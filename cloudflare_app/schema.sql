@@ -312,3 +312,54 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_ledger_idem ON usage_ledger(idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_usage_ledger_user_time ON usage_ledger(user_id, meter, created_at);
+
+-- V1.7 Phase 1 completion: saved locations, BYOK provider keys, taxonomy lifecycle.
+CREATE TABLE IF NOT EXISTS saved_locations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  raw_input TEXT DEFAULT '',
+  country_code TEXT DEFAULT '',
+  lat REAL,
+  lng REAL,
+  radius_km REAL DEFAULT 0,
+  source TEXT DEFAULT 'manual',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_locations_user ON saved_locations(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS user_provider_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  key_cipher TEXT NOT NULL,
+  key_mask TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (user_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS taxonomy_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_key TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  keywords_json TEXT DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'approved',
+  version INTEGER NOT NULL DEFAULT 1,
+  approved_version INTEGER,
+  updated_by TEXT DEFAULT '',
+  updated_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS taxonomy_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_taxonomy_revisions_key ON taxonomy_revisions(item_key, version DESC);
