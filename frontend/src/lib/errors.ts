@@ -139,6 +139,15 @@ export function describeError(err: unknown): ErrorView {
     };
   }
   const detail = SAFE_DETAIL.has(err.code) && err.message ? err.message : "";
+  if (err.code === "DNC_SUPPRESSED") {
+    return {
+      kind: "conflict",
+      title: "On your Do Not Contact list",
+      message: (err.message || "This business is on your Do Not Contact list. Remove the DNC entry on Tools before adding it."),
+      retryable: false,
+      code: err.code,
+    };
+  }
   const unsure = err.outcomeUnknown
     ? " We could not confirm whether the change was saved. Refresh to check before trying again."
     : "";
