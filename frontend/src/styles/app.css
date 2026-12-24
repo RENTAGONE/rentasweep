@@ -304,6 +304,23 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-table); 
 .plain-list li::before { content: ""; position: absolute; left: 2px; top: 0.55em; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-cyan); }
 .cta-band { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; background: var(--c-panel); border: 1px solid var(--b-subtle); border-radius: var(--r-lg); padding: var(--s-6); }
 .plan-table th[scope="row"] { text-align: left; font-weight: 600; color: var(--t-primary); }
+.plan-cards { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+.plan-card h3 { margin: 0; font-size: 1.05rem; }
+.plan-card-list { margin: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.plan-card-list div { display: flex; flex-direction: column; gap: 2px; padding-bottom: var(--s-2); border-bottom: 1px solid var(--b-subtle); }
+.plan-card-list div:last-child { border-bottom: 0; padding-bottom: 0; }
+.plan-card-list dt { font-size: 0.78rem; color: var(--t-muted); }
+.plan-card-list dd { margin: 0; font-size: 0.9rem; color: var(--t-primary); overflow-wrap: anywhere; }
+.audit-list { list-style: none; margin: 12px 0 0; padding: 0 16px 16px; display: flex; flex-direction: column; gap: var(--s-3); }
+.audit-card { border: 1px solid var(--b-subtle); border-radius: var(--r-lg); padding: var(--s-4); background: var(--c-panel); display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.audit-card .lead-name { overflow-wrap: anywhere; }
+.audit-meta { margin: 0; display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.audit-meta dt { font-size: 0.75rem; color: var(--t-muted); }
+.audit-meta dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .audit-list { padding: 0 10px 12px; }
+  .audit-card { padding: 12px; }
+}
 .code-block { margin: 0; background: var(--c-panel); border: 1px solid var(--b-subtle); border-radius: var(--r-md); padding: var(--s-4); overflow-x: auto; color: var(--t-secondary); }
 .code-block code { background: transparent; border: 0; padding: 0; color: inherit; }
 @media (max-width: 640px) {
