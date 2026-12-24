@@ -106,7 +106,7 @@ const TYPES = {
 };
 
 const WORKER_PATHS = new Set(["/install.sh", "/install.ps1", "/install.bat", "/api", "/hq", "/hq.html", "/admin", "/admin.html"]);
-const PUBLIC_APP_PATHS = new Set(["/", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/index.html"]);
+const PUBLIC_APP_PATHS = new Set(["/", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/offline", "/500", "/index.html"]);
 
 function isWorkerPath(pathname) {
   return pathname.startsWith("/api/") || pathname.startsWith("/p/") || pathname === "/api" || WORKER_PATHS.has(pathname) ||
