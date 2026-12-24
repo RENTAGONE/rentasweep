@@ -62,3 +62,7 @@ The CLI sweep engine does not call the server discovery job creation API. Web di
 ## Tests
 
 `python3 -m unittest discover -s client_v7_1/tests`: 88 tests passed on 2026-12-23, including `TestV17CliCommands` (6 tests) for new commands, routes and demo honesty.
+
+## Completion update (2026-12-23)
+
+Output controls `--quiet`, `--verbose` and `--no-input` are implemented. Failures return a stable error envelope. Export supports CSV, XLSX, JSON and JSONL. Server discovery flags and `jobs --action run|pause|resume|cancel|retry|inspect` use the shared Worker job pipeline and signed CLI bodies. TUI suite passed 88 tests; live provider and remote device flows remain external gates.
