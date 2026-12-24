@@ -79,3 +79,27 @@ Tool: Playwright 1.49.1 and Chromium 131, headless. Base URL `http://127.0.0.1:3
 - HQ rule editing, queued discovery pause/resume/cancel/retry, taxonomy editing, TRWW invitations.
 
 Evidence location: workspace `release/v1.7/evidence/` (outside `repo/`, so repository safety scans for `.log`, `.sqlite` and screenshots stay clean).
+
+## Completion update (2026-12-23)
+
+Final suite reruns total 872 Node checks, 88 TUI checks, 26 frontend unit checks and 61 safety and ASCII checks, all passed. Local staging verification passed 45 of 45 checks. Local SQLite backup and restore passed. See `V17_PHASE_1_COMPLETION_REPORT.md` and `release/v1.7/evidence/` for commands and logs.
+
+## Stabilization rerun (2026-12-24)
+
+After the stabilization fixes, all checks were rerun on the final source.
+
+| Suite or check | Count | Result |
+| --- | --- | --- |
+| Node suites (11 files, including v17 69 and v18 37) | 874 | passed, all exit 0 |
+| Python core and repo safety | 61 | passed |
+| TUI | 88 | passed |
+| Frontend unit | 26 | passed |
+| Frontend production build | build | exit 0 |
+| Local staging fixture verification | 21 | passed |
+| Local v17 staging API script | 45 | passed, cleanup ok |
+| Browser v17 desktop and mobile | 51 | passed |
+| Browser v18 queue, BYOK, GOD-TIER, HQ | 15 | passed |
+| Stabilization browser checks | 16 | passed |
+| Local SQLite backup and restore | 1 | passed |
+
+v17 adds an export assertion for saved locations and masked provider keys without ciphertext and deletion assertions for saved locations and provider keys. The stale v17 taxonomy lifecycle assertion was corrected from `read-only` to `managed`. Evidence is under `release/v1.7/evidence/stabilization/`. See `V17_STABILIZATION_AUDIT.md`.
