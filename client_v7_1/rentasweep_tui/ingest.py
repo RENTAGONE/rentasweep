@@ -175,6 +175,20 @@ def push_dnc(api, email, secret, domain=None, phone=None, reason="cli", nonce=ca
     return api.post("/api/dnc", body)
 
 
+def fetch_jobs(api, email, secret, limit=10, nonce=canon.new_nonce, now=canon.iso_now):
+    """GET /api/discovery/jobs with a signed query. Returns the job list."""
+    params = {"email": email, "limit": int(limit), "timestamp": now(), "nonce": nonce()}
+    params["signature"] = canon.sign_query(params, secret)
+    return api.get("/api/discovery/jobs", {k: str(v) for k, v in params.items()})
+
+
+def fetch_job(api, email, secret, job_id, nonce=canon.new_nonce, now=canon.iso_now):
+    """GET /api/discovery/jobs/<id> with a signed query."""
+    params = {"email": email, "timestamp": now(), "nonce": nonce()}
+    params["signature"] = canon.sign_query(params, secret)
+    return api.get("/api/discovery/jobs/%d" % int(job_id), {k: str(v) for k, v in params.items()})
+
+
 def server_view(row):
     """Normalize one GET /api/leads row into the fields the UI shows."""
     def as_text(value):
