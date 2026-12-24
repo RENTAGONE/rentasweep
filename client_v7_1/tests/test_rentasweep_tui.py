@@ -457,6 +457,31 @@ class CliTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual((code, data["ok"], data["scanned"], data["synced"]), (0, True, 10, 10))
 
+    def test_demo_plan_dry_run_and_run_json(self):
+        plan = {"countries": ["GB"], "locations": [{"raw_input": "Harley Street", "country_code": "GB"}],
+                "niches": ["roofers", "plumbers"], "target": {"scope": "per_location_niche", "value": 3}}
+        path = Path(self.tmp.name) / "plan.json"
+        path.write_text(json.dumps(plan), encoding="utf-8")
+        code, out = self.run_cli(["--demo", "--yes", "plan", "--file", str(path), "--dry-run", "--json"])
+        dry = json.loads(out)
+        self.assertEqual((code, dry["ok"], dry["dry_run"], len(dry["partitions"])), (0, True, True, 2))
+        code, out = self.run_cli(["--demo", "--yes", "plan", "--file", str(path), "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["ok"], len(data["partitions"]), data["totals"]["scanned"]), (0, True, 2, 6))
+
+    def test_plan_rejects_zone_outside_selected_country(self):
+        plan = {"countries": ["GB"], "locations": [{"raw_input": "New York", "country_code": "GB"}],
+                "niches": ["roofers"], "target": {"scope": "job_total_unique", "value": 2}}
+        path = Path(self.tmp.name) / "bad-plan.json"
+        path.write_text(json.dumps(plan), encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--demo", "--yes", "plan", "--file", str(path), "--json"], env={}, keysrc=None, stream=io.StringIO())
+        data = json.loads(out.getvalue())
+        self.assertEqual(code, 2)
+        self.assertFalse(data["ok"])
+        self.assertIn("not found", data["error"])
+
     def test_demo_doctor_all_checks_pass(self):
         code, out = self.run_cli(["--demo", "--yes", "--doctor", "--json"])
         data = json.loads(out)
@@ -630,7 +655,7 @@ class WiredFrontendTests(unittest.TestCase):
 
     def test_clean_routes_and_404_page(self):
         worker = self.read("src/worker.js")
-        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms"):
+        for route in ("/login", "/signup", "/verify", "/logout", "/device", "/workspace", "/hq", "/docs", "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies"):
             self.assertIn('"' + route + '"', worker, route)
         assets = self.read("src/html_assets.js")
         self.assertIn("hqHtml", assets)
@@ -674,6 +699,134 @@ class WiredFrontendTests(unittest.TestCase):
         self.assertIn("/api/auth/device/poll", session_source)
         for route in ("/api/leads/sync", "/api/leads", "/api/dnc", "/api/auth/device/start", "/api/auth/device/poll", "/api/auth/device/approve"):
             self.assertIn(route, worker, route)
+
+
+class TestV14CliFixes(unittest.TestCase):
+    def test_coordinate_place_keeps_real_input_in_name_and_command(self):
+        from rentasweep_tui import wizard
+        place = geo.geocode_custom("51.52,-0.15", PACKS, [])
+        self.assertEqual(place["source"], "coordinates")
+        self.assertNotIn("Custom coordinates", place["name"])
+        self.assertIn("51.52", place["name"])
+        cmd = wizard.command_string(place, "roofers", 10)
+        self.assertIn("--place", cmd)
+        self.assertIn("51.52,-0.15", cmd)
+        self.assertNotIn("Custom coordinates", cmd)
+
+    def test_saved_place_and_pack_commands_round_trip(self):
+        from rentasweep_tui import wizard
+        saved = {"name": "My Area", "raw_input": "Near the station", "coords": "1,2", "source": "custom_places.json"}
+        self.assertIn("--place 'Near the station'", wizard.command_string(saved, "dentist", 25))
+        pack = {"slug": "dhaka_bd", "name": "Dhaka, Bangladesh", "country": "Bangladesh"}
+        place = {"name": "Banani", "source": "country_packs", "coords": "1,2"}
+        self.assertIn("--country dhaka_bd --zone Banani", wizard.command_string(place, "dentist", 25, pack))
+
+    def test_demo_status_does_not_pair_or_print_device_code(self):
+        import subprocess
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ROOT)
+        proc = subprocess.run([sys.executable, "-m", "rentasweep_tui", "--demo", "--yes", "status", "--json"],
+                              cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        combined = proc.stdout + proc.stderr
+        self.assertNotIn("PAIR THIS DEVICE", combined)
+        self.assertNotIn("Waiting for approval", combined)
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload.get("ok"))
+        self.assertEqual(payload.get("email"), demo.DEMO_EMAIL)
+
+
+class TestV17CliCommands(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.getcwd()
+        os.chdir(self.tmp.name)
+
+    def tearDown(self):
+        os.chdir(self.old)
+        self.tmp.cleanup()
+
+    def run_cli(self, argv, env=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(argv, env=dict(env or {}), keysrc=None, stream=io.StringIO())
+        return code, out.getvalue()
+
+    def test_discover_alias_and_packs(self):
+        code, out = self.run_cli(["--demo", "--yes", "discover", "--country", "uk_gb", "--zone", "Harley Street",
+                                  "--niche", "roofers", "--limit", "5", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["ok"], data["scanned"]), (0, True, 5))
+        code, out = self.run_cli(["--demo", "--yes", "packs", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["count"]), (0, 20))
+
+    def test_version_and_diagnostics(self):
+        code, out = self.run_cli(["--demo", "--yes", "version", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["name"], data["runtime"]), (0, "rentasweep", "python"))
+        code, out = self.run_cli(["--demo", "--yes", "diagnostics", "--json"])
+        data = json.loads(out)
+        self.assertIn("checks", data)
+        self.assertTrue(any("Signed POST /api/session" in c["name"] for c in data["checks"]))
+
+    def test_jobs_list_detail_and_missing(self):
+        code, out = self.run_cli(["--demo", "--yes", "jobs", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["ok"], data["jobs"][0]["id"]), (0, True, 1))
+        code, out = self.run_cli(["--demo", "--yes", "jobs", "--id", "1", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["job"]["id"], len(data["job"]["candidates"])), (0, 1, 1))
+        code, out = self.run_cli(["--demo", "--yes", "jobs", "--id", "99", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["ok"], data["code"]), (1, False, "NOT_FOUND"))
+
+    def test_audits_demo_is_clearly_sample(self):
+        code, out = self.run_cli(["--demo", "--yes", "audits", "--url", "https://example.com", "--json"])
+        data = json.loads(out)
+        self.assertEqual((code, data["ok"], data["live"], data["sample"]), (0, True, False, True))
+        self.assertIn("sample", data["note"].lower())
+
+    def test_config_hides_secrets_and_validates_sets(self):
+        path = Path(self.tmp.name) / "cfg.json"
+        path.write_text(json.dumps({"session_hmac_secret": "s" * 40, "min_rating": 4.2}), encoding="utf-8")
+        env = {"RENTASWEEP_CONFIG": str(path)}
+        code, out = self.run_cli(["--demo", "--yes", "config", "--json"], env=env)
+        data = json.loads(out)
+        self.assertEqual((code, data["config"]["min_rating"]), (0, 4.2))
+        self.assertNotIn("s" * 40, out)
+        self.assertNotIn("session_hmac_secret", out)
+        code, out = self.run_cli(["--demo", "--yes", "config", "--set", "min_rating", "9", "--json"], env=env)
+        self.assertEqual(code, 2)
+        code, out = self.run_cli(["--demo", "--yes", "config", "--set", "session_hmac_secret", "abc", "--json"], env=env)
+        self.assertEqual(code, 2)
+        code, out = self.run_cli(["--demo", "--yes", "config", "--set", "page_limit", "30", "--json"], env=env)
+        data = json.loads(out)
+        self.assertEqual((code, data["saved"], data["config"]["page_limit"]), (0, True, 30))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["page_limit"], 30)
+
+    def test_legacy_consume_quota_signs_when_secret_available(self):
+        import auth_gatekeeper as gate
+        captured = {}
+        original = gate._post_backend_json
+
+        def fake(config, payload, timeout=6):
+            captured["payload"] = dict(payload)
+            return {"ok": True, "leads_used": 3}, None
+
+        gate._post_backend_json = fake
+        try:
+            secret = "k" * 32
+            gate.consume_quota({"email": "owner@example.com", "license_key": ""},
+                               {"backend_url": "https://example.com", "session_hmac_secret": secret}, 3, 1)
+            payload = captured["payload"]
+            body = {k: v for k, v in payload.items() if k != "signature"}
+            self.assertTrue(gate.verify_session_signature(body, payload.get("signature"), secret))
+            gate.consume_quota({"email": "owner@example.com", "license_key": ""},
+                               {"backend_url": "https://example.com"}, 1, 0)
+            self.assertNotIn("signature", captured["payload"])
+        finally:
+            gate._post_backend_json = original
 
 
 if __name__ == "__main__":
