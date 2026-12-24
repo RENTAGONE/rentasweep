@@ -50,3 +50,7 @@ Not in the product: no analytics provider, error monitoring vendor, geocoding AP
 | Cloudflare staging | Account or deploy key, Worker name and D1 id | `tools/verify_v17_staging.mjs`, `tools/verify_v14_staging.mjs`, `tools/verify_v14_load.mjs` |
 
 No pricing, quota or SLA claim should be published from this document.
+
+## Completion update (2026-12-23)
+
+BYOK keys for Serper and SerpApi are encrypted with AES-GCM using the server secret, listed masked and removable. User keys are tried before environment keys. DataForSEO remains evaluated and intentionally not connected in Phase 1. Live provider and DataForSEO verification is blocked by missing keys and owner approval.
