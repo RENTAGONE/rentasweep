@@ -60,3 +60,16 @@ Search for `[OWNER TO SUPPLY` and `[OWNER TO CONFIRM` in this folder.
 ## Current public pages
 
 `/privacy`, `/terms`, `/refund` and `/cookies` are served by the React site from `frontend/src/features/site/content.ts`. They are short customer-facing summaries, not the full reviewed policies. Acceptable use, DPA, subprocessor register, retention schedule, rights procedure, breach procedure and Proof Card notice are not yet published as separate public pages. Publishing them requires owner and counsel approval.
+
+## Phase 1 completion reconciliation (2026-12-23)
+
+The source was rechecked after the Phase 1 completion work. These facts are now reflected in the drafts:
+
+- New D1 tables: `saved_locations` (location name, raw input, country code, coordinates, radius), `user_provider_keys` (provider, encrypted key, masked value, timestamps) and taxonomy lifecycle tables (`taxonomy_items`, `taxonomy_revisions`).
+- Optional BYOK provider keys are encrypted at rest, never returned in full, and are used only when the customer runs discovery. Serper and SerpApi are the supported BYOK providers.
+- DataForSEO is evaluated but not connected in Phase 1. No credentials, account or data transfer exists.
+- The geocoder resolves places from stored country packs and explicit coordinates. It does not call an external geocoding vendor.
+- Discovery job state, checkpoints, failures and retries are stored in the existing `jobs` table and audit `events`.
+- Export and deletion cover active D1 rows. Cloudflare backups and provider-side copies remain a manual owner step.
+
+External owner gates remain: placeholders, qualified counsel review, publication approval, production configuration confirmation, and production cookie or network scan. No publication occurred in this work.
