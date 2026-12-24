@@ -5,7 +5,7 @@
 //
 // States:
 // 1. Verified WhatsApp-capable contact  -> WHATSAPP_VERIFIED tag + mobile number
-// 2. Direct mobile - WhatsApp unverified -> DIRECT_MOBILE tag without WHATSAPP_VERIFIED
+// 2. Mobile number found, WhatsApp unverified -> DIRECT_MOBILE tag without WHATSAPP_VERIFIED
 // 3. Reception/landline                 -> RECEPTION tag or fixed-line phone_type
 // 4. Unclassified/uncertain             -> no evidence
 
@@ -36,7 +36,9 @@ export interface ContactView {
 }
 
 export const LABEL_VERIFIED_WHATSAPP = "VERIFIED WHATSAPP: WhatsApp Ready";
-export const LABEL_DIRECT_MOBILE = "DIRECT MOBILE: WhatsApp unverified";
+// Two separate facts: a mobile number exists, and WhatsApp is not verified.
+// Do not merge them into one phrase that looks like a WhatsApp status badge.
+export const LABEL_DIRECT_MOBILE = "Mobile number found | WhatsApp: unverified";
 export const LABEL_RECEPTION = "RECEPTION / LANDLINE: Call Only";
 export const LABEL_UNKNOWN = "Contact route not verified";
 
