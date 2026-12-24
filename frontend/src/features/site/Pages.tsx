@@ -204,18 +204,17 @@ export function Pricing() {
         lede="Free lets you test the whole workflow with a daily allowance. Pro adds volume, export and Proof Card branding. Agency adds branch and client tools."
       />
       <section className="pub-section" aria-label="Plan comparison">
-        <div className="table-wrap panel panel-flush">
-          <table className="tbl plan-table">
-            <caption className="sr-only">Plan comparison</caption>
-            <thead>
-              <tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Pro <span className="muted">{pro}</span></th><th scope="col">Agency <span className="muted">{agency}</span></th></tr>
-            </thead>
-            <tbody>
-              {rows.map(([f, a, b, c]) => (
-                <tr key={f}><th scope="row">{f}</th><td>{a}</td><td>{b}</td><td>{c}</td></tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="plan-cards">
+          {([["Free", "$0", 1], ["Pro", pro, 2], ["Agency", agency, 3]] as [string, string, 1 | 2 | 3][]).map(([name, price, col]) => (
+            <div key={name} className="feature-card plan-card">
+              <div className="row-between"><h3>{name}</h3><span className="badge">{price}</span></div>
+              <dl className="plan-card-list">
+                {rows.map((row) => (
+                  <div key={name + row[0]}><dt>{row[0]}</dt><dd>{row[col]}</dd></div>
+                ))}
+              </dl>
+            </div>
+          ))}
         </div>
         <p className="small secondary">Prices shown come from the live server configuration. Payment methods shown in your workspace are the methods that are currently configured. A plan change happens only after the owner confirms the payment.</p>
         <p className="small muted">Provider usage is billed by the provider you configure on the server (Serper or SerpApi). RentaSweep does not include provider credits.</p>
