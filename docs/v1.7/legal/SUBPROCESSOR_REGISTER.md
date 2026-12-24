@@ -23,6 +23,8 @@ Status values: WIRED IN CODE means the integration exists; it does not mean the 
 - No error monitoring or crash reporting vendor (for example Sentry) is wired.
 - No advertising pixel or tag manager is wired.
 - No geocoding, enrichment or data-broker vendor is wired. Offline location resolution uses stored packs, saved places and coordinates.
+- Optional customer BYOK keys are sent only to the selected discovery provider (Serper or SerpApi) when that customer runs discovery. Provider-side retention and terms are governed by the customer's own provider account and the provider terms. [OWNER TO CONFIRM provider terms before enabling BYOK in production.]
+- DataForSEO is evaluated in Phase 1 but not connected. No DataForSEO account, credentials or data transfer exists in this build.
 - No machine-learning or AI provider is wired.
 
 ## Change process
