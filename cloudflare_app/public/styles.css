@@ -60,6 +60,7 @@ dialog::backdrop{background:rgba(9,11,16,.58);backdrop-filter:saturate(.7)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.stack{display:grid;gap:10px}.stack .btn:not(.btn-primary){justify-content:space-between}
 .score{font:700 56px/1 var(--font-mono)}.meter{height:4px;background:var(--s3)}.meter i{display:block;height:100%;background:var(--accent)}
 .leak{display:grid;grid-template-columns:minmax(0,11ch) minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+@media(max-width:540px){.leak{grid-template-columns:minmax(0,1fr);gap:2px}}
 .plans{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.plans .pick{border-color:var(--accent)}
 section{margin-top:40px}code{font-family:var(--font-mono);font-size:13px;overflow-wrap:anywhere}.navl{color:var(--ink-2);text-decoration:none}@media(max-width:600px){.navl{display:none}}
 *{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
