@@ -293,7 +293,7 @@ async function runWithFetch(mockFetch, fn) {
   const body = JSON.parse(raw);
   const ids = (body.providers || []).map((p) => p.id);
   check("provider status lists the approved waterfall", statusRes.status === 200 && ids.join(",") === "serper,serpapi,duckduckgo" && body.priority.join(",") === "serper,serpapi,duckduckgo", JSON.stringify(body.providers));
-  check("provider status reports configured booleans without key values", body.providers[0].configured === true && !raw.includes(SERPER_KEY) && !raw.includes(SERPAPI_KEY) && body.key_storage === "server" && body.user_keys_supported === false, raw);
+  check("provider status reports configured booleans without key values", body.providers[0].configured === true && !raw.includes(SERPER_KEY) && !raw.includes(SERPAPI_KEY) && body.key_storage === "server_encrypted" && body.user_keys_supported === true, raw);
 
   const envOneKey = { ...env, SERPAPI_API_KEY: "" };
   const oneKey = await request(envOneKey, "/api/providers", { headers: { cookie } });
