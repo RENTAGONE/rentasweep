@@ -15,6 +15,15 @@ export function Brand({ to }: { to?: string }) {
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  useEffect(() => {
+    const sync = () => setTheme(readTheme());
+    window.addEventListener("rs-theme-change", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("rs-theme-change", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   const next: Theme = theme === "dark" ? "light" : "dark";
   return (
     <IconButton
@@ -23,6 +32,7 @@ export function ThemeToggle() {
       onClick={() => {
         saveTheme(next);
         setTheme(next);
+        window.dispatchEvent(new CustomEvent("rs-theme-change"));
       }}
     />
   );
@@ -46,7 +56,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
       <span aria-hidden="true" style={{ width: 168, height: 36 }} />
     ) : status === "authed" ? (
       <>
-        <span className="muted small wrap-any" style={{ maxWidth: 180 }}>{me?.email}</span>
+        <span className="muted small truncate" style={{ maxWidth: 180 }} title={me?.email}>{me?.email}</span>
         <a className="btn btn-primary" href={appHref("/overview")}>Open workspace</a>
       </>
     ) : (
