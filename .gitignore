@@ -29,4 +29,3 @@ cloudflare_app/.wrangler/
 *.zip
 *.exe
 *.bin
-client_v7_1/rentasweep_state.json
