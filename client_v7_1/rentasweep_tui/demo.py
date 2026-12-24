@@ -152,10 +152,14 @@ class DemoApi:
         self.calls.append((method, path))
         if not self.fast:
             time.sleep(0.05)
+        if method == "GET" and path.startswith("/api/discovery/jobs/"):
+            return self._job_detail(path.rsplit("/", 1)[-1])
         route = {"/api/auth/device/start": self._start, "/api/auth/device/poll": self._poll,
                  "/api/session": self._session, "/api/leads/sync": self._sync, "/api/ingest": self._sync,
                  "/api/health": lambda b, q: {"ok": True, "service": "rentasweep", "version": "1.0.0"},
                  "/api/dnc": lambda b, q: self._dnc(method, b, q),
+                 "/api/discovery/jobs": lambda b, q: self._jobs(q),
+                 "/api/sandbox": lambda b, q: self._sandbox(b),
                  "/api/leads": self._leads}.get(path)
         if not route:
             raise ApiError("NOT_FOUND", "no such route", 404)
@@ -248,6 +252,45 @@ class DemoApi:
         self.dnc.append({"normalized_domain": domain, "phone": phone, "reason": body.get("reason", ""),
                          "created_at": "2099-01-01T00:00:00Z"})
         return {"ok": True, "domain": domain, "phone": phone}
+
+    @staticmethod
+    def _demo_job():
+        return {"id": 1, "job_type": "discovery", "status": "completed", "location": "Harley Street",
+                "category": "roofers", "country": "GB", "mode": "hybrid", "limit": 10,
+                "query": "roofers in Harley Street", "provider_used": "demo",
+                "provider_attempts": [{"provider": "demo", "status": "ok", "count": 10}],
+                "counts": {"returned": 10, "saved": 10}, "error_summary": "",
+                "warnings": ["Demo simulator: sample job, not a live discovery run."],
+                "created_at": "2099-01-01T00:00:00Z", "updated_at": "2099-01-01T00:00:00Z"}
+
+    def _jobs(self, query):
+        params = dict(query)
+        if not canon.verify(canon.sign_query(params, self.secret), params.get("signature", "")):
+            raise ApiError("INVALID_CODE", "bad signature", 401)
+        limit = max(1, min(20, int(params.get("limit", 5) or 5)))
+        return {"ok": True, "jobs": [self._demo_job()][:limit]}
+
+    def _job_detail(self, job_id):
+        if str(job_id) != "1":
+            raise ApiError("NOT_FOUND", "Discovery job not found.", 404)
+        job = dict(self._demo_job())
+        job["candidates"] = [{"business_name": "Demo Lead", "friction_score": 72, "already_saved": False}]
+        return {"ok": True, "job": job}
+
+    def _sandbox(self, body):
+        url = str(body.get("url") or "").strip()
+        if not url:
+            return {"ok": True, "live": False, "sample": True, "note": "No URL supplied: sample preview cards only.", "audit": None}
+        return {"ok": True, "live": False, "sample": True,
+                "note": "Demo simulator: sample audit, not a live website check.",
+                "niche": body.get("niche") or "local services", "city": body.get("city") or "Dhaka",
+                "country": body.get("country") or "",
+                "audit": {"friction_score": 68, "friction_max": 100, "leak_count": 2,
+                          "leak_summary": "Sample only: demo defects, not a live check.",
+                          "defect_codes": ["NO_CTA", "NOT_MOBILE"],
+                          "money_leaks": [{"code": "NO_CTA", "impact": "Sample only"},
+                                          {"code": "NOT_MOBILE", "impact": "Sample only"}],
+                          "rules_version": "demo"}}
 
     @staticmethod
     def _score(lead):
