@@ -104,6 +104,7 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
   const [note, setNote] = useState(lead.notes || "");
   const [deal, setDeal] = useState(lead.deal_value ? String(lead.deal_value) : "");
   const [currency, setCurrency] = useState(lead.deal_currency || "");
+  const [dealError, setDealError] = useState("");
   const [tagsText, setTagsText] = useState((lead.tags || []).join(", "));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -115,18 +116,22 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
   }, [current]);
   const save = async () => {
     if (busy) return;
+    const rawDeal = deal.trim();
+    const dv = rawDeal ? Number(rawDeal) : 0;
+    if (rawDeal && (!Number.isFinite(dv) || dv < 0)) {
+      setDealError("Enter a number of 0 or more, or leave this empty to clear the value.");
+      return;
+    }
+    setDealError("");
     setBusy(true);
     setError(null);
     try {
-      const body: { id: number; status: string; note: string; deal_value?: number; deal_currency?: string; tags: string[] } = {
+      const body: { id: number; status: string; note: string; deal_value: number; deal_currency: string; tags: string[] } = {
         id: lead.id, status, note: note.slice(0, 500),
         tags: tagsText.split(",").map((t) => t.trim().slice(0, 24)).filter(Boolean).slice(0, 12),
+        deal_value: rawDeal ? dv : 0,
+        deal_currency: rawDeal ? currency.trim().slice(0, 8) : "",
       };
-      const dv = parseFloat(deal);
-      if (Number.isFinite(dv) && dv > 0) {
-        body.deal_value = dv;
-        body.deal_currency = currency.trim().slice(0, 8);
-      }
       const res = await setLeadStatus(body);
       // Update only from the confirmed response.
       setSaved({ status: res.status || status, next: res.next_followup_at });
@@ -151,8 +156,8 @@ function StatusEditor({ lead, onSaved, readOnly }: { lead: Lead; onSaved: () => 
       <TextField label="Tags" value={tagsText} onChange={setTagsText} maxLength={200} placeholder="priority, follow-up, referral" help="Comma separated. Up to 12 tags, 24 characters each." />
       {tooLong ? <Banner tone="warning">The existing note is longer than 500 characters and will be shortened when you save.</Banner> : null}
       <div className="form-grid two">
-        <TextField label="Deal value" value={deal} onChange={setDeal} inputMode="decimal" help="Leave empty if none." />
-        <TextField label="Currency" value={currency} onChange={setCurrency} maxLength={8} placeholder="USD" />
+        <TextField label="Deal value" value={deal} onChange={(v) => { setDeal(v); setDealError(""); }} inputMode="decimal" error={dealError} help="Leave empty to clear the deal value." />
+        <TextField label="Currency" value={currency} onChange={setCurrency} maxLength={8} placeholder="USD" help="Stored only when a deal value is set." />
       </div>
       {status === "Pitched" ? <p className="small muted">Marking a lead Pitched makes the server schedule a follow-up. The schedule shown after saving comes from the server.</p> : null}
       {error ? <ErrorBanner error={error} /> : null}
@@ -240,6 +245,22 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
             {lead.rules_version ? <span className="small muted">Rules v{lead.rules_version}{lead.audited_at ? ` · ${formatDateTime(lead.audited_at)}` : ""}</span> : null}
           </div>
           {auditError ? <ErrorBanner error={auditError} /> : null}
+        </Section>
+
+        <Section title="GOD-TIER qualification">
+          {lead.god_explanation ? (
+            <div className="stack-sm">
+              <p className="small secondary">
+                <strong>{lead.god_explanation.qualified ? "GOD-TIER" : "STANDARD"}.</strong> {lead.god_explanation.rule_label || "No GOD-TIER rule matched."}
+              </p>
+              <ul className="plain-list small">
+                {(lead.god_explanation.factors || []).map((f) => (
+                  <li key={f.id}>{f.met ? "Met" : "Not met"}: {f.label}</li>
+                ))}
+              </ul>
+              <p className="small muted">{lead.god_explanation.method}</p>
+            </div>
+          ) : <p className="small muted">This lead row does not include a qualification explanation. Reopen the lead after the next sync.</p>}
         </Section>
 
         <Section title="Audit findings">
