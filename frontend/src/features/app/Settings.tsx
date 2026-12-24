@@ -23,6 +23,13 @@ export function Settings() {
   useEffect(() => {
     setViews(loadSavedViews());
     setLoaded(true);
+    const syncTheme = () => setTheme(readTheme());
+    window.addEventListener("rs-theme-change", syncTheme);
+    window.addEventListener("storage", syncTheme);
+    return () => {
+      window.removeEventListener("rs-theme-change", syncTheme);
+      window.removeEventListener("storage", syncTheme);
+    };
   }, []);
 
   const applyTheme = (value: string) => {
@@ -102,7 +109,7 @@ export function Settings() {
         <div className="row">
           <Link to="/account" className="btn">Profile and devices</Link>
           <Link to="/billing" className="btn">Plan and billing</Link>
-          <Link to="/workspace/device" className="btn">Approve a CLI device</Link>
+          <a href="/workspace/device" className="btn">Approve a CLI device</a>
           {caps.plan === "OWNER" ? <a href="/hq" className="btn">Owner HQ</a> : null}
         </div>
         <p className="small muted">Profile, devices, plan, allowance and payment requests are stored on the server and controlled there.</p>
