@@ -31,6 +31,15 @@ test("score: missing, invalid and out-of-range are unavailable, never clamped or
   assert.equal(readScore("55"), 55);
 });
 
+test("contact: mobile label and WhatsApp status are separate facts", () => {
+  assert.ok(LABEL_DIRECT_MOBILE.includes("Mobile number found"), LABEL_DIRECT_MOBILE);
+  assert.ok(LABEL_DIRECT_MOBILE.includes("WhatsApp: unverified"), LABEL_DIRECT_MOBILE);
+  assert.ok(!LABEL_DIRECT_MOBILE.startsWith("DIRECT MOBILE"), "must not look like a WhatsApp readiness badge");
+  const view = contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "+639170000001" });
+  assert.equal(view.whatsappVerified, false);
+  assert.equal(whatsappHref(view), "");
+});
+
 test("contact: classification only from backend evidence", () => {
   assert.equal(contactView({ sniper_tags: ["DIRECT_MOBILE"], phone: "+639170000001" }).label, LABEL_DIRECT_MOBILE);
   assert.equal(contactView({ sniper_tags: ["DIRECT_MOBILE", "WHATSAPP_VERIFIED"], phone: "+639170000001" }).label, LABEL_VERIFIED_WHATSAPP);
@@ -113,6 +122,9 @@ test("error classification and copy", () => {
   assert.doesNotMatch(raw.message, /SQLITE/, "raw server text is not shown for unexpected failures");
   assert.equal(describeError(new Error("boom")).kind, "unknown");
   assert.match(describeError(new ApiError({ status: 429, code: "RATE_LIMITED", message: "", retryAfter: 900 })).message, /15 minute/);
+  const dnc = describeError(new ApiError({ status: 409, code: "DNC_SUPPRESSED", message: "This business is on your Do Not Contact list." }));
+  assert.equal(dnc.title, "On your Do Not Contact list");
+  assert.match(dnc.message, /Do Not Contact/);
 });
 
 test("lead query: URL round trip, unknown values ignored, paging resets on filter change", () => {
