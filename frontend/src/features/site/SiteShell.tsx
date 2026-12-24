@@ -103,6 +103,8 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
             <Link to="/status">Status</Link>
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
+            <Link to="/refund">Refunds</Link>
+            <Link to="/cookies">Cookies</Link>
           </nav>
           <span className="small muted">© {new Date().getFullYear()} RENTAGONE</span>
         </div>
