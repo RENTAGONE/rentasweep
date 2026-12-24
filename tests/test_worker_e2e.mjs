@@ -1975,13 +1975,19 @@ async function cookieFor(email) {
   const packsData = await packsRes.json();
   const dhaka = (packsData.packs || []).find((p) => p.slug === "dhaka_bd") || {};
   check("GET /api/admin/packs lists packs with zone counts", packsRes.status === 200 && dhaka.zone_count === 2 && dhaka.zones_count === 2, JSON.stringify(dhaka));
-  const packDelete = await request(env, "/api/admin/packs/delete", {
+  const packDeleteUnconfirmed = await request(env, "/api/admin/packs/delete", {
     method: "POST",
     headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.214" },
     body: { slug: "us_general" },
   });
+  check("POST /api/admin/packs/delete refuses an unconfirmed permanent delete", packDeleteUnconfirmed.status === 400 && db.prepare("SELECT slug FROM country_packs WHERE slug = 'us_general'").get());
+  const packDelete = await request(env, "/api/admin/packs/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": "203.0.113.214" },
+    body: { slug: "us_general", confirm_slug: "us_general" },
+  });
   const packDeleteData = await packDelete.json();
-  check("POST /api/admin/packs/delete deletes a pack by slug", packDelete.status === 200 && packDeleteData.deleted === 1 && !db.prepare("SELECT slug FROM country_packs WHERE slug = 'us_general'").get());
+  check("POST /api/admin/packs/delete deletes a pack by slug when confirmed", packDelete.status === 200 && packDeleteData.deleted === 1 && !db.prepare("SELECT slug FROM country_packs WHERE slug = 'us_general'").get());
 }
 
 {
