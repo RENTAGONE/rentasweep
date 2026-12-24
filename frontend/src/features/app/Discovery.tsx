@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../router.tsx";
 import {
   addManualLead,
+  discoveryJobAction,
   getDiscoveryJob,
   getProviders,
   getUsage,
@@ -16,6 +17,7 @@ import type {
   DiscoveryTargetSummary,
 } from "../../api/types.ts";
 import { formatDate } from "../../lib/format.ts";
+import { ApiError } from "../../lib/errors.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
 import { Banner, Button, EmptyState, ErrorBanner, PageHead, ScoreBadge, Select, Skeleton, TextField } from "../../ui/kit.tsx";
@@ -207,6 +209,7 @@ export function Discovery() {
   const [job, setJob] = useState<DiscoveryJob | null>(null);
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const [savingAll, setSavingAll] = useState(false);
+  const [jobBusy, setJobBusy] = useState(false);
 
   // The server runs discovery synchronously and returns a terminal job. If a
   // queued/running state is ever returned, poll the real job route until it ends.
@@ -271,10 +274,10 @@ export function Discovery() {
 
   const run = async () => {
     if (busy) return;
-    if (!countries.length || invalidCountries.length) { setError(new Error("Enter at least one valid country name or two-letter code.")); return; }
-    if (!niches.length) { setError(new Error("Enter at least one niche or category.")); return; }
+    if (!countries.length || invalidCountries.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one valid country name or two-letter code." })); return; }
+    if (!niches.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one niche or category." })); return; }
     if (countries.length > 1 && locationLines.length && !parsedLocations.length) {
-      setError(new Error("With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search."));
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search." }));
       return;
     }
     setError(null); setBusy(true); setJob(null); setSavedKeys(new Set());
@@ -298,6 +301,39 @@ export function Discovery() {
       setJob(res.job);
       setSavedKeys(new Set());
     } catch (e) { setError(e); }
+  };
+
+  const queueRun = async () => {
+    if (busy) return;
+    if (!countries.length || invalidCountries.length || !niches.length) {
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one valid country and one niche before queuing a job." }));
+      return;
+    }
+    setError(null); setJobBusy(true);
+    try {
+      const res = await startDiscovery({ ...planBody, queue: true });
+      setJob(res.job);
+      setSavedKeys(new Set());
+      toast.push("success", `Job #${res.job.id} is queued. Run it when you are ready to process the partitions.`);
+      recent.reload();
+    } catch (e) { setError(e); } finally { setJobBusy(false); }
+  };
+
+  const controlJob = async (action: "run" | "pause" | "resume" | "cancel" | "retry", body: Record<string, unknown> = {}) => {
+    if (!job || jobBusy) return;
+    setJobBusy(true); setError(null);
+    try {
+      const res = await discoveryJobAction(job.id, action, body);
+      setJob(res.job);
+      recent.reload();
+      if (action === "cancel") toast.push("info", `Job #${job.id} was cancelled. Queued units were skipped.`);
+      else if (action === "pause") toast.push("success", `Job #${job.id} is paused. The checkpoint is saved.`);
+      else if (res.job.status === "completed") toast.push("success", `Job #${job.id} completed.`);
+      else if (res.job.status === "paused") toast.push("info", `Job #${job.id} paused at a step limit. Resume to continue.`);
+      else if (res.job.status === "partial" || res.job.status === "failed") toast.push("error", res.job.error_summary || "Some units failed. Select retry for the failed units.");
+      else toast.push("success", `Job #${job.id} is ${res.job.status}.`);
+      usageLoad.reload();
+    } catch (e) { setError(e); } finally { setJobBusy(false); }
   };
 
   const saveAllEligible = async () => {
@@ -416,6 +452,7 @@ export function Discovery() {
         <div className="row" style={{ alignItems: "center" }}>
           <Button onClick={() => void refreshPreview()} loading={previewing} disabledReason={readOnly ? readOnlyReason : undefined}>{previewing ? "Building preview" : "Preview plan"}</Button>
           <Button variant="primary" loading={busy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void run()}>{busy ? "Running discovery" : "Run discovery"}</Button>
+          <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void queueRun()}>Queue job</Button>
           {busy ? <span className="small secondary" role="status">Searching and auditing websites. Multi-partition plans can take longer.</span> : null}
         </div>
         {error ? <ErrorBanner error={error} /> : null}
@@ -482,6 +519,25 @@ export function Discovery() {
           </div>
           {job.status === "failed" ? <Banner tone="critical" title="Discovery failed">{job.error_summary || "The discovery run did not complete."}</Banner> : null}
           {job.status === "partial" ? <Banner tone="warning" title="Some partitions failed">{job.error_summary}</Banner> : null}
+          {job.status === "paused" ? <Banner tone="warning" title="Job paused">{job.error_summary || "The job is paused at a saved checkpoint."} Resume to process the remaining units.</Banner> : null}
+          {job.status === "queued" || job.status === "cancelled" ? <Banner tone="info" title={job.status === "queued" ? "Job queued" : "Job cancelled"}>{job.status === "queued" ? "No provider call has run yet. Resume or run the job to start." : "Remaining units were skipped. Finished candidates stay in this job record."}</Banner> : null}
+          {job.checkpoint ? (
+            <p className="small secondary">Checkpoint: {job.checkpoint.processed_units ?? 0} of {job.checkpoint.total_units ?? 0} units finished{typeof job.checkpoint.pending_units === "number" ? `, ${job.checkpoint.pending_units} pending` : ""}{(job.checkpoint.retries ?? 0) > 0 ? `, ${job.checkpoint.retries} retry pass${job.checkpoint.retries === 1 ? "" : "es"}` : ""}.</p>
+          ) : null}
+          {(job.can_pause || job.can_resume || job.can_cancel || job.can_retry || job.status === "queued") ? (
+            <div className="row" aria-label="Job controls">
+              {job.status === "queued" || job.can_resume ? <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void controlJob(job.status === "queued" ? "run" : "resume")}>{job.status === "queued" ? "Run job" : "Resume job"}</Button> : null}
+              {job.can_pause && job.status !== "paused" ? <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void controlJob("pause")}>Pause job</Button> : null}
+              {(job.failed_units || []).length > 0 ? <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void controlJob("retry", { partition_ids: (job.failed_units || []).map((u) => u.partition_id) })}>Retry {job.failed_units?.length} failed unit{job.failed_units?.length === 1 ? "" : "s"}</Button> : null}
+              {job.can_cancel ? <Button variant="danger" loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => { if (window.confirm(`Cancel job #${job.id}? Queued units will be skipped.`)) void controlJob("cancel"); }}>Cancel job</Button> : null}
+            </div>
+          ) : null}
+          {(job.failed_units || []).length > 0 ? (
+            <div className="stack-sm" role="status">
+              <strong className="small">Failed units</strong>
+              {(job.failed_units || []).map((u) => <p key={u.partition_id} className="small wrap-any">{u.query || u.partition_id}: {u.error || "Unit failed."}{(u.retry_count ?? 0) > 0 ? ` (retried ${u.retry_count}x)` : ""}</p>)}
+            </div>
+          ) : null}
           {job.target_summary ? <TargetSummaryLine summary={job.target_summary} /> : null}
           {job.status !== "failed" && counts ? (
             <p className="small secondary">
