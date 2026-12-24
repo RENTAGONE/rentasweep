@@ -199,6 +199,17 @@ export interface Lead {
   whatsapp_verified?: boolean;
   phone_state?: string;
   phone_state_label?: string;
+  god?: boolean;
+  god_explanation?: {
+    qualified: boolean;
+    tier_label?: string;
+    rule_id?: string | null;
+    rule_label?: string;
+    score?: number;
+    method?: string;
+    thresholds?: Record<string, number>;
+    factors?: { id: string; label: string; met: boolean; observed?: Record<string, unknown> }[];
+  };
   social_profiles?: SocialProfile[];
   social_activity?: { state?: string; note?: string } | null;
   niche_findings?: AuditFinding[];
@@ -356,9 +367,20 @@ export interface ProvidersResponse {
   ok: boolean;
   key_storage?: string;
   user_keys_supported?: boolean;
+  byok_providers?: string[];
+  user_keys?: { provider: string; masked: string; updated_at?: string }[];
   priority?: string[];
   modes?: string[];
   providers?: ProviderStatus[];
+  dataforseo_evaluation?: {
+    provider: string;
+    phase1_status: string;
+    decision: string;
+    billing_model?: string;
+    missing_before_activation?: string[];
+    evaluation_reference?: string;
+  };
+  note?: string;
 }
 
 export interface DiscoveryMoneyLeak {
@@ -538,6 +560,13 @@ export interface DiscoveryJob {
   partitions?: DiscoveryPartition[];
   warnings?: { code: string; message: string }[];
   error_summary?: string;
+  checkpoint?: { processed_units?: number; total_units?: number; pending_units?: number; retries?: number; updated_at?: string } | null;
+  failed_units?: { partition_id: string; query?: string; error?: string; retry_count?: number }[];
+  queued_units?: number;
+  can_pause?: boolean;
+  can_resume?: boolean;
+  can_cancel?: boolean;
+  can_retry?: boolean;
   created_at?: string;
   updated_at?: string;
   candidates?: DiscoveryCandidate[];
