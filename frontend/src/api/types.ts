@@ -381,6 +381,7 @@ export interface DiscoveryCandidate {
   rating?: number;
   reviews?: number;
   source_provider?: string;
+  partition_id?: string;
   audit_status?: string;
   friction_score?: number | null;
   friction_band?: string | null;
@@ -405,9 +406,12 @@ export interface DiscoveryCandidate {
 export interface DiscoveryCounts {
   found?: number;
   unique?: number;
+  accepted?: number;
   dnc_skipped?: number;
   already_saved?: number;
   audited?: number;
+  partitions_total?: number;
+  partitions_failed?: number;
 }
 
 export interface DiscoveryProviderAttempt {
@@ -416,6 +420,103 @@ export interface DiscoveryProviderAttempt {
   results?: number;
   reason?: string;
   error?: string;
+}
+
+export interface DiscoveryPlanLocation {
+  location_id?: string;
+  raw_input?: string;
+  name?: string;
+  label?: string;
+  type?: string;
+  country_code?: string;
+  key?: string;
+}
+
+export interface DiscoveryPlanNiche {
+  taxonomy_id?: string;
+  name?: string;
+  custom_phrase?: string;
+  phrase?: string;
+  source?: string;
+  key?: string;
+}
+
+export interface DiscoveryPartition {
+  partition_id: string;
+  index?: number;
+  country_code?: string;
+  location?: DiscoveryPlanLocation;
+  niche?: DiscoveryPlanNiche;
+  query: string;
+  fetch_limit?: number;
+  target_alloc?: number;
+  state?: string;
+  found?: number;
+  unique?: number;
+  candidates?: number;
+  error?: string;
+}
+
+export interface DiscoveryTargetSummary {
+  scope: string;
+  value: number;
+  include_existing?: boolean;
+  partitions?: number;
+  locations?: number;
+  niches?: number;
+  max_intended?: number;
+  fetch_ceiling?: number;
+  explanation?: string;
+}
+
+export interface DiscoveryPlan {
+  plan_version?: string;
+  source_shape?: string;
+  search: { mode: string; fetch_mode: string };
+  target: { scope: string; value: number; include_existing?: boolean };
+  countries: string[];
+  locations: DiscoveryPlanLocation[];
+  niches: DiscoveryPlanNiche[];
+  partitions: DiscoveryPartition[];
+  target_summary: DiscoveryTargetSummary;
+  warnings?: { code: string; message: string }[];
+}
+
+export interface DiscoveryPlanPreviewResponse {
+  ok: boolean;
+  preview?: boolean;
+  plan: DiscoveryPlan;
+  plan_version?: string;
+  partition_count?: number;
+  partitions?: DiscoveryPartition[];
+  target_summary?: DiscoveryTargetSummary;
+  coverage_summary?: { provider_mode?: string; provider_available?: boolean; note?: string };
+  warnings?: { code: string; message: string }[];
+  usage?: UsageInfo;
+}
+
+export interface UsageInfo {
+  plan: string;
+  enforcement?: string;
+  daily_limit?: number | null;
+  daily_used?: number;
+  monthly_limit?: number | null;
+  monthly_used?: number;
+  remaining: number;
+  god_limit?: number;
+  god_used?: number;
+  burst_limit?: number | null;
+  burst_used?: number | null;
+  burst_remaining?: number | null;
+  burst_window_hours?: number;
+  ledger_accepted_this_month?: number | null;
+  proposal?: Record<string, unknown> | null;
+  proposal_enforced?: { monthly?: boolean; burst?: boolean };
+}
+
+export interface UsageResponse {
+  ok: boolean;
+  usage: UsageInfo;
 }
 
 export interface DiscoveryJob {
@@ -431,6 +532,11 @@ export interface DiscoveryJob {
   provider_used?: string | null;
   provider_attempts?: DiscoveryProviderAttempt[];
   counts?: DiscoveryCounts | null;
+  plan_version?: string | null;
+  normalized_plan?: DiscoveryPlan | null;
+  target_summary?: DiscoveryTargetSummary | null;
+  partitions?: DiscoveryPartition[];
+  warnings?: { code: string; message: string }[];
   error_summary?: string;
   created_at?: string;
   updated_at?: string;
