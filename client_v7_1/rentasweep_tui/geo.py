@@ -177,8 +177,11 @@ def geocode_custom(text, packs, custom_places=None):
     parsed = parse_coords(query)
     if parsed:
         coords = coords_text(parsed[0], parsed[1], parsed[2])
-        zone = {"number": 0, "name": "Custom coordinates", "city": "", "coords": coords, "tier": "Tier-1"}
-        return {"name": "Custom coordinates", "coords": coords, "market": MARKET_FALLBACK, "zone": zone,
+        # Keep the actual coordinate text as the place name so repeat commands
+        # and the READY summary show the real area, not a generic label.
+        label = coords
+        zone = {"number": 0, "name": label, "city": "", "coords": coords, "tier": "Tier-1"}
+        return {"name": label, "raw_input": query, "coords": coords, "market": MARKET_FALLBACK, "zone": zone,
                 "city": "", "tier": "Tier-1", "country": "", "country_code": "", "iso": "",
                 "radius_km": 5, "source": "coordinates"}
 
