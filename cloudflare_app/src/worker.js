@@ -309,6 +309,27 @@ function randomHex(bytes = 16) {
     .join("");
 }
 
+function secureRandomInt(maxExclusive) {
+  const span = Number(maxExclusive);
+  if (!Number.isFinite(span) || span <= 0) return 0;
+  const limit = Math.floor(0x100000000 / span) * span;
+  const buffer = new Uint32Array(1);
+  let value = 0;
+  do {
+    crypto.getRandomValues(buffer);
+    value = buffer[0];
+  } while (value >= limit);
+  return value % span;
+}
+
+function secureSixDigitCode() {
+  return String(100000 + secureRandomInt(900000));
+}
+
+function secureUserCode() {
+  return "RS-" + String(1000 + secureRandomInt(9000));
+}
+
 function timingSafeEqual(a, b) {
   const left = String(a == null ? "" : a);
   const right = String(b == null ? "" : b);
@@ -653,6 +674,47 @@ async function verifyQuerySignature(url, secret, env, prefix = "query") {
 
 // ---------------------------------------------------------------- packs
 
+function packProvenanceView(doc, row) {
+  const pack = doc && typeof doc === "object" ? doc : {};
+  const zones = safeList(pack.zones);
+  const withCoords = zones.filter((zone) => parseCoordPair(zone && zone.coords)).length;
+  const iso = discoveryPackCountry({ ...pack, slug: (row && row.slug) || pack.slug });
+  const provided = pack.provenance && typeof pack.provenance === "object" ? pack.provenance : {};
+  const validation = validatePackInput({ ...pack, slug: (row && row.slug) || pack.slug, name: pack.name || (row && row.name) });
+  const state = !zones.length ? "registry_only" : withCoords === zones.length ? "geography_imported" : "geography_partial";
+  return {
+    ...pack,
+    slug: (row && row.slug) || pack.slug,
+    name: pack.name || (row && row.name) || "",
+    currency: pack.currency || (row && row.currency) || "",
+    country_code: iso || pack.country_code || "",
+    provenance: {
+      source: String(provided.source || pack.source || "owner_upload").slice(0, 120),
+      source_url: String(provided.source_url || "").slice(0, 300),
+      source_version: String(provided.source_version || provided.version || "unstated").slice(0, 80),
+      license: String(provided.license || "owner_supplied_unstated").slice(0, 120),
+      imported_at: (row && row.updated_at) || provided.imported_at || null,
+      imported_by: String(provided.imported_by || "admin").slice(0, 120),
+      checksum: String(provided.checksum || "").slice(0, 128),
+      note: provided.note || "Provenance is shown as supplied by the pack owner. It is not independently verified unless a source URL and review are recorded.",
+    },
+    coverage: {
+      country_code: iso || "",
+      zone_count: zones.length,
+      zones_with_coordinates: withCoords,
+      coverage_state: state,
+      provider_coverage_tested: false,
+      note: "Coverage counts stored pack zones and coordinates. It does not claim that a live provider returns results in every zone.",
+    },
+    validation: {
+      valid: validation.errors.length === 0,
+      errors: validation.errors,
+      validated_at: (row && row.updated_at) || null,
+      checks: ["slug format", "name present", "zone name present", "coordinates inside lat/lng bounds", "country or ISO present"],
+    },
+  };
+}
+
 async function allPacks(env, ctx, allowedCountries) {
   // Edge Cache keeps D1 reads low: one cached pack document per tier bucket.
   const cacheKey = new Request(
@@ -675,7 +737,7 @@ async function allPacks(env, ctx, allowedCountries) {
     } else {
       const placeholders = slugs.map(() => "?").join(",");
       rows = await env.DB.prepare(
-        "SELECT slug, name, currency, dial_code, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft') AND slug IN (" +
+        "SELECT slug, name, currency, dial_code, pack_json, updated_at, COALESCE(status,'active') AS status, archived_at, archive_reason FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft') AND slug IN (" +
           placeholders +
           ")"
       )
@@ -684,21 +746,21 @@ async function allPacks(env, ctx, allowedCountries) {
     }
   } else {
     rows = await env.DB.prepare(
-      "SELECT slug, name, currency, dial_code, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')"
+      "SELECT slug, name, currency, dial_code, pack_json, updated_at, COALESCE(status,'active') AS status, archived_at, archive_reason FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')"
     ).all();
   }
   const packs = [];
   for (const row of rows.results || []) {
     try {
-      packs.push(JSON.parse(row.pack_json));
+      packs.push(packProvenanceView(JSON.parse(row.pack_json), row));
     } catch (err) {
-      packs.push({
+      packs.push(packProvenanceView({
         slug: row.slug,
         name: row.name,
         currency: row.currency,
         country_code: row.dial_code,
         zones: [],
-      });
+      }, row));
     }
   }
   const body = { packs };
@@ -828,16 +890,34 @@ function baselineScore(lead) {
   return Math.max(0, Math.min(100, score));
 }
 
-function isGodTier(lead, score) {
+function godTierExplanation(lead, score) {
   const rating = parseFloat(lead.rating || 0) || 0;
   const reviews = intOrZero(lead.reviews);
-  if (String(lead.track) === "Track C" && (intOrZero(lead.followers) >= 1000 || intOrZero(lead.views) >= 5000)) {
-    return true;
-  }
-  if (score >= 88 && (safeList(lead.ad_pixels).length || !String(lead.site_url || ""))) {
-    return true;
-  }
-  return rating >= 4.8 && reviews >= 40;
+  const followers = intOrZero(lead.followers);
+  const views = intOrZero(lead.views);
+  const adPixels = safeList(lead.ad_pixels);
+  const hasSite = Boolean(String(lead.site_url || lead.website || "").trim());
+  const rules = [
+    { id: "GOD_TRACK_C_AUDIENCE", met: String(lead.track) === "Track C" && (followers >= 1000 || views >= 5000), label: "Track C audience has 1,000+ followers or 5,000+ views", observed: { track: String(lead.track || ""), followers, views } },
+    { id: "GOD_SCORE_AND_SIGNAL", met: score >= 88 && (adPixels.length > 0 || !hasSite), label: "Score is 88+ and the business either runs ad pixels or has no website", observed: { score, ad_pixels: adPixels.length, has_website: hasSite } },
+    { id: "GOD_REPUTATION", met: rating >= 4.8 && reviews >= 40, label: "Rating is 4.8+ with at least 40 reviews", observed: { rating, reviews } },
+  ];
+  const matched = rules.find((rule) => rule.met) || null;
+  return {
+    qualified: Boolean(matched),
+    tier_label: matched ? "GOD-TIER" : "STANDARD",
+    label: matched ? "GOD-TIER" : "STANDARD",
+    rule_id: matched ? matched.id : null,
+    rule_label: matched ? matched.label : "No GOD-TIER qualification rule matched.",
+    score,
+    factors: rules.map((rule) => ({ id: rule.id, label: rule.label, met: rule.met, observed: rule.observed })),
+    thresholds: { score: 88, rating: 4.8, reviews: 40, followers: 1000, views: 5000 },
+    method: "Deterministic rules evaluated on the stored lead record; no model or hidden signal is used.",
+  };
+}
+
+function isGodTier(lead, score) {
+  return godTierExplanation(lead, score).qualified;
 }
 
 function scoreLead(input) {
@@ -847,7 +927,8 @@ function scoreLead(input) {
   lead.leak_count = defectList(lead).length;
   lead.capability_tier = lead.capability_tier || capabilityTier(lead);
   lead.score = baselineScore(lead);
-  lead.god = isGodTier(lead, lead.score);
+  lead.god_explanation = godTierExplanation(lead, lead.score);
+  lead.god = lead.god_explanation.qualified;
   lead.tier_label = lead.god ? "GOD-TIER" : "STANDARD";
   return lead;
 }
@@ -1067,6 +1148,8 @@ async function usageSnapshot(env, plan, user, cfg) {
   return {
     plan,
     enforcement: "server",
+    authority: "users.daily_used + users.monthly_used guarded admission counters, shared by web and CLI; usage_ledger is the idempotent audit trail",
+    source: "shared_quota_v1",
     daily_limit: plan === "FREE" || plan === "AGENCY" || plan === "OWNER" ? quota.limit : null,
     daily_used: quota.dailyUsed,
     monthly_limit: quota.monthlyCap >= 0 ? quota.monthlyCap : plan === "PRO" ? quota.limit : null,
@@ -2031,6 +2114,7 @@ function shapeLeadRows(rows, plan, quota, godLimit) {
     shaped.audited_at = auditInfo.audited_at || row.last_audited_at || null;
     shaped.audit_history = hide ? [] : auditHistory;
     shaped.business_profile_url = hide ? "" : (payload.business_profile_url || businessProfileUrl(row.place_id));
+    shaped.god_explanation = godTierExplanation(shaped, intOrZero(shaped.score) || 0);
     return shaped;
   });
 }
@@ -2684,9 +2768,9 @@ function frictionBand(score) {
   return "green";
 }
 
-function discoveryProviders(env) {
-  const serperKey = String((env && env.SERPER_API_KEY) || "").trim();
-  const serpApiKey = String((env && env.SERPAPI_API_KEY) || "").trim();
+function discoveryProviders(env, userKeys) {
+  const serperKey = String((userKeys && userKeys.serper) || (env && env.SERPER_API_KEY) || "").trim();
+  const serpApiKey = String((userKeys && userKeys.serpapi) || (env && env.SERPAPI_API_KEY) || "").trim();
   return {
     serper: { id: "serper", label: "Serper", priority: 1, configured: Boolean(serperKey), key: serperKey, free: false },
     serpapi: { id: "serpapi", label: "SerpApi", priority: 2, configured: Boolean(serpApiKey), key: serpApiKey, free: false },
@@ -2841,8 +2925,8 @@ function discoveryProviderError(err) {
   return "network_error";
 }
 
-async function runDiscoveryWaterfall(env, { query, limit, mode, gl }) {
-  const providers = discoveryProviders(env);
+async function runDiscoveryWaterfall(env, { query, limit, mode, gl, userKeys }) {
+  const providers = discoveryProviders(env, userKeys);
   const order = mode === "free"
     ? [providers.duckduckgo]
     : mode === "api"
@@ -3044,6 +3128,13 @@ function discoveryJobView(row, includeCandidates = true) {
     target_summary: result.target_summary || payload.target_summary || null,
     partitions: safeList(result.partitions),
     warnings: safeList(result.warnings || (payload.normalized_plan && payload.normalized_plan.warnings)),
+    checkpoint: result.checkpoint || null,
+    failed_units: safeList(result.partitions).filter((p) => p.state === "failed").map((p) => ({ partition_id: p.partition_id, query: p.query, error: p.error || "Unit failed.", retry_count: intOrZero(p.retry_count), provider_attempts: safeList(p.provider_attempts) })),
+    queued_units: safeList(result.partitions).filter((p) => p.state === "queued").length,
+    can_pause: ["queued", "running", "paused"].includes(String(row.status)) && row.status !== "paused",
+    can_resume: row.status === "paused" || row.status === "queued",
+    can_cancel: !["completed", "cancelled"].includes(String(row.status)),
+    can_retry: ["failed", "partial", "paused"].includes(String(row.status)),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -3428,7 +3519,7 @@ async function handleDiscoveryPlan(env, ctx, request) {
   if (usage.remaining === 0) warnings.push({ code: "ENTITLEMENT_LIMIT", message: "Your current lead allowance is used up. You can preview a plan, but saving new leads needs an upgrade or a new allowance period." });
   if (usage.burst_limit != null && usage.burst_remaining === 0) warnings.push({ code: "BURST_LIMIT", message: "The rolling discovery allowance is used up for now. It resets on a rolling " + usage.burst_window_hours + " hour window." });
   const plan = normalized.plan;
-  const providers = discoveryProviders(env);
+  const providers = discoveryProviders(env, await discoveryUserKeys(env, user.id));
   const coverage = {
     provider_mode: plan.search.fetch_mode,
     provider_available: plan.search.fetch_mode === "free" ? true : (providers.serper.configured || providers.serpapi.configured),
@@ -3469,12 +3560,13 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   }
   const plan = normalized.plan;
   const mode = plan.search.fetch_mode;
-  const providers = discoveryProviders(env);
+  const userKeys = await discoveryUserKeys(env, user.id);
+  const providers = discoveryProviders(env, userKeys);
   if (mode === "api" && !providers.serper.configured && !providers.serpapi.configured) {
     return json({ ok: false, code: "PROVIDER_NOT_CONFIGURED", message: "No paid discovery provider is configured. Use hybrid/free mode or add a server provider key." }, 503);
   }
   const now = nowIso();
-  const jobId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  const jobId = Date.now() * 1000 + secureRandomInt(1000);
   const branchId = intOrZero(user.branch_id) || null;
   const firstLoc = plan.locations[0] || {};
   const firstNiche = plan.niches[0] || {};
@@ -3493,6 +3585,17 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   await env.DB.prepare(
     "INSERT INTO jobs (id, user_id, branch_id, job_type, payload_json, status, result_json, created_at, updated_at) VALUES (?, ?, ?, 'discovery', ?, 'queued', NULL, ?, ?)"
   ).bind(jobId, user.id, branchId, JSON.stringify(context), now, now).run();
+  if (payload.queue === true) {
+    // Queued mode returns before any provider call. Run, pause, resume, cancel
+    // and selective retry are separate endpoints with checkpointed state.
+    const queuedResult = {
+      provider_used: null, provider_attempts: [], candidates: [], normalized_plan: plan, target_summary: plan.target_summary,
+      warnings: plan.warnings || [], partitions: plan.partitions.map((p) => Object.assign({}, p, { state: "queued", found: 0, unique: 0, candidates: 0, error: "", provider_attempts: [] })),
+      counts: discoveryEmptyCounts(plan), error_summary: "", checkpoint: { processed_units: 0, total_units: plan.partitions.length, pending_units: plan.partitions.length, retries: 0, updated_at: now },
+    };
+    await env.DB.prepare("UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(queuedResult), now, jobId).run();
+    return json({ ok: true, job: discoveryJobView({ id: jobId, user_id: user.id, job_type: "discovery", status: "queued", payload_json: JSON.stringify(context), result_json: JSON.stringify(queuedResult), created_at: now, updated_at: now }) }, 202);
+  }
   await env.DB.prepare("UPDATE jobs SET status = 'running', updated_at = ? WHERE id = ?").bind(nowIso(), jobId).run();
   const target = plan.target;
   const candidates = [];
@@ -3516,7 +3619,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
     for (const part of plan.partitions) {
       const pResult = Object.assign({}, part, { state: "queued", found: 0, unique: 0, candidates: 0, error: "", provider_attempts: [] });
       try {
-        const search = await runDiscoveryWaterfall(env, { query: part.query, limit: part.fetch_limit, mode, gl: discoveryGl(part.country_code) });
+        const search = await runDiscoveryWaterfall(env, { query: part.query, limit: part.fetch_limit, mode, gl: discoveryGl(part.country_code), userKeys });
         const attempts = search.attempts || [];
         pResult.provider_attempts = attempts;
         for (const attempt of attempts) attemptsAll.push(Object.assign({}, attempt, { partition_id: part.partition_id }));
@@ -3640,16 +3743,37 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   return json({ ok: true, job: discoveryJobView(row || { id: jobId, user_id: user.id, job_type: "discovery", status, payload_json: JSON.stringify(context), result_json: JSON.stringify(result), created_at: now, updated_at: nowIso() }) });
 }
 
+const DATAFORSEO_EVALUATION = {
+  provider: "DataForSEO",
+  phase1_status: "evaluated_not_connected",
+  decision: "Not enabled in Phase 1. Serper, SerpApi and the free DuckDuckGo fallback remain the supported provider order.",
+  billing_model: "Pay-as-you-go prepaid account balance per API call. No free tier is assumed.",
+  api_shape: "HTTP Basic auth with login and password, POST JSON task arrays to the SERP endpoints; results return location and language codes plus a tasks array with items.",
+  fit: {
+    maps_or_local: "Supports Google Maps style local results through its Maps/SERP endpoints when the task type and location code are selected per country.",
+    country_coverage: "Location codes and language codes are configured per task. Country coverage depends on the account and task type, so it must be verified live before any activation.",
+    cost_control: "Per-task cost must be bounded by the plan fetch limit and tracked per job before enabling.",
+  },
+  missing_before_activation: ["Live account credentials", "Verified live request and cost measurement", "Contract and data-processing review", "Owner approval (Part 22)"],
+  evaluation_reference: "DataForSEO public API documentation reviewed on 2026-12-23; no live account or key was available in this workspace.",
+};
+
 async function handleProvidersStatus(env, request) {
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const userKeys = (await env.DB.prepare("SELECT provider, key_mask, updated_at FROM user_provider_keys WHERE user_id = ? ORDER BY provider").bind(user.id).all()).results || [];
+  const effective = discoveryProviders(env, await discoveryUserKeys(env, user.id));
   return json({
     ok: true,
-    key_storage: "server",
-    user_keys_supported: false,
+    key_storage: "server_encrypted",
+    user_keys_supported: true,
+    byok_providers: ["serper", "serpapi"],
+    user_keys: userKeys.map((row) => ({ provider: row.provider, masked: row.key_mask, updated_at: row.updated_at })),
     priority: ["serper", "serpapi", "duckduckgo"],
     modes: DISCOVERY_MODES,
-    providers: providerPublicView(env),
+    providers: [effective.serper, effective.serpapi, effective.duckduckgo].map((p) => ({ id: p.id, label: p.label, priority: p.priority, configured: p.configured, free: p.free, key_storage: p.free ? "none" : (userKeys.some((k) => k.provider === p.id) ? "user_byok_encrypted" : "server") })),
+    dataforseo_evaluation: DATAFORSEO_EVALUATION,
+    note: "Server or encrypted BYOK keys are used in priority order. DataForSEO is evaluated but not connected in Phase 1.",
   });
 }
 
@@ -3688,14 +3812,15 @@ async function handleDiscoveryCreate(env, ctx, request) {
   }
   const mode = rawMode;
   const limit = Math.max(DISCOVERY_MIN_LIMIT, Math.min(DISCOVERY_MAX_LIMIT, intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT));
-  const providers = discoveryProviders(env);
+  const legacyUserKeys = await discoveryUserKeys(env, user.id);
+  const providers = discoveryProviders(env, legacyUserKeys);
   if (mode === "api" && !providers.serper.configured && !providers.serpapi.configured) {
     return json({ ok: false, code: "PROVIDER_NOT_CONFIGURED", message: "No paid discovery provider is configured. Use hybrid/free mode or add a server provider key." }, 503);
   }
   const query = category + " in " + location + (country ? ", " + country : "");
   const context = { location, category, country, mode, limit, query };
   const now = nowIso();
-  const jobId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  const jobId = Date.now() * 1000 + secureRandomInt(1000);
   const branchId = intOrZero(user.branch_id) || null;
   await env.DB.prepare(
     "INSERT INTO jobs (id, user_id, branch_id, job_type, payload_json, status, result_json, created_at, updated_at) VALUES (?, ?, ?, 'discovery', ?, 'queued', NULL, ?, ?)"
@@ -3704,7 +3829,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
   let status = "failed";
   let result = { provider_used: null, provider_attempts: [], candidates: [], counts: { found: 0, unique: 0, dnc_skipped: 0, already_saved: 0, audited: 0 }, error_summary: "Discovery failed before it could finish." };
   try {
-    const search = await runDiscoveryWaterfall(env, { query, limit, mode, gl: discoveryGl(country) });
+    const search = await runDiscoveryWaterfall(env, { query, limit, mode, gl: discoveryGl(country), userKeys: legacyUserKeys });
     const attempts = search.attempts || [];
     const allErrored = attempts.length > 0 && attempts.filter((a) => a.status !== "skipped").every((a) => a.status === "error");
     if (allErrored) {
@@ -3821,6 +3946,458 @@ async function handleDiscoveryGet(env, request, id) {
   return json({ ok: true, job: discoveryJobView(row) });
 }
 
+// ---------------------------------------------------------------- queued discovery lifecycle
+// A queued job stores a checkpoint after every partition. Pause, resume, cancel
+// and selective retry are explicit state changes on the job row; each worker
+// step claims the row, processes bounded units, and writes the checkpoint back.
+function discoveryLegacyPlan(context) {
+  const location = String(context.location || "");
+  const category = String(context.category || "");
+  const country = String(context.country || "");
+  const code = discoveryCountryCode(country) || "";
+  const query = context.query || (category + " in " + location + (country ? ", " + country : ""));
+  const part = {
+    partition_id: (code || "xx") + ":" + discoverySlug(location || "country") + ":" + discoverySlug(category),
+    index: 0, country_code: code, query, fetch_limit: Math.max(DISCOVERY_MIN_LIMIT, Math.min(DISCOVERY_MAX_LIMIT, intOrZero(context.limit) || DISCOVERY_DEFAULT_LIMIT)),
+    location: { location_id: discoverySlug(location || country || "country"), raw_input: location, name: location || code, label: location || code, type: "locality", country_code: code, key: (code || "xx") + ":" + String(location || "*").toLowerCase() },
+    niche: { name: category, custom_phrase: category, phrase: category, source: "custom", key: category.toLowerCase() },
+    state: "queued",
+  };
+  const value = intOrZero(context.limit) || DISCOVERY_DEFAULT_LIMIT;
+  return { plan_version: DISCOVERY_PLAN_VERSION, source_shape: "legacy", search: { mode: "custom", fetch_mode: context.mode || "hybrid" }, target: { scope: "job_total_unique", value, include_existing: false }, countries: code ? [code] : [], locations: [part.location], niches: [part.niche], partitions: [part], warnings: [], target_summary: { scope: "job_total_unique", value, partitions: 1, max_intended: value } };
+}
+
+function discoveryEmptyCounts(plan) {
+  return { found: 0, unique: 0, accepted: 0, dnc_skipped: 0, already_saved: 0, audited: 0, partitions_total: plan.partitions.length, partitions_failed: 0, partitions_completed: 0, partitions_skipped: 0 };
+}
+
+async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
+  const load = () => env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ? AND job_type = 'discovery'").bind(jobId, user.id).first();
+  let row = await load();
+  if (!row) return null;
+  let payload = {};
+  let result = {};
+  try { payload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { payload = {}; }
+  try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+  const plan = payload.normalized_plan || discoveryLegacyPlan(payload);
+  if (!Array.isArray(result.partitions) || result.partitions.length !== plan.partitions.length) {
+    result = {
+      provider_used: null, provider_attempts: [], candidates: [], normalized_plan: plan, target_summary: plan.target_summary,
+      warnings: plan.warnings || [], partitions: plan.partitions.map((p) => Object.assign({}, p, { state: "queued", found: 0, unique: 0, candidates: 0, error: "", provider_attempts: [] })),
+      counts: discoveryEmptyCounts(plan), error_summary: "", checkpoint: { processed_units: 0, total_units: plan.partitions.length, retries: 0, updated_at: nowIso() },
+    };
+  }
+  // Claim the job atomically so two workers cannot process the same unit.
+  const claimFrom = String(options.fromStatus || row.status);
+  if (claimFrom !== "running") {
+    const claim = await env.DB.prepare("UPDATE jobs SET status = 'running', updated_at = ? WHERE id = ? AND user_id = ? AND status = ?").bind(nowIso(), jobId, user.id, claimFrom).run();
+    if (intOrZero(claim.meta && claim.meta.changes) === 0) return load();
+  }
+  row = await load();
+  const retryIds = Array.isArray(options.partitionIds) && options.partitionIds.length ? new Set(options.partitionIds.map(String)) : null;
+  if (options.retry) {
+    for (const part of result.partitions) {
+      const failed = part.state === "failed";
+      const selected = !retryIds || retryIds.has(String(part.partition_id));
+      if (failed && selected) { part.state = "queued"; part.error = ""; part.provider_attempts = []; part.retry_count = intOrZero(part.retry_count) + 1; }
+    }
+    result.checkpoint = Object.assign({}, result.checkpoint, { retries: intOrZero(result.checkpoint && result.checkpoint.retries) + 1 });
+  }
+  const mode = (plan.search && plan.search.fetch_mode) || payload.mode || "hybrid";
+  const userKeys = await discoveryUserKeys(env, user.id);
+  const target = plan.target || { scope: "job_total_unique", value: intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT };
+  const maxUnits = Math.max(1, intOrZero(options.maxUnits) || 1000);
+  let processedThisCall = 0;
+  const { domains: dncDomains, phones: dncPhones } = await dncSets(env, user.id);
+  const dncPhoneDigits = new Set();
+  for (const phone of dncPhones) { const digits = String(phone || "").replace(/\D/g, ""); if (digits) dncPhoneDigits.add(digits); }
+  const seen = new Set();
+  for (const candidate of safeList(result.candidates)) {
+    const key = discoveryDedupeKey({ place_id: candidate.place_id, website: candidate.website, phone: candidate.phone, name: candidate.business_name, address: candidate.address });
+    if (key && key !== "name:|") seen.add(key);
+  }
+  const budgets = new Map();
+  for (const part of result.partitions) {
+    if (!part.state || part.state === "queued") continue;
+    const budgetKey = target.scope === "job_total_unique" ? "job" : target.scope === "per_location" ? "loc:" + ((part.location && part.location.key) || "") : target.scope === "per_niche" ? "niche:" + ((part.niche && part.niche.key) || "") : "pair:" + part.partition_id;
+    budgets.set(budgetKey, (budgets.get(budgetKey) || 0) + intOrZero(part.candidates));
+  }
+  for (const part of result.partitions) {
+    if (processedThisCall >= maxUnits) break;
+    const current = await load();
+    if (!current) break;
+    if (current.status !== "running") {
+      if (current.status === "cancelled") {
+        for (const pending of result.partitions) {
+          if (pending.state === "queued") { pending.state = "skipped"; pending.error = "Cancelled by user."; }
+        }
+        result.error_summary = "Cancelled by user.";
+        result.checkpoint = Object.assign({}, result.checkpoint, { updated_at: nowIso() });
+        await env.DB.prepare("UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(JSON.stringify(result), nowIso(), jobId, user.id).run();
+      }
+      return load();
+    }
+    if (part.state !== "queued") continue;
+    processedThisCall += 1;
+    try {
+      const search = await runDiscoveryWaterfall(env, { query: part.query, limit: intOrZero(part.fetch_limit) || 10, mode, gl: discoveryGl(part.country_code), userKeys });
+      const attempts = search.attempts || [];
+      part.provider_attempts = attempts;
+      for (const attempt of attempts) result.provider_attempts.push(Object.assign({}, attempt, { partition_id: part.partition_id }));
+      if (!result.provider_used && search.provider_used) result.provider_used = search.provider_used;
+      const allErrored = attempts.length > 0 && attempts.filter((a) => a.status !== "skipped").every((a) => a.status === "error");
+      const places = safeList(search.places);
+      part.found = places.length;
+      if (allErrored) {
+        part.state = "failed";
+        part.error = "All discovery providers failed for this partition.";
+      } else {
+        const fresh = [];
+        for (const place of places) {
+          const domain = normalizedDomain(place.website || "");
+          const digits = String(place.phone || "").replace(/\D/g, "");
+          if ((domain && dncDomains.has(domain)) || (digits && dncPhoneDigits.has(digits))) { result.counts.dnc_skipped = intOrZero(result.counts.dnc_skipped) + 1; continue; }
+          const key = discoveryDedupeKey(place);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          fresh.push(place);
+        }
+        part.unique = fresh.length;
+        const budgetKey = target.scope === "job_total_unique" ? "job" : target.scope === "per_location" ? "loc:" + ((part.location && part.location.key) || "") : target.scope === "per_niche" ? "niche:" + ((part.niche && part.niche.key) || "") : "pair:" + part.partition_id;
+        const used = budgets.get(budgetKey) || 0;
+        const take = Math.max(0, Math.min(fresh.length, intOrZero(target.value) - used));
+        budgets.set(budgetKey, used + take);
+        const partContext = { location: (part.location && part.location.label) || payload.location || "", category: (part.niche && part.niche.phrase) || payload.category || "", country: part.country_code || payload.country || "", mode, limit: part.fetch_limit, query: part.query };
+        const audited = await mapDiscoveryLimit(fresh.slice(0, take), DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
+          try {
+            return await buildDiscoveryCandidate(env, user, place, partContext, { domains: dncDomains, phones: dncPhoneDigits });
+          } catch (err) {
+            return { place_id: place.place_id || "", business_name: place.name || "Unnamed business", category: partContext.category, address: place.address || "", location: partContext.location, country: partContext.country, phone: place.phone || "", website: place.website || "", normalized_domain: normalizedDomain(place.website || ""), rating: place.rating || 0, reviews: place.reviews || 0, source_provider: place.source_provider || "", audit_status: "unreachable", friction_score: null, friction_band: null, leak_summary: "Candidate audit failed before it could finish.", defect_codes: [], money_leaks: [], primary_channel: "none", already_saved: false };
+          }
+        });
+        for (const item of audited) {
+          item.partition_id = part.partition_id;
+          item.location = partContext.location;
+          item.category = partContext.category;
+          result.candidates.push(item);
+        }
+        part.candidates = audited.length;
+        part.state = places.length ? "completed" : "empty";
+      }
+    } catch (err) {
+      part.state = "failed";
+      part.error = "Partition failed before it could finish.";
+    }
+    const counts = discoveryEmptyCounts(plan);
+    counts.accepted = result.candidates.length;
+    counts.already_saved = result.candidates.filter((c) => c.already_saved).length;
+    counts.audited = result.candidates.filter((c) => c.audit_status === "audited").length;
+    counts.dnc_skipped = intOrZero(result.counts.dnc_skipped);
+    for (const p of result.partitions) {
+      counts.found += intOrZero(p.found);
+      counts.unique += intOrZero(p.unique);
+      if (p.state === "failed") counts.partitions_failed += 1;
+      else if (p.state === "completed" || p.state === "empty") counts.partitions_completed += 1;
+      else if (p.state === "skipped") counts.partitions_skipped += 1;
+    }
+    result.counts = counts;
+    result.checkpoint = { processed_units: result.partitions.filter((p) => ["completed", "empty", "failed", "skipped"].includes(p.state)).length, total_units: result.partitions.length, retries: intOrZero(result.checkpoint && result.checkpoint.retries), updated_at: nowIso() };
+    await env.DB.prepare("UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(JSON.stringify(result), nowIso(), jobId, user.id).run();
+  }
+  const last = await load();
+  if (!last) return null;
+  if (last.status === "paused" || last.status === "cancelled") return last;
+  const pending = result.partitions.filter((p) => p.state === "queued").length;
+  let status = "completed";
+  let errorSummary = result.candidates.length ? "" : "No businesses were returned for this plan. Try a wider location, a different niche phrase or another mode.";
+  if (pending > 0) {
+    // A step limit or pause leaves pending units resumable even if a finished
+    // unit failed; the failure stays visible for selective retry.
+    status = "paused";
+    errorSummary = "Step limit reached. Resume to process the remaining units.";
+  } else if (result.counts.partitions_failed === result.partitions.length) {
+    status = "failed";
+    errorSummary = "All discovery providers failed. Check the provider configuration and retry failed units.";
+  } else if (result.counts.partitions_failed > 0) {
+    status = "partial";
+    errorSummary = result.counts.partitions_failed + " of " + result.partitions.length + " partitions failed. Completed partitions are included below.";
+  }
+  result.error_summary = errorSummary;
+  result.checkpoint = Object.assign({}, result.checkpoint, { pending_units: pending, updated_at: nowIso() });
+  await env.DB.prepare("UPDATE jobs SET status = ?, result_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(status, JSON.stringify(result), nowIso(), jobId, user.id).run();
+  try {
+    await env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'discovery_job', ?, ?, 'discovery.job', ?, ?)").bind(user.id, status + ": " + (payload.query || ""), user.email, JSON.stringify({ job_id: jobId, counts: result.counts, checkpoint: result.checkpoint }), nowIso()).run();
+  } catch (err) {}
+  return load();
+}
+
+async function handleDiscoveryJobAction(env, ctx, request, id, action) {
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { payload = {}; }
+  const user = await dncUser(env, request, payload);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const jobId = intOrZero(id);
+  const cfg = await runtimeConfig(env);
+  const row = await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ? AND job_type = 'discovery'").bind(jobId, user.id).first();
+  if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Discovery job not found." }, 404);
+  const update = (status) => env.DB.prepare("UPDATE jobs SET status = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(status, nowIso(), jobId, user.id).run();
+  if (action === "pause") {
+    if (!["queued", "running", "paused"].includes(row.status)) return json({ ok: false, code: "INVALID_STATE", message: "Only queued or running jobs can be paused." }, 409);
+    if (row.status !== "paused") await update("paused");
+    return json({ ok: true, job: discoveryJobView(await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?").bind(jobId, user.id).first()) });
+  }
+  if (action === "cancel") {
+    if (["completed", "cancelled"].includes(row.status)) return json({ ok: false, code: "INVALID_STATE", message: "This job is already finished." }, 409);
+    let result = {};
+    let cancelPayload = {};
+    try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+    try { cancelPayload = JSON.parse(row.payload_json || "{}") || {}; } catch (err) { cancelPayload = {}; }
+    if (!Array.isArray(result.partitions) || !result.partitions.length) {
+      const cancelPlan = cancelPayload.normalized_plan || discoveryLegacyPlan(cancelPayload);
+      result.partitions = safeList(cancelPlan.partitions).map((p) => Object.assign({}, p, { state: "queued", found: 0, unique: 0, candidates: 0, error: "", provider_attempts: [] }));
+      result.candidates = safeList(result.candidates);
+      result.provider_attempts = safeList(result.provider_attempts);
+      result.counts = discoveryEmptyCounts(cancelPlan);
+      result.normalized_plan = cancelPlan;
+      result.target_summary = cancelPlan.target_summary || cancelPayload.target_summary || null;
+      result.warnings = cancelPlan.warnings || [];
+    }
+    for (const part of safeList(result.partitions)) { if (part.state === "queued") { part.state = "skipped"; part.error = "Cancelled by user."; } }
+    const cancelledCounts = discoveryEmptyCounts({ partitions: result.partitions });
+    cancelledCounts.skipped = result.partitions.filter((p) => p.state === "skipped").length;
+    cancelledCounts.partitions_skipped = cancelledCounts.skipped;
+    cancelledCounts.accepted = safeList(result.candidates).length;
+    result.counts = Object.assign({}, result.counts || {}, cancelledCounts);
+    result.error_summary = "Cancelled by user.";
+    result.checkpoint = Object.assign({}, result.checkpoint || {}, { total_units: result.partitions.length, processed_units: result.partitions.filter((p) => p.state !== "queued").length, pending_units: 0, updated_at: nowIso() });
+    await env.DB.prepare("UPDATE jobs SET status = 'cancelled', result_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(JSON.stringify(result), nowIso(), jobId, user.id).run();
+    try { await env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'discovery_job', ?, ?, 'discovery.cancel', ?, ?)").bind(user.id, "cancelled: " + jobId, user.email, JSON.stringify({ job_id: jobId }), nowIso()).run(); } catch (err) {}
+    return json({ ok: true, job: discoveryJobView(await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?").bind(jobId, user.id).first()) });
+  }
+  if (action === "retry") {
+    if (!["failed", "partial", "paused"].includes(row.status)) return json({ ok: false, code: "INVALID_STATE", message: "Retry is only for failed, partial or paused jobs." }, 409);
+    let result = {};
+    try { result = JSON.parse(row.result_json || "{}") || {}; } catch (err) { result = {}; }
+    const failedIds = safeList(result.partitions).filter((p) => p.state === "failed").map((p) => p.partition_id);
+    const requested = Array.isArray(payload.partition_ids) ? payload.partition_ids.map(String) : failedIds;
+    const selected = failedIds.filter((pid) => requested.includes(String(pid)));
+    const resumePending = row.status === "paused" && safeList(result.partitions).some((p) => p.state === "queued");
+    if (!selected.length && !resumePending) return json({ ok: false, code: "NOTHING_TO_RETRY", message: "No failed units match this retry. Paused jobs resume their queued units." }, 409);
+    await update("queued");
+    const next = await processDiscoveryJob(env, ctx, user, cfg, jobId, { retry: selected.length > 0, partitionIds: selected, fromStatus: "queued", maxUnits: payload.max_units });
+    return json({ ok: true, retried: selected, job: discoveryJobView(next) });
+  }
+  if (action === "resume" || action === "run") {
+    if (row.status === "paused" || row.status === "queued") {
+      if (action === "resume") await update("queued");
+      const next = await processDiscoveryJob(env, ctx, user, cfg, jobId, { fromStatus: "queued", maxUnits: payload.max_units });
+      return json({ ok: true, job: discoveryJobView(next) });
+    }
+    if (row.status === "running") return json({ ok: true, job: discoveryJobView(row) });
+    return json({ ok: false, code: "INVALID_STATE", message: "Only queued or paused jobs can be resumed." }, 409);
+  }
+  return json({ ok: false, code: "INVALID_INPUT", message: "Unknown job action." }, 400);
+}
+
+// ---------------------------------------------------------------- geo, saved locations, BYOK
+
+function bytesBase64(bytes) {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function base64Bytes(text) {
+  const binary = atob(String(text || ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+async function providerCipherKey(env) {
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET || env.ADMIN_SECRET);
+  if (!secret) throw new Error("Provider key encryption secret is not configured");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptProviderKey(env, plaintext) {
+  const key = await providerCipherKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(String(plaintext || "")));
+  return "v1:" + bytesBase64(iv) + ":" + bytesBase64(encrypted);
+}
+
+async function decryptProviderKey(env, cipherText) {
+  try {
+    const parts = String(cipherText || "").split(":");
+    if (parts.length !== 3 || parts[0] !== "v1") return "";
+    const key = await providerCipherKey(env);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64Bytes(parts[1]) }, key, base64Bytes(parts[2]));
+    return new TextDecoder().decode(plain);
+  } catch (err) { return ""; }
+}
+
+function maskProviderKey(value) {
+  const text = String(value || "");
+  if (text.length <= 8) return "****";
+  return text.slice(0, 3) + "..." + text.slice(-4);
+}
+
+async function discoveryUserKeys(env, userId) {
+  const out = { serper: "", serpapi: "" };
+  if (!userId) return out;
+  try {
+    const rows = await env.DB.prepare("SELECT provider, key_cipher FROM user_provider_keys WHERE user_id = ?").bind(userId).all();
+    for (const row of rows.results || []) {
+      if (row.provider === "serper" || row.provider === "serpapi") out[row.provider] = await decryptProviderKey(env, row.key_cipher);
+    }
+  } catch (err) {}
+  return out;
+}
+
+async function handleProviderKeys(env, request, body, action) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  if (action === "list" && request.method === "GET") {
+    const rows = (await env.DB.prepare("SELECT provider, key_mask, created_at, updated_at FROM user_provider_keys WHERE user_id = ? ORDER BY provider").bind(user.id).all()).results || [];
+    return json({ ok: true, keys: rows.map((row) => ({ provider: row.provider, masked: row.key_mask, created_at: row.created_at, updated_at: row.updated_at })), key_storage: "server_encrypted", note: "Your provider keys are encrypted at rest and used before server keys for your own discovery jobs. Keys are never returned in full." });
+  }
+  if (action === "save") {
+    const provider = String((body && body.provider) || "").trim().toLowerCase();
+    const apiKey = String((body && (body.api_key || body.key)) || "").trim();
+    if (!["serper", "serpapi"].includes(provider)) return json({ ok: false, code: "INVALID_INPUT", message: "provider must be serper or serpapi." }, 400);
+    if (apiKey.length < 12 || apiKey.length > 300 || /\s/.test(apiKey)) return json({ ok: false, code: "INVALID_INPUT", message: "Enter a valid provider API key (12 to 300 characters, no spaces)." }, 400);
+    let cipher = "";
+    try {
+      cipher = await encryptProviderKey(env, apiKey);
+    } catch (err) {
+      return json({ ok: false, code: "FEATURE_DISABLED", message: "Provider keys are unavailable because encryption is not configured on this server." }, 503);
+    }
+    const mask = maskProviderKey(apiKey);
+    await env.DB.prepare(
+      "INSERT INTO user_provider_keys (user_id, provider, key_cipher, key_mask, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, provider) DO UPDATE SET key_cipher = excluded.key_cipher, key_mask = excluded.key_mask, updated_at = excluded.updated_at"
+    ).bind(user.id, provider, cipher, mask, nowIso(), nowIso()).run();
+    try { await env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'provider_key', ?, ?, 'providers.key.save', ?, ?)").bind(user.id, "saved BYOK key for " + provider + " " + mask, user.email, JSON.stringify({ provider, masked: mask }), nowIso()).run(); } catch (err) {}
+    return json({ ok: true, provider, masked: mask, key_storage: "server_encrypted" });
+  }
+  if (action === "delete") {
+    const provider = String((body && body.provider) || "").trim().toLowerCase();
+    if (!["serper", "serpapi"].includes(provider)) return json({ ok: false, code: "INVALID_INPUT", message: "provider must be serper or serpapi." }, 400);
+    const result = await env.DB.prepare("DELETE FROM user_provider_keys WHERE user_id = ? AND provider = ?").bind(user.id, provider).run();
+    try { await env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'provider_key', ?, ?, 'providers.key.delete', ?, ?)").bind(user.id, "deleted BYOK key for " + provider, user.email, JSON.stringify({ provider }), nowIso()).run(); } catch (err) {}
+    return json({ ok: true, provider, deleted: intOrZero(result.meta && result.meta.changes) });
+  }
+  return json({ ok: false, code: "INVALID_INPUT", message: "Unknown provider key action." }, 400);
+}
+
+function parseCoordPair(value) {
+  const raw = String(value || "").trim();
+  const match = raw.match(/^@?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?)z)?$/i);
+  if (!match) return null;
+  const lat = parseFloat(match[1]);
+  const lng = parseFloat(match[2]);
+  const radius = match[3] ? parseFloat(match[3]) : 0;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng, radius_km: Number.isFinite(radius) ? Math.max(0, Math.min(500, radius)) : 0 };
+}
+
+const MICROGRID_STRATEGY = {
+  enabled: false,
+  status: "documented_not_executed",
+  phase: "Phase 1",
+  strategy: "Phase 1 searches one saved location, pack zone or explicit coordinate per partition. A microgrid tile is a small bounded cell inside the requested radius. Phase 1 preserves coordinates, bounds and radius so tiles can be derived later, but does not fan out into multiple provider calls per zone.",
+  expansion_phase: "Phase 1.1",
+  tile_sizing: "Not executed in Phase 1. Any future tile must stay inside the documented coordinate bounds and the 12-partition plan limit.",
+};
+
+async function handleGeoResolve(env, ctx, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+  const raw = String((payload && (payload.query || payload.place || payload.raw_input)) || "").trim().slice(0, 160);
+  const requestedCountry = discoveryCountryCode(payload && (payload.country_code || payload.country));
+  if (!raw) return json({ ok: false, code: "INVALID_INPUT", field: "query", message: "Enter a place name or coordinates as lat,lng." }, 400);
+  const coords = parseCoordPair(raw);
+  if (coords) {
+    return json({ ok: true, resolved: true, ambiguous: false, raw_input: raw, bounds: { lat_min: -90, lat_max: 90, lng_min: -180, lng_max: 180, valid: true }, coordinates: coords, candidates: [{ name: raw, label: raw, type: "coordinates", country_code: requestedCountry || "", lat: coords.lat, lng: coords.lng, radius_km: coords.radius_km, coords: coords.lat + "," + coords.lng }], microgrid: MICROGRID_STRATEGY });
+  }
+  let packs = [];
+  try { packs = (await allPacks(env, ctx, String(user.allowed_countries || ""))).packs || []; } catch (err) { packs = []; }
+  const needle = raw.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const candidates = [];
+  const seen = new Set();
+  for (const pack of packs) {
+    const code = discoveryPackCountry(pack);
+    if (requestedCountry && code && code !== requestedCountry) continue;
+    if (needle === String(pack.slug || "").toLowerCase() || needle === String(code || "").toLowerCase() || needle === String(pack.name || "").toLowerCase()) {
+      const key = (code || pack.slug) + ":country";
+      if (!seen.has(key)) { seen.add(key); candidates.push({ name: pack.name || code, label: pack.name || code, type: "country", country_code: code, pack_slug: pack.slug, source: "country_pack", lat: null, lng: null, coords: "" }); }
+    }
+    for (const zone of pack.zones || []) {
+      const names = [zone.name, zone.label].concat(Array.isArray(zone.aliases) ? zone.aliases : []);
+      const match = names.some((name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === needle);
+      if (!match) continue;
+      const point = parseCoordPair(zone.coords);
+      const key = (code || pack.slug) + ":" + String(zone.name || "").toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({ name: zone.name || raw, label: String(zone.name || raw) + (pack.name ? ", " + pack.name : ""), type: zone.type || "locality", country_code: code, pack_slug: pack.slug, source: "country_pack_zone", lat: point ? point.lat : null, lng: point ? point.lng : null, radius_km: point ? point.radius_km : 0, coords: zone.coords || "" });
+    }
+  }
+  if (requestedCountry) candidates.sort((a, b) => (a.country_code === requestedCountry ? -1 : 0) - (b.country_code === requestedCountry ? -1 : 0));
+  const ambiguous = candidates.length > 1 && !requestedCountry;
+  const top = candidates[0] || null;
+  return json({
+    ok: true,
+    resolved: Boolean(top && (!ambiguous || top.country_code === requestedCountry)),
+    ambiguous,
+    raw_input: raw,
+    bounds: { lat_min: -90, lat_max: 90, lng_min: -180, lng_max: 180, valid: true },
+    candidates,
+    selected: !ambiguous ? top : null,
+    message: !candidates.length ? "No saved pack zone matches that place. Enter coordinates as lat,lng or choose a country pack zone." : ambiguous ? "This name matches more than one location. Choose a candidate or add the country." : "Location resolved from the active country packs.",
+    microgrid: MICROGRID_STRATEGY,
+  });
+}
+
+async function handleSavedLocations(env, request, action) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  if (action === "list" && request.method === "GET") {
+    const rows = (await env.DB.prepare("SELECT id, name, raw_input, country_code, lat, lng, radius_km, source, created_at FROM saved_locations WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100").bind(user.id).all()).results || [];
+    return json({ ok: true, locations: rows.map((row) => ({ id: row.id, name: row.name, raw_input: row.raw_input || "", country_code: row.country_code || "", lat: row.lat, lng: row.lng, radius_km: row.radius_km || 0, coords: row.lat != null && row.lng != null ? row.lat + "," + row.lng : "", source: row.source || "manual", created_at: row.created_at })) });
+  }
+  let body = {};
+  try { body = await request.json(); } catch (err) { body = {}; }
+  const name = String((body && body.name) || "").trim().slice(0, 120);
+  const rawInput = String((body && (body.raw_input || body.place)) || name).trim().slice(0, 160);
+  const point = parseCoordPair(body && body.coords) || (body && body.lat != null && body.lng != null ? parseCoordPair(String(body.lat) + "," + String(body.lng)) : null);
+  if (action === "add") {
+    if (!name) return json({ ok: false, code: "INVALID_INPUT", field: "name", message: "Give this saved location a name." }, 400);
+    if ((body && (body.coords || body.lat != null)) && !point) return json({ ok: false, code: "INVALID_INPUT", field: "coords", message: "Coordinates are out of bounds. Use lat,lng with latitude -90 to 90 and longitude -180 to 180." }, 400);
+    const code = discoveryCountryCode(body && (body.country_code || body.country));
+    const result = await env.DB.prepare("INSERT INTO saved_locations (user_id, name, raw_input, country_code, lat, lng, radius_km, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?)").bind(user.id, name, rawInput || name, code || "", point ? point.lat : null, point ? point.lng : null, point ? point.radius_km : 0, nowIso()).run();
+    let id = Number(result.meta && (result.meta.last_row_id || result.meta.lastRowid)) || Number(result.lastInsertRowid) || 0;
+    if (!id) {
+      const last = await env.DB.prepare("SELECT id FROM saved_locations WHERE user_id = ? ORDER BY id DESC LIMIT 1").bind(user.id).first();
+      id = last ? last.id : null;
+    }
+    return json({ ok: true, location: { id, name, raw_input: rawInput || name, country_code: code || "", lat: point ? point.lat : null, lng: point ? point.lng : null, radius_km: point ? point.radius_km : 0, coords: point ? point.lat + "," + point.lng : "", source: "manual" } });
+  }
+  if (action === "delete") {
+    const id = intOrZero(body && body.id);
+    if (!id) return json({ ok: false, code: "INVALID_INPUT", field: "id", message: "Saved location id is required." }, 400);
+    const result = await env.DB.prepare("DELETE FROM saved_locations WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+    return json({ ok: true, id, deleted: intOrZero(result.meta && result.meta.changes) });
+  }
+  return json({ ok: false, code: "INVALID_INPUT", message: "Unknown saved location action." }, 400);
+}
+
 // ---------------------------------------------------------------- auth (email-bound, zero keys)
 
 function freshLicenseKey() {
@@ -3859,7 +4436,7 @@ async function provisionUser(env, email, plan, maxDevices, cfg) {
     user = await findUser(env, mail);
   }
   // Generate 6-digit OTP and 32 byte hex magic token (64 hex chars).
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const otp = secureSixDigitCode();
   const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const codeHash = await sha256Hex(otp);
@@ -4051,7 +4628,7 @@ async function handleRequestCode(env, request, cfg) {
   const generic = { ok: true, sent: true, message: "If an account exists, a sign-in code was sent." };
   const user = await findUser(env, email);
   if (!user || isAccountSuspended(user)) return json(generic);
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const otp = secureSixDigitCode();
   const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   await env.DB.prepare(
@@ -4123,7 +4700,7 @@ async function handleAuthSignup(env, request) {
   }
   if (!user) return json({ ok: false, error: "INTERNAL_ERROR", detail: "could not create account" }, 500);
   const origin = String(env.PUBLIC_ORIGIN || new URL(request.url).origin || "https://rentasweep.re-edge.workers.dev").replace(/\/$/, "");
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const otp = secureSixDigitCode();
   const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   await env.DB.prepare(
@@ -4302,7 +4879,7 @@ async function handleDeviceStart(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const deviceId = String(payload.device_id || "").trim() || randomHex(8);
-  const userCode = "RS-" + String(Math.floor(1000 + Math.random() * 9000));
+  const userCode = secureUserCode();
   const deviceCode = randomHex(16);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const now = nowIso();
@@ -4615,6 +5192,113 @@ async function recordAdminFailure(env, ip, action) {
   return entry;
 }
 
+const TAXONOMY_STATUSES = ["draft", "review", "test", "approved", "active", "deprecated", "retired"];
+const TAXONOMY_TRANSITIONS = {
+  draft: ["review", "retired"], review: ["test", "draft", "retired"], test: ["approved", "review", "retired"],
+  approved: ["active", "draft", "retired"], active: ["deprecated"], deprecated: ["active", "retired"], retired: ["draft"],
+};
+
+async function ensureTaxonomySeed(env) {
+  const now = nowIso();
+  for (const [id, label] of Object.entries(INDUSTRY_LABELS)) {
+    const exists = await env.DB.prepare("SELECT id FROM taxonomy_items WHERE item_key = ?").bind(id).first();
+    if (exists) continue;
+    const keywords = safeList(INDUSTRY_KEYWORDS[id]);
+    try {
+      await env.DB.prepare("INSERT OR IGNORE INTO taxonomy_items (item_key, label, keywords_json, status, version, approved_version, updated_by, updated_at, created_at) VALUES (?, ?, ?, 'active', 1, 1, 'seed', ?, ?)").bind(id, label, JSON.stringify(keywords), now, now).run();
+      await env.DB.prepare("INSERT INTO taxonomy_revisions (item_key, version, status, snapshot_json, action, actor, note, created_at) VALUES (?, 1, 'active', ?, 'seed', 'system', 'Initial active taxonomy from the audit rule registry.', ?)").bind(id, JSON.stringify({ item_key: id, label, keywords, status: "active", version: 1, approved_version: 1 }), now).run();
+    } catch (err) {}
+  }
+}
+
+async function taxonomyAdminView(env) {
+  await ensureTaxonomySeed(env);
+  const rows = (await env.DB.prepare("SELECT * FROM taxonomy_items ORDER BY item_key").all()).results || [];
+  return rows.map((row) => {
+    let keywords = [];
+    try { keywords = safeList(JSON.parse(row.keywords_json || "[]")); } catch (err) { keywords = []; }
+    const activeRules = AUDIT_RULE_REGISTRY.filter((r) => r.niche === row.item_key);
+    return { item_key: row.item_key, label: row.label, keywords, status: row.status, version: intOrZero(row.version), approved_version: row.approved_version == null ? null : intOrZero(row.approved_version), active_rule_count: activeRules.length, active_rules: activeRules.map((r) => ({ id: r.id, name: r.name })), updated_by: row.updated_by || "", updated_at: row.updated_at, next_states: TAXONOMY_TRANSITIONS[row.status] || [] };
+  });
+}
+
+async function handleTaxonomyLifecycle(env, request, payload, action, ip) {
+  await ensureTaxonomySeed(env);
+  if (action === "taxonomy/history" && request.method === "GET") {
+    const url = new URL(request.url);
+    const key = String(url.searchParams.get("item_key") || "").trim();
+    if (!key) return json({ ok: false, code: "INVALID_INPUT", field: "item_key", message: "item_key is required." }, 400);
+    const rows = (await env.DB.prepare("SELECT id, item_key, version, status, action, actor, note, created_at, snapshot_json FROM taxonomy_revisions WHERE item_key = ? ORDER BY version DESC, id DESC LIMIT 50").bind(key).all()).results || [];
+    return json({ ok: true, item_key: key, revisions: rows.map((row) => { let snapshot = {}; try { snapshot = JSON.parse(row.snapshot_json || "{}"); } catch (err) { snapshot = {}; } return { id: row.id, version: row.version, status: row.status, action: row.action, actor: row.actor, note: row.note, created_at: row.created_at, snapshot }; }) });
+  }
+  if (action === "taxonomy/transition" && request.method === "POST") {
+    const key = String(payload.item_key || "").trim();
+    const nextStatus = String(payload.status || "").trim().toLowerCase();
+    const note = String(payload.note || "").trim().slice(0, 300);
+    const row = await env.DB.prepare("SELECT * FROM taxonomy_items WHERE item_key = ?").bind(key).first();
+    if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Taxonomy item not found." }, 404);
+    if (!TAXONOMY_STATUSES.includes(nextStatus)) return json({ ok: false, code: "INVALID_INPUT", field: "status", message: "Unknown taxonomy status." }, 400);
+    const allowed = TAXONOMY_TRANSITIONS[row.status] || [];
+    if (!allowed.includes(nextStatus)) return json({ ok: false, code: "INVALID_TRANSITION", message: "Cannot move from " + row.status + " to " + nextStatus + ". Allowed: " + (allowed.join(", ") || "none") + "." }, 409);
+    if (nextStatus === "active") {
+      const preview = await taxonomyImpact(env, row);
+      if (preview.blocking.length) return json({ ok: false, code: "IMPACT_BLOCKED", message: "Activation is blocked by the impact preview.", impact: preview }, 409);
+    }
+    let keywords = [];
+    try { keywords = safeList(JSON.parse(row.keywords_json || "[]")); } catch (err) { keywords = []; }
+    const version = intOrZero(row.version) + 1;
+    const approvedVersion = nextStatus === "active" ? version : row.approved_version;
+    const now = nowIso();
+    await env.DB.prepare("UPDATE taxonomy_items SET status = ?, version = ?, approved_version = ?, updated_by = ?, updated_at = ? WHERE item_key = ?").bind(nextStatus, version, approvedVersion, "admin:" + ip, now, key).run();
+    const snapshot = { item_key: key, label: row.label, keywords, status: nextStatus, version, approved_version: approvedVersion };
+    await env.DB.prepare("INSERT INTO taxonomy_revisions (item_key, version, status, snapshot_json, action, actor, note, created_at) VALUES (?, ?, ?, ?, 'transition', ?, ?, ?)").bind(key, version, nextStatus, JSON.stringify(snapshot), "admin:" + ip, note, now).run();
+    await logAdminEvent(env, "admin_taxonomy_transition", key + ": " + row.status + " -> " + nextStatus, "taxonomy/transition", { item_key: key, from: row.status, to: nextStatus, version, result: "ok" }, null, "admin:" + ip);
+    return json({ ok: true, item_key: key, from: row.status, to: nextStatus, version, impact: await taxonomyImpact(env, { ...row, status: nextStatus }) });
+  }
+  if (action === "taxonomy/impact" && request.method === "GET") {
+    const url = new URL(request.url);
+    const key = String(url.searchParams.get("item_key") || "").trim();
+    const row = await env.DB.prepare("SELECT * FROM taxonomy_items WHERE item_key = ?").bind(key).first();
+    if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Taxonomy item not found." }, 404);
+    return json({ ok: true, item_key: key, impact: await taxonomyImpact(env, row) });
+  }
+  if (action === "taxonomy/rollback" && request.method === "POST") {
+    const revisionId = intOrZero(payload.revision_id);
+    const revision = await env.DB.prepare("SELECT * FROM taxonomy_revisions WHERE id = ?").bind(revisionId).first();
+    if (!revision) return json({ ok: false, code: "NOT_FOUND", message: "Revision not found." }, 404);
+    const row = await env.DB.prepare("SELECT * FROM taxonomy_items WHERE item_key = ?").bind(revision.item_key).first();
+    if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Taxonomy item not found." }, 404);
+    let snapshot = {};
+    try { snapshot = JSON.parse(revision.snapshot_json || "{}"); } catch (err) { snapshot = {}; }
+    const version = intOrZero(row.version) + 1;
+    const now = nowIso();
+    await env.DB.prepare("UPDATE taxonomy_items SET label = ?, keywords_json = ?, status = ?, version = ?, approved_version = ?, updated_by = ?, updated_at = ? WHERE item_key = ?").bind(String(snapshot.label || row.label), JSON.stringify(safeList(snapshot.keywords)), String(snapshot.status || "draft"), version, snapshot.approved_version == null ? row.approved_version : intOrZero(snapshot.approved_version), "admin:" + ip, now, revision.item_key).run();
+    const restored = { item_key: revision.item_key, label: snapshot.label || row.label, keywords: safeList(snapshot.keywords), status: snapshot.status || "draft", version, approved_version: snapshot.approved_version == null ? row.approved_version : intOrZero(snapshot.approved_version), restored_from: revision.version };
+    await env.DB.prepare("INSERT INTO taxonomy_revisions (item_key, version, status, snapshot_json, action, actor, note, created_at) VALUES (?, ?, ?, ?, 'rollback', ?, ?, ?)").bind(revision.item_key, version, restored.status, JSON.stringify(restored), "admin:" + ip, String(payload.note || "").slice(0, 300), now).run();
+    await logAdminEvent(env, "admin_taxonomy_rollback", revision.item_key + " restored from v" + revision.version, "taxonomy/rollback", { item_key: revision.item_key, from_revision: revision.version, version, result: "ok" }, null, "admin:" + ip);
+    return json({ ok: true, item_key: revision.item_key, version, restored_from: revision.version });
+  }
+  return null;
+}
+
+async function taxonomyImpact(env, row) {
+  const keywords = safeList(JSON.parse((row && row.keywords_json) || "[]"));
+  const activeRules = AUDIT_RULE_REGISTRY.filter((r) => r.niche === (row && row.item_key));
+  const blocking = [];
+  if (!String((row && row.label) || "").trim()) blocking.push("A label is required before activation.");
+  if (!activeRules.length) blocking.push("No audit rules are linked to this taxonomy item, so activating it would publish an empty industry.");
+  let matchingLeads = 0;
+  try {
+    const sample = keywords.slice(0, 5).map((k) => "%" + String(k).toLowerCase() + "%");
+    if (sample.length) {
+      const clause = sample.map(() => "LOWER(COALESCE(niche,'')) LIKE ?").join(" OR ");
+      const result = await env.DB.prepare("SELECT COUNT(*) AS total FROM leads WHERE " + clause).bind(...sample).first();
+      matchingLeads = intOrZero(result && result.total);
+    }
+  } catch (err) {}
+  return { item_key: row && row.item_key, current_status: row && row.status, linked_rules: activeRules.length, keywords: keywords.length, matching_saved_leads: matchingLeads, blocking, note: "Impact preview is read-only. It counts linked audit rules, keywords and saved leads that mention a keyword. No lead is changed by a status transition." };
+}
+
 async function handleAdmin(env, request, action) {
   const url = new URL(request.url);
   const ip = String(request.headers.get("cf-connecting-ip") || "unknown");
@@ -4643,6 +5327,10 @@ async function handleAdmin(env, request, action) {
     }
   }
   const param = (key) => String(payload && payload[key] != null ? payload[key] : (url.searchParams.get(key) || "")).trim();
+  if (["taxonomy/history", "taxonomy/transition", "taxonomy/impact", "taxonomy/rollback"].includes(action)) {
+    const handled = await handleTaxonomyLifecycle(env, request, payload, action, ip);
+    if (handled) return handled;
+  }
   if (action === "overview") {
     const stats = await env.DB.batch([
       env.DB.prepare("SELECT COUNT(*) AS total FROM users"),
@@ -4733,8 +5421,16 @@ async function handleAdmin(env, request, action) {
         status: "active",
       })),
       editable: false,
-      lifecycle: { editable: false, states: ["active"], note: "Read-only view. Draft, preview, approval, publish and rollback are not enabled. A rule change ships with a version bump and regression tests." },
-      note: "Rules are versioned in code so every deployment uses the same audit definition. Editing or enabling rules from HQ is not enabled in this build.",
+      edit_mode: "read_only_fallback",
+      assessment: {
+        status: "fallback_permitted_by_vt_6_9",
+        containment: "Rule definitions are executable audit logic shipped in the Worker bundle. A safe database-backed editor needs a validated rule DSL, test sandbox, staged rollout and rollback for every rule, which cannot be completed safely in the remaining Phase 1 window.",
+        fallback_delivered: ["Read-only rule registry with rule cards", "Search and family filters", "Evidence, remediation and confidence shown per rule", "Version stamp on every rule", "Taxonomy lifecycle handles safe category state without editing executable rules"],
+        limitation: "Owners cannot edit, enable, disable or add audit rules from HQ in Phase 1. Rule changes need a reviewed code change and deploy.",
+        next_step: "Rule editing remains a documented limitation. It is not relabelled as Phase 1.1 expansion; the fallback in Part 6.9 is used.",
+      },
+      lifecycle: { editable: false, states: ["active"], note: "Read-only fallback permitted by Part 6.9. Rule changes ship with a version bump and regression tests." },
+      note: "Rules are versioned in code so every deployment uses the same audit definition. Read-only HQ view is the documented Part 6.9 fallback; editing rules from HQ is not enabled in this build.",
     });
   }
   if (action === "diagnostics" && request.method === "GET") {
@@ -5111,7 +5807,10 @@ async function handleAdmin(env, request, action) {
         zone_count: zones.length,
         zones_count: zones.length,
         iso: discoveryPackCountry(doc),
-        coverage_state: zones.length ? "geography_imported" : "registry_only",
+        coverage_state: zones.length ? (safeList(doc.zones).every((z) => parseCoordPair(z && z.coords)) ? "geography_imported" : "geography_partial") : "registry_only",
+        provenance: packProvenanceView(doc, row).provenance,
+        coverage: packProvenanceView(doc, row).coverage,
+        validation: packProvenanceView(doc, row).validation,
         updated_at: row.updated_at || "",
         status: row.status || "active",
         archived_at: row.archived_at || "",
@@ -5420,7 +6119,7 @@ async function handleAdmin(env, request, action) {
       : targetEmail ? await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(targetEmail).first() : null;
     if (!target) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
     const requestId = String(payload.request_id || "").trim().slice(0, 120);
-    const digest = (await sha256Hex(requestId || (Date.now() + ":" + Math.random().toString(36).slice(2, 10)))).slice(0, 32);
+    const digest = (await sha256Hex(requestId || (Date.now() + ":" + randomHex(8)))).slice(0, 32);
     const idemKey = "admin_adjust:" + target.id + ":" + digest;
     const meta = { source: "admin_adjustment", reason, actor: "admin:" + ip, request_id: requestId || null };
     const before = quotaFor(normalPlan(target.plan), target, cfg);
@@ -5501,11 +6200,13 @@ async function handleAdmin(env, request, action) {
       niche_rules: AUDIT_RULE_REGISTRY.filter((r) => r.niche === id).map((r) => ({ id: r.id, name: r.name })),
       keywords: safeList(INDUSTRY_KEYWORDS[id]),
     }));
+    const items = await taxonomyAdminView(env);
     return json({
-      ok: true, version: AUDIT_RULES_VERSION, industries,
+      ok: true, version: AUDIT_RULES_VERSION, industries, items,
       generic_rules: AUDIT_RULE_REGISTRY.filter((r) => r.family === "generic").length,
-      lifecycle: "read-only",
-      note: "This is the active audit-industry taxonomy. Custom niche phrases are preserved exactly and never published into the global taxonomy automatically. Draft, review, publish and rollback for taxonomy are Phase 1.1 backlog.",
+      lifecycle: "managed",
+      statuses: TAXONOMY_STATUSES, transitions: TAXONOMY_TRANSITIONS,
+      note: "Taxonomy items move through draft, review, test, approved, active, deprecated and retired with impact preview, versioning and rollback. Only active items are published to workspaces. Extensive taxonomy expansion remains Phase 1.1.",
     });
   }
   if (action === "billing" && request.method === "GET") {
@@ -5554,7 +6255,7 @@ async function handleAdmin(env, request, action) {
     });
   }
   if (action === "data-ops/summary" && request.method === "GET") {
-    const tables = ["users", "leads", "dnc_list", "jobs", "devices", "auth_tokens", "device_codes", "events", "usage_ledger", "payments", "upgrade_requests", "referrals", "sessions", "country_packs"];
+    const tables = ["users", "leads", "dnc_list", "jobs", "devices", "auth_tokens", "device_codes", "events", "usage_ledger", "payments", "upgrade_requests", "referrals", "sessions", "saved_locations", "user_provider_keys", "country_packs"];
     const counts = {};
     for (const table of tables) {
       try { counts[table] = intOrZero((await env.DB.prepare("SELECT COUNT(*) AS total FROM " + table).first()).total); } catch (err) { counts[table] = null; }
@@ -5609,9 +6310,13 @@ async function handleAdmin(env, request, action) {
       id: d.id ? d.id : undefined, device_hash: d.device_hash ? String(d.device_hash).slice(0, 12) + "..." : "", device_id: d.device_id || "",
       device_name: d.device_name || "", trial_claimed: d.trial_claimed, last_seen_at: d.last_seen_at, revoked_at: d.revoked_at, user_id: d.user_id,
     }));
+    const providerKeys = (await collect("user_provider_keys")).map((k) => ({
+      id: k.id, provider: k.provider, key_mask: k.key_mask, created_at: k.created_at, updated_at: k.updated_at,
+    }));
     const bundle = {
       exported_at: nowIso(), user: safeUser,
       leads: await collect("leads"), dnc_list: await collect("dnc_list"), jobs: await collect("jobs"), devices,
+      saved_locations: await collect("saved_locations"), provider_keys: providerKeys,
       usage_ledger: await collect("usage_ledger"), payments: await collect("payments"), upgrade_requests: await collect("upgrade_requests"),
       referrals: { as_referrer: await collect("referrals", "referrer_user_id"), as_referred: await collect("referrals", "referred_user_id") },
       events: await collect("events"),
@@ -5633,7 +6338,7 @@ async function handleAdmin(env, request, action) {
     if (normalPlan(user.plan) === "OWNER") return json({ ok: false, code: "OWNER_PROTECTED", error: "OWNER accounts cannot be deleted from HQ. Use a direct database procedure with a backup." }, 403);
     const branchMembers = await env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE branch_id IN (SELECT id FROM branches WHERE owner_user_id = ?) AND id <> ?").bind(user.id, user.id).first();
     if (intOrZero(branchMembers && branchMembers.total) > 0) return json({ ok: false, code: "BRANCH_HAS_MEMBERS", error: "This user owns a branch with other members. Reassign or remove the members first." }, 409);
-    const tables = ["leads", "dnc_list", "jobs", "usage_ledger", "devices", "auth_tokens", "payments", "upgrade_requests", "events", "sessions"];
+    const tables = ["leads", "dnc_list", "jobs", "usage_ledger", "devices", "auth_tokens", "payments", "upgrade_requests", "events", "sessions", "saved_locations", "user_provider_keys"];
     const statements = tables.map((table) => env.DB.prepare("DELETE FROM " + table + " WHERE user_id = ?").bind(user.id));
     statements.push(env.DB.prepare("DELETE FROM referrals WHERE referrer_user_id = ? OR referred_user_id = ?").bind(user.id, user.id));
     statements.push(env.DB.prepare("DELETE FROM device_codes WHERE user_id = ? OR approved_user_id = ?").bind(user.id, user.id));
@@ -5885,7 +6590,7 @@ async function handleBranchMembers(env, request) {
     return json({ ok: false, code: "ACCOUNT_EXISTS", message: "An account already exists for this email. Ask them to sign in instead." }, 409);
   }
   const member = await findUser(env, email);
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const otp = secureSixDigitCode();
   const magicToken = randomHex(32);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const codeHash = await sha256Hex(otp);
@@ -7068,7 +7773,7 @@ async function handleApi(env, ctx, request) {
       const plan = normalPlan(user.plan);
       const requested = Math.max(0, intOrZero(body.leads_used));
       const reportId = String(body.request_id || body.nonce || "").trim().slice(0, 120);
-      const reportHash = reportId ? (await sha256Hex(reportId)).slice(0, 32) : (Date.now() + ":" + Math.random().toString(36).slice(2, 10));
+      const reportHash = reportId ? (await sha256Hex(reportId)).slice(0, 32) : (Date.now() + ":" + randomHex(8).slice(0, 10));
       let billable = requested;
       if (requested > 0) {
         const ledger = await recordUsageEvent(env, {
@@ -7082,13 +7787,29 @@ async function handleApi(env, ctx, request) {
         });
         if (ledger.available && !ledger.recorded) billable = 0;
       }
-      const usage = billable > 0
-        ? await bumpUsage(env, user, plan, billable)
-        : { daily_used: quotaFor(plan, user, cfg).dailyUsed, monthly_used: quotaFor(plan, user, cfg).monthlyUsed };
-      const quota = quotaFor(plan, { ...user, ...usage }, cfg);
+      let usage;
+      if (billable > 0) {
+        const legacyGod = Math.max(0, intOrZero(body.god_count));
+        const bump = await bumpUsageGuarded(env, plan, user, cfg, billable, legacyGod);
+        if (!bump.ok) {
+          // Admission failed: release this request's idempotency claim so a
+          // retry after an upgrade or refund can be charged normally.
+          try { await env.DB.prepare("DELETE FROM usage_ledger WHERE idempotency_key = ?").bind("legacy_consume:" + user.id + ":" + reportHash).run(); } catch (err) {}
+          const godLimitNow = godLimitFor(plan, user, cfg);
+          const code = legacyGod > 0 && godLimitNow >= 0 && intOrZero(user.god_tier_used) >= godLimitNow ? "GOD_TIER_LIMIT" : "QUOTA_EXCEEDED";
+          return json({ ok: false, code, message: code === "GOD_TIER_LIMIT" ? "GOD-TIER limit reached as this request was charged." : "Your lead allowance is used up. Nothing was charged." }, 403);
+        }
+        usage = { daily_used: bump.quota.dailyUsed, monthly_used: bump.quota.monthlyUsed };
+      } else {
+        usage = { daily_used: quotaFor(plan, user, cfg).dailyUsed, monthly_used: quotaFor(plan, user, cfg).monthlyUsed };
+      }
+      const freshLegacy = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+      const quota = quotaFor(plan, freshLegacy || { ...user, ...usage }, cfg);
       return json({
         ok: true,
         leads_used: usage.daily_used,
+        monthly_used: usage.monthly_used,
+        authority: "shared_quota_v1",
         charged: billable,
         sweeps_today: 0,
         bound_devices: deviceLimitFor(user, cfg),
@@ -7284,8 +8005,38 @@ async function handleApi(env, ctx, request) {
   if (request.method === "GET" && /^\/api\/discovery\/jobs\/\d+$/.test(path)) {
     return handleDiscoveryGet(env, request, path.split("/").pop());
   }
+  if (request.method === "POST" && /^\/api\/discovery\/jobs\/\d+\/(run|pause|resume|cancel|retry)$/.test(path)) {
+    const id = path.split("/").slice(-2, -1)[0];
+    const action = path.split("/").pop();
+    return handleDiscoveryJobAction(env, ctx, request, id, action);
+  }
   if (request.method === "GET" && path === "/api/providers") {
     return handleProvidersStatus(env, request);
+  }
+  if (request.method === "GET" && path === "/api/providers/keys") {
+    return handleProviderKeys(env, request, null, "list");
+  }
+  if (request.method === "POST" && path === "/api/providers/keys") {
+    let keyBody = {};
+    try { keyBody = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+    return handleProviderKeys(env, request, keyBody, "save");
+  }
+  if (request.method === "POST" && path === "/api/providers/keys/delete") {
+    let keyBody = {};
+    try { keyBody = await request.json(); } catch (err) { keyBody = {}; }
+    return handleProviderKeys(env, request, keyBody, "delete");
+  }
+  if (request.method === "POST" && path === "/api/geo/resolve") {
+    return handleGeoResolve(env, ctx, request);
+  }
+  if (request.method === "GET" && path === "/api/saved-locations") {
+    return handleSavedLocations(env, request, "list");
+  }
+  if (request.method === "POST" && path === "/api/saved-locations") {
+    return handleSavedLocations(env, request, "add");
+  }
+  if (request.method === "POST" && path === "/api/saved-locations/delete") {
+    return handleSavedLocations(env, request, "delete");
   }
   if ((request.method === "GET" || request.method === "POST") && path === "/api/sandbox") {
     return handleSandbox(env, request);
@@ -7413,6 +8164,12 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS usage_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, event_type TEXT NOT NULL, meter TEXT NOT NULL DEFAULT 'accepted_unique_leads', quantity INTEGER NOT NULL DEFAULT 1, lead_id INTEGER, job_id INTEGER, idempotency_key TEXT, meta_json TEXT DEFAULT '{}', created_at TEXT NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_ledger_idem ON usage_ledger(idempotency_key)",
   "CREATE INDEX IF NOT EXISTS idx_usage_ledger_user_time ON usage_ledger(user_id, meter, created_at)",
+  "CREATE TABLE IF NOT EXISTS saved_locations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, raw_input TEXT DEFAULT '', country_code TEXT DEFAULT '', lat REAL, lng REAL, radius_km REAL DEFAULT 0, source TEXT DEFAULT 'manual', created_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_saved_locations_user ON saved_locations(user_id, created_at)",
+  "CREATE TABLE IF NOT EXISTS user_provider_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, provider TEXT NOT NULL, key_cipher TEXT NOT NULL, key_mask TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (user_id, provider))",
+  "CREATE TABLE IF NOT EXISTS taxonomy_items (id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT NOT NULL UNIQUE, label TEXT NOT NULL, keywords_json TEXT DEFAULT '[]', status TEXT NOT NULL DEFAULT 'approved', version INTEGER NOT NULL DEFAULT 1, approved_version INTEGER, updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS taxonomy_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, snapshot_json TEXT NOT NULL, action TEXT NOT NULL, actor TEXT DEFAULT '', note TEXT DEFAULT '', created_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_taxonomy_revisions_key ON taxonomy_revisions(item_key, version DESC)",
 ];
 
 // Columns added after the first release. ALTERs are best effort: a fresh D1 gets
