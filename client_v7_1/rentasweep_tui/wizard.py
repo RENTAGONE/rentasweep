@@ -15,8 +15,10 @@ def command_string(place, niche, batch, pack=None):
     parts = ["rentasweep", "sweep"]
     if place.get("source") == "country_packs" and pack:
         parts += ["--country", pack.get("slug", ""), "--zone", place.get("name", "")]
+    elif place.get("source") == "coordinates":
+        parts += ["--place", place.get("coords") or place.get("name", "")]
     else:
-        parts += ["--place", place.get("name", "")]
+        parts += ["--place", place.get("raw_input") or place.get("name", "")]
     parts += ["--niche", niche, "--limit", str(batch)]
     return " ".join(shlex.quote(p) if i >= 2 else p for i, p in enumerate(parts))
 
@@ -126,7 +128,13 @@ def run_wizard(app):
             if isinstance(remaining, int) and remaining < batch:
                 ui.warn("Only %d left in your quota. Extra leads may arrive locked." % remaining)
             ui.rule("READY")
+            country_label = ""
+            if pack:
+                country_label = "%s (%s)" % (pack.get("slug", ""), geo.pack_label(pack))
+            else:
+                country_label = place.get("iso") or place.get("country_code") or place.get("country") or "not set"
             ui.say("%s | %s" % (clip(place.get("name", ""), ui.profile.width - 12), place.get("source", "")), "rs.text")
+            ui.say("country: %s | coords: %s" % (clip(country_label, ui.profile.width - 20), place.get("coords", "")), "rs.subtle")
             ui.say("niche: %s | batch: %d" % (clip(niche, ui.profile.width - 18), batch), "rs.subtle")
             go = ui.menu("Launch?", [Option("Launch scan", "go", "1"), Option("Start over", "again", "2"),
                                      Option("Cancel", "quit", "3")], default=0)
