@@ -1,5 +1,5 @@
 /**
- * RentaSweep universal audit engine v7.2.
+ * RentaSweep universal audit engine v9.0.
  *
  * Pure functions only. No bindings, no network, no storage. The Worker calls
  * these for the ingest pipeline, the live sandbox and the proof card so one
@@ -14,7 +14,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 export const PHONE_TYPES = ["MOBILE", "FIXED_LINE", "TOLL_FREE", "VOIP", "UNKNOWN"];
 
 /** Version of the audit rule registry. Bump on any rule change. */
-export const AUDIT_RULES_VERSION = "8.0.0";
+export const AUDIT_RULES_VERSION = "9.0.0";
 
 // ------------------------------------------------------------------ rule registry
 // Every finding the audit engine can emit is declared here with a stable rule
@@ -29,7 +29,7 @@ export const AUDIT_RULE_REGISTRY = [
   { id: "NO_CTA", name: "No clear call to action", family: "generic", niche: "all", severity: "high", confidence: "heuristic", evidence: "No form, tel:, mailto:, booking widget or contact call to action was found in the page HTML.", remediation: "Add a visible primary action above the fold: call, form, booking or message.", code: "NO_CTA" },
   { id: "NO_LOCAL_SCHEMA", name: "No local business structured data", family: "generic", niche: "all", severity: "medium", confidence: "heuristic", evidence: "No LocalBusiness, Organization, Store or Service JSON-LD type was found.", remediation: "Add JSON-LD structured data with name, address, phone, hours and services.", code: "NO_LOCAL_SCHEMA" },
   { id: "HEAVY_PAGE", name: "Heavy page", family: "generic", niche: "all", severity: "medium", confidence: "verified", evidence: "The page body was larger than 3 MB.", remediation: "Compress and resize images, and move large assets off the critical path.", code: "HEAVY_PAGE" },
-  { id: "NOT_MOBILE", name: "No mobile viewport", family: "generic", niche: "all", severity: "high", confidence: "verified", evidence: "The HTML has no viewport meta tag.", remediation: "Add a responsive viewport meta tag and test the main pages on a phone.", code: "NOT_MOBILE" },
+  { id: "NOT_MOBILE", name: "No mobile viewport", family: "generic", niche: "all", severity: "high", confidence: "verified", evidence: "The HTML has no viewport meta tag. This is a layout signal, not a usability test.", remediation: "Add a responsive viewport meta tag and test the main pages on a phone.", code: "NOT_MOBILE" },
   { id: "SLOW_PAGE", name: "Slow response", family: "generic", niche: "all", severity: "medium", confidence: "medium", evidence: "The measured load time was over 3.5 seconds.", remediation: "Reduce server response time, cache assets and compress the page.", code: "SLOW_PAGE" },
   { id: "BURNING_AD_SPEND", name: "Ads without a conversion path", family: "generic", niche: "all", severity: "high", confidence: "heuristic", evidence: "Ad or analytics pixels were found while no form or click-to-contact path was present.", remediation: "Send ad traffic to a page with a clear form, call button or booking path.", code: "BURNING_AD_SPEND" },
   { id: "DIRECT_MOBILE", name: "Direct mobile number available", family: "generic", niche: "all", severity: "info", confidence: "medium", evidence: "The phone number classified as mobile or a second mobile number was found.", remediation: "Use the direct mobile route; verify WhatsApp before using a WhatsApp link.", code: "DIRECT_MOBILE" },
@@ -55,7 +55,7 @@ export const AUDIT_RULE_REGISTRY = [
   { id: "PRO_TEAM", name: "Team visibility", family: "niche", niche: "professional_services", severity: "low", confidence: "heuristic", evidence: "No team, partner, advisor or about-us wording was found.", remediation: "Add a short team section with names, roles and contact details." },
 ];
 
-const INDUSTRY_KEYWORDS = {
+export const INDUSTRY_KEYWORDS = {
   healthcare: ["dent", "clinic", "doctor", "medical", "health", "hospital", "physio", "chiro", "dermatolog", "orthodont", "optom", "pharmac", "therap", "veterinar", "surgeon", "pediatr", "cardio"],
   restaurants: ["restaurant", "cafe", "café", "coffee", "bakery", "bistro", "pub", "pizzeria", "pizza", "catering", "kitchen", "grill", "diner", "food", "tea house", "juice", "burger", "sushi"],
   real_estate: ["real estate", "realty", "property", "properties", "realtor", "estate agent", "broker", "apartment", "homes"],
@@ -126,9 +126,82 @@ function nicheFindingsFor(industry, low, html) {
       evidence: rule.evidence,
       remediation: rule.remediation,
       version: AUDIT_RULES_VERSION,
+      status: "fail",
+      applicability: "applicable",
+      method: "keyword_presence_check",
+      evidence_items: [{ type: "html_signal", observed: "None of the expected wording or markup for this niche rule was found in the fetched HTML.", method: "keyword_presence_check" }],
+      limitations: ["Keyword presence is a heuristic. Missing wording does not prove the feature is absent."],
     });
   }
   return out;
+}
+
+// ------------------------------------------------------------------ site archetype
+// Not every website is a local shop. A SaaS pricing page should not be scored on
+// local-business schema, and an online store should not be scored on local schema.
+export const SITE_ARCHETYPES = [
+  "local_service", "saas", "ecommerce", "marketplace_directory",
+  "publisher_blog", "portfolio", "government_nonprofit", "informational", "booking", "unknown",
+];
+const LOCAL_ARCHETYPES = new Set(["local_service", "unknown", "booking"]);
+
+export function detectArchetype(html, nicheText, siteUrl) {
+  const lowHtml = String(html || "").toLowerCase();
+  const text = String(nicheText || "").toLowerCase() + " " + String(siteUrl || "").toLowerCase();
+  const signals = [];
+  const add = (signal) => { if (!signals.includes(signal)) signals.push(signal); };
+  if (/\b(saas|software as a service|b2b software|api platform|developer platform)\b/.test(text)) add("niche_or_url_saas");
+  if (/(free trial|start free|book a demo|request a demo|api reference|developer docs|integrations|pricing plans)/i.test(lowHtml)) add("html_saas_offer");
+  if (/(pricing|plans)/i.test(lowHtml) && /(per (user|seat|month)|\/mo\b|monthly billing|annual billing)/i.test(lowHtml)) add("html_saas_pricing");
+  const localMarkup = /("@type"\s*:\s*"(localbusiness|dentist|restaurant|store|hotel|medicalbusiness|autorepair|plumber|electrician|attorney|realestateagent)"|postaladdress|openinghours)/i.test(lowHtml);
+  const localWording = /\b(near me|opening hours|our location|visit us|walk-?ins?)\b/i.test(lowHtml);
+  const nicheLocal = Boolean(detectIndustry(nicheText));
+  if (localMarkup || localWording || nicheLocal) add("local_service_cue");
+  if (/(add to cart|checkout|shopify|woocommerce)/i.test(lowHtml)) add("html_ecommerce_cart");
+  if (/(directory|marketplace|compare listings|browse listings|find a (pro|business|provider))/i.test(lowHtml)) add("html_directory_cue");
+  if (/(<article|latest posts|subscribe to our newsletter)/i.test(lowHtml)) add("html_publisher_cue");
+  let type = "unknown";
+  if (signals.includes("html_ecommerce_cart")) type = "ecommerce";
+  else if (signals.includes("html_directory_cue")) type = "marketplace_directory";
+  else if (signals.includes("html_publisher_cue")) type = "publisher_blog";
+  else if ((signals.includes("niche_or_url_saas") || signals.includes("html_saas_offer") || signals.includes("html_saas_pricing")) && !signals.includes("local_service_cue")) type = "saas";
+  else if (signals.includes("local_service_cue")) type = "local_service";
+  const confidence = type === "unknown" ? "low" : (localMarkup || signals.length >= 2) ? "medium" : "low";
+  return {
+    type,
+    confidence,
+    signals,
+    rule: "Archetype is inferred from HTML markers and niche text. It is a heuristic, not a site classification service.",
+  };
+}
+
+// Returns applicable, applicable_with_review or not_applicable for a defect code.
+export function findingApplicability(code, archetypeType) {
+  const type = String(archetypeType || "unknown");
+  if (code === "NO_LOCAL_SCHEMA" || code === "RICH_NO_WEBSITE") {
+    return LOCAL_ARCHETYPES.has(type) ? "applicable" : "not_applicable";
+  }
+  if (code === "BURNING_AD_SPEND") return type === "saas" || type === "publisher_blog" ? "applicable_with_review" : "applicable";
+  return "applicable";
+}
+
+function observedFor(code) {
+  switch (code) {
+    case "NO_WEBSITE": return "No website URL is stored on the lead.";
+    case "NO_HTTPS": return "The stored website URL uses http instead of https.";
+    case "BROKEN_SSL": return "The fetch reported ssl_ok false or an http-only site.";
+    case "BROKEN_LINK": return "A sampled href is a dead anchor or a suspect path.";
+    case "NO_CTA": return "No <form>, tel:, mailto:, booking widget or contact call to action was found in the fetched HTML.";
+    case "NO_LOCAL_SCHEMA": return "No LocalBusiness, Organization, Store or Service JSON-LD type was found in the fetched HTML.";
+    case "HEAVY_PAGE": return "The fetched page body is larger than 3 MB.";
+    case "NOT_MOBILE": return "No viewport meta tag was found in the fetched HTML.";
+    case "SLOW_PAGE": return "The measured load time is over 3.5 seconds.";
+    case "BURNING_AD_SPEND": return "Ad or analytics pixel markers were found and no form or click-to-contact path was found.";
+    case "RICH_NO_WEBSITE": return "Rating is 4.3 or higher with 30 or more reviews and no owned website.";
+    case "DIRECT_MOBILE": return "The phone number classified as mobile or a secondary mobile number is stored.";
+    case "RECEPTION": return "The phone number classified as fixed line or toll free, or a reception number is stored.";
+    default: return "The rule condition matched the collected facts.";
+  }
 }
 
 // ------------------------------------------------------------------ social presence
@@ -378,8 +451,8 @@ export const MONEY_LEAK_TEXT = {
   NO_CTA: "The page has no clear call, form or booking button above the fold, so visitors leave without contacting the business.",
   NO_LOCAL_SCHEMA: "Search engines cannot confirm the address, hours and services, so the business shows up less often in local results.",
   HEAVY_PAGE: "The page is over 3 MB, so it loads slowly on mobile data and visitors drop off.",
-  NOT_MOBILE: "The page is not built for mobile screens, where most local searches happen.",
-  BURNING_AD_SPEND: "The business pays for ads but the landing page has no working conversion path, so paid clicks are wasted.",
+  NOT_MOBILE: "The page has no mobile viewport tag, so it is not built for mobile screens where many local searches happen. This is a layout signal, not a usability test.",
+  BURNING_AD_SPEND: "Ad or analytics pixels were found on the page while no form or click-to-contact path was found. Pixel presence alone does not prove paid spend.",
   RICH_NO_WEBSITE: "The business has strong reviews but no real website, so its reputation does not turn into direct enquiries.",
   DIRECT_MOBILE: "A direct mobile number is available, so the owner can be reached without the front desk.",
   RECEPTION: "The listed number is a reception or toll free line, so the decision maker is one step away.",
@@ -498,11 +571,28 @@ export function auditLead(lead, facts = {}) {
   const item = { ...(lead || {}) };
   const html = String(facts.html || item.homepage_html || item.html || "");
   const siteUrl = String(item.website || item.site_url || "").trim();
+  const auditedAt = String(facts.audited_at || item.audited_at || new Date().toISOString());
+  const archetype = item.archetype && item.archetype.type ? item.archetype : detectArchetype(html, item.niche || item.category || "", siteUrl);
   const defects = [];
   const add = (code) => {
-    if (!defects.some((d) => d.code === code)) {
-      defects.push({ code, label: code.replace(/_/g, " ").toLowerCase(), impact: MONEY_LEAK_TEXT[code] || "This defect costs the business enquiries." });
-    }
+    if (defects.some((d) => d.code === code)) return;
+    const applicability = findingApplicability(code, archetype.type);
+    // A rule that does not apply to this site archetype is not a defect and is
+    // not scored. It is excluded from defects, money leaks and the friction list.
+    if (applicability === "not_applicable") return;
+    const rule = AUDIT_RULE_REGISTRY.find((r) => r.code === code) || {};
+    defects.push({
+      code,
+      label: code.replace(/_/g, " ").toLowerCase(),
+      impact: MONEY_LEAK_TEXT[code] || "This defect costs the business enquiries.",
+      status: "fail",
+      applicability,
+      severity: rule.severity || "medium",
+      confidence: rule.confidence || "medium",
+      method: code === "NO_HTTPS" || code === "NO_WEBSITE" || code === "BROKEN_SSL" ? "url_and_fetch_check" : "bounded_html_check",
+      evidence_items: [{ type: code === "DIRECT_MOBILE" || code === "RECEPTION" ? "phone_classification" : "html_signal", observed: observedFor(code), method: "checked_on_single_page", checked_at: auditedAt }],
+      limitations: ["Single-page, bounded HTML check. Script-rendered content and pages other than the fetched URL are not covered."],
+    });
   };
   const low = html.toLowerCase();
   const dead = facts.dead_links || brokenLinks(html, siteUrl);
@@ -536,7 +626,6 @@ export function auditLead(lead, facts = {}) {
     .filter(Boolean)
     .slice(0, 4);
   const summary = leaks.length ? leaks.join(" ") : "No verifiable conversion problem found in the audited page.";
-  const auditedAt = String(facts.audited_at || item.audited_at || new Date().toISOString());
   const industry = detectIndustry(item.niche);
   const nicheFindings = nicheFindingsFor(industry, low, html);
   const socialProfiles = siteUrl && html ? extractSocialProfiles(html, { observedAt: auditedAt }) : [];
@@ -552,6 +641,11 @@ export function auditLead(lead, facts = {}) {
       evidence: rule.evidence || String(d.impact || ""),
       remediation: rule.remediation || "Review the finding and fix the page.",
       version: AUDIT_RULES_VERSION,
+      status: "fail",
+      applicability: d.applicability || "applicable",
+      method: d.method || "bounded_html_check",
+      evidence_items: d.evidence_items || [],
+      limitations: d.limitations || [],
     };
   });
   const phoneState = whatsappState({
@@ -567,6 +661,17 @@ export function auditLead(lead, facts = {}) {
     findings: [...genericFindings, ...nicheFindings],
     niche_findings: nicheFindings,
     niche_detected: industry,
+    archetype,
+    audit_coverage: {
+      pages_checked: siteUrl && html ? 1 : 0,
+      method: siteUrl && html ? "single_page_bounded_html" : (siteUrl ? "fetch_only" : "listing_only"),
+      limitations: [
+        "One fetched page per audit. JavaScript-rendered content, logged-in views and extra pages are not tested.",
+        "Keyword and markup checks are heuristics, not a usability or accessibility certification.",
+        "Findings are suppressed when the inferred site archetype makes the rule not applicable.",
+      ],
+    },
+    confidence: "heuristic",
     niche_label: INDUSTRY_LABELS[industry] || "",
     social_profiles: socialProfiles,
     social_activity: { state: "not_checked", note: "Public social activity is not checked by default. No inactivity claim is made." },
