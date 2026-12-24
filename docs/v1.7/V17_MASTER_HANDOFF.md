@@ -226,3 +226,7 @@ Set secrets only in the shell or CI secret store. Never write them into reposito
 ## 10. Safety statement
 
 No production deploy, no production D1 migration, no secret change, no billing change, no commercial quota change, no commit, no push, no tester invitation and no Phase 1.1 implementation. Work remains uncommitted in the workspace.
+
+## Completion update (2026-12-23)
+
+All 15 audit items are resolved locally or marked PARTIAL or BLOCKED with the exact external gate in `V17_PHASE_1_COMPLETION_REPORT.md`. The old RC zip and SHA-256 are unchanged. The new verdict is PARTIAL / NOT RELEASED pending external gates.
