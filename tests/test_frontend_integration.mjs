@@ -100,7 +100,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   }
 
   // Real-path public routes all serve the same React entry.
-  const publicPaths = ["/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/workspace/device"];
+  const publicPaths = ["/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/offline", "/500", "/workspace/device"];
   let publicOk = true;
   const publicDetail = [];
   for (const p of publicPaths) {
@@ -221,6 +221,9 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const sitemap = await request(env, "/sitemap.xml");
   const sitemapBody = await sitemap.text();
   check("Worker serves /sitemap.xml", sitemap.status === 200 && sitemapBody.includes("<urlset"), String(sitemap.status));
+  check("sitemap lists the refund and cookie pages", sitemapBody.includes("/refund</loc>") && sitemapBody.includes("/cookies</loc>"), sitemapBody.slice(0, 200));
+  const siteJs = readdirSync(join(publicDir, "assets")).filter((f) => f.startsWith("site-") && f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
+  check("built public bundle contains the refund and cookie pages", siteJs.includes("Refund policy") && siteJs.includes("Cookie policy") && siteJs.includes("rs_admin_session") && siteJs.includes("rs_theme"), siteJs.length + " chars");
   const installSh = await request(env, "/install.sh");
   const installBody = await installSh.text();
   check("Worker serves /install.sh", installSh.status === 200 && installBody.length > 50, String(installSh.status));
