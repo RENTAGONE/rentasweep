@@ -24,6 +24,9 @@ Prepared from source inspection on 2026-12-23. Where the code has no automatic e
 | Referrals | `referrals` | Kept until a related account is deleted | No |
 | Proof Card view counter | `leads.proof_views`, `last_viewed_at` | Stored on the lead row. No per-view log and no IP address | No |
 | Server and request logs | Cloudflare platform | Depends on the owner's Cloudflare plan settings | [OWNER TO CONFIRM] |
+| Saved discovery locations | D1 saved_locations | Until the customer deletes the location or the account is deleted through HQ data operations | User-controlled |
+| Customer BYOK provider keys | D1 user_provider_keys | Until the customer removes the key or the account is deleted through HQ data operations | User-controlled; key value is encrypted at rest |
+| Taxonomy revision snapshots | D1 taxonomy_revisions | Operational audit history of category state; no customer personal data | [OWNER TO CONFIRM retention period] |
 | Backups and recovery copies | Cloudflare D1 backups or point-in-time recovery | Outside Worker control. Account deletion does not remove them | [OWNER TO CONFIRM backup retention and deletion procedure] |
 | Provider-side copies | Serper, SerpApi, DuckDuckGo, Resend, Brevo, payment providers, customer webhooks | Governed by each provider or customer's own retention | [OWNER TO CONFIRM] |
 
