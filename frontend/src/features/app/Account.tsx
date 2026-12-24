@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { myUpgrades, requestUpgrade, revokeDevice, saveProfile } from "../../api/endpoints.ts";
+import { getUsage, myUpgrades, requestUpgrade, revokeDevice, saveProfile } from "../../api/endpoints.ts";
 import { formatDate, formatDateTime, quotaView } from "../../lib/format.ts";
 import { priceFor, visibleRails } from "../../lib/payments.ts";
 import { useSession } from "../../state/session.tsx";
@@ -72,6 +72,8 @@ export function Plan() {
   const { me, caps } = useSession();
   const quota = quotaView(me?.quota_used, me?.quota_limit);
   const god = quotaView(me?.god_tier_used, me?.god_tier_limit);
+  const usageLoad = useLoad(() => getUsage(), []);
+  const usage = usageLoad.data?.usage;
   return (
     <section className="panel stack" aria-labelledby="pl-h">
       <h2 id="pl-h">Plan and usage</h2>
@@ -79,9 +81,16 @@ export function Plan() {
         <dt>Plan</dt><dd><span className="badge">{caps.plan || "Unknown"}</span></dd>
         <dt>Audit allowance</dt><dd className="num">{quota.text}</dd>
         {me?.quota_reset_at ? (<><dt>Resets</dt><dd>{formatDate(me.quota_reset_at)}</dd></>) : null}
+        {usage && usage.monthly_limit != null ? (<><dt>This month</dt><dd className="num">{usage.monthly_used ?? 0} of {usage.monthly_limit} new leads</dd></>) : null}
+        {usage && usage.monthly_limit == null ? (<><dt>This month</dt><dd className="num">{usage.monthly_used ?? 0} new leads accepted</dd></>) : null}
+        {usage && usage.burst_limit != null ? (
+          <><dt>Rolling {usage.burst_window_hours ?? 12}h allowance</dt><dd className="num">{usage.burst_used ?? 0} of {usage.burst_limit} used, {usage.burst_remaining ?? 0} left</dd></>
+        ) : null}
         {typeof me?.god_tier_limit === "number" && me.god_tier_limit !== 0 ? (<><dt>GOD-TIER</dt><dd className="num">{god.text}</dd></>) : null}
         {me?.account?.status ? (<><dt>Account status</dt><dd>{me.account.status}</dd></>) : null}
       </dl>
+      {usageLoad.error ? <ErrorBanner error={usageLoad.error} onRetry={usageLoad.reload} /> : null}
+      <p className="small muted">Only first acceptance of a unique lead is counted. Duplicates, Do Not Contact matches, failed audits and manual retries are not charged. Limits shown here are the server values currently in force.</p>
     </section>
   );
 }
