@@ -216,6 +216,14 @@ function rules(){
   A('rules').then(function(d){
     var top=card(r,'Audit rules v'+d.version);
     n(top,'p',d.note,'small secondary');
+    if(d.assessment){
+      var a=card(r,'Rule management assessment (Part 6.9 fallback)');
+      n(a,'p','Status: '+d.assessment.status+' | mode: '+(d.edit_mode||'read_only_fallback'),'small');
+      n(a,'p',d.assessment.containment,'small');
+      n(a,'p','Limitation: '+d.assessment.limitation,'small');
+      n(a,'p','Delivered fallback: '+(d.assessment.fallback_delivered||[]).join('; '),'small muted');
+      n(a,'p','Next step: '+d.assessment.next_step,'small muted');
+    }
     n(top,'p','Industry families: '+d.industries.map(function(i){return i.label;}).join(', '),'small');
     var fam='',q=I(top,'Filter rules by id, name, family or niche','');
     P(top,['','generic','niche'],'',function(v){fam=v;draw()});
@@ -320,13 +328,33 @@ function taxonomy(){
   A('taxonomy').then(function(d){
     var top=card(r,'Niche taxonomy v'+d.version);
     n(top,'p',d.note,'small muted');
+    var statuses=card(r,'Taxonomy lifecycle');
+    n(statuses,'p','States: '+(d.statuses||[]).join(' -> ')+'. Only active items are published. Each transition writes a version snapshot, and rollback restores an older snapshot as a new version.','small muted');
     var list=n(r,'div',null,'stack');
-    d.industries.forEach(function(x){
-      var c=card(list);
-      n(c,'strong',x.label+' | '+x.niche_rules.length+' niche rules');
-      n(c,'p','Sample keywords: '+x.keywords.slice(0,14).join(', '),'small muted');
-      n(c,'p','Rules: '+x.niche_rules.map(function(z){return z.id+' - '+z.name;}).join(', '),'small');
-    });
+    function draw(){
+      A('taxonomy').then(function(doc){
+        list.textContent='';
+        (doc.items||[]).forEach(function(x){
+          var c=card(list);
+          n(c,'strong',x.item_key+' | '+x.label+' | '+x.status+' | v'+x.version+(x.approved_version!=null?' (approved v'+x.approved_version+')':''));
+          n(c,'p',x.active_rule_count+' linked rules | '+x.keywords.length+' keywords | updated '+x.updated_at+' by '+x.updated_by,'small muted');
+          if(!(x.next_states||[]).length)n(c,'p','No next state from '+x.status+'.','small');
+          (x.next_states||[]).forEach(function(st){
+            act(c,(st==='active'?'Activate ':'Move to ')+st,'taxonomy/transition',function(){return {item_key:x.item_key,status:st}},draw,(st==='active'||st==='deprecated'||st==='retired')?1:0);
+          });
+          var hb=B(c,'History',function(){
+            A('taxonomy/history?item_key='+encodeURIComponent(x.item_key)).then(function(h){
+              var box=card(list,'History for '+x.item_key);
+              (h.revisions||[]).forEach(function(rev){
+                n(box,'p','v'+rev.version+' '+rev.status+' | '+rev.action+' | '+rev.actor+' | '+rev.note+' | '+rev.created_at,'small');
+                if(rev.version<x.version)act(box,'Rollback to v'+rev.version,'taxonomy/rollback',{revision_id:rev.id},draw,1);
+              });
+            },fail);
+          });
+        });
+      },fail);
+    }
+    draw();
   },fail);
 }
 function usage(){
