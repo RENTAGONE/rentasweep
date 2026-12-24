@@ -24,6 +24,8 @@ import type {
   SandboxResponse,
   StatusResponse,
   UpgradeRequestRow,
+  DiscoveryPlanPreviewResponse,
+  UsageResponse,
 } from "./types.ts";
 import { queryToApiParams } from "../lib/filters.ts";
 import type { LeadQuery } from "../lib/filters.ts";
@@ -52,8 +54,11 @@ export const revokeDevice = (device_hash: string) => api.post<{ ok: boolean; rev
 export const sandboxAudit = (url: string, o?: RequestOptions) => api.get<SandboxResponse>("/api/sandbox", { ...o, query: { url } });
 
 export const getProviders = () => api.get<ProvidersResponse>("/api/providers");
-export const startDiscovery = (body: { location: string; category: string; country?: string; limit?: number; mode?: string }) =>
+export const startDiscovery = (body: Record<string, unknown>) =>
   api.post<DiscoveryJobResponse>("/api/discovery/jobs", body, { timeoutMs: 120000 });
+export const previewDiscoveryPlan = (body: Record<string, unknown>) =>
+  api.post<DiscoveryPlanPreviewResponse>("/api/discovery/plan", body, { timeoutMs: 30000 });
+export const getUsage = () => api.get<UsageResponse>("/api/usage");
 export const getDiscoveryJob = (id: number) => api.get<DiscoveryJobResponse>(`/api/discovery/jobs/${id}`);
 export const listDiscoveryJobs = (limit = 5) => api.get<DiscoveryJobsResponse>("/api/discovery/jobs", { query: { limit } });
 
@@ -74,7 +79,7 @@ export const huntOwner = (lead_id: number, url: string) =>
     { lead_id, url },
     { timeoutMs: 60000 },
   );
-export const pushWebhook = (ids: number[], url?: string) => api.post<{ ok: boolean; pushed?: number }>("/api/leads/push-webhook", { ids, url: url || undefined });
+export const pushWebhook = (ids: number[], url?: string) => api.post<{ ok: boolean; pushed?: number; skipped_dnc?: number; message?: string }>("/api/leads/push-webhook", { ids, url: url || undefined });
 export const testWebhook = (url?: string) => api.post<{ ok: boolean; sent?: boolean; status?: number; ping?: unknown }>("/api/leads/test-webhook", { url: url || undefined });
 export const exportLeads = (query: LeadQuery, format: "csv" | "json") => {
   const p = queryToApiParams(query, false);
