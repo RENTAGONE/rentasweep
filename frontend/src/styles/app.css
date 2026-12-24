@@ -328,3 +328,18 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-table); 
   .brand-by { display: none; }
   .topbar .brand-words { display: none; }
 }
+
+/* Phase 1 accessibility pass: mobile touch targets, readable body and inputs. */
+@media (max-width: 899px) {
+  .table-wrap { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  table.tbl { min-width: 640px; }
+  body { font-size: 1rem; }
+  .btn, .btn-icon, .input, .textarea, .select-btn, .check { min-height: 44px; }
+  .btn-icon { width: 44px; }
+  .input, .textarea, .select-btn { font-size: 16px; }
+  .small { font-size: 0.875rem; }
+  .toasts { bottom: calc(68px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; border-right-color: currentColor; opacity: 0.7; }
+}
