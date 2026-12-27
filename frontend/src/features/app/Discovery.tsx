@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "../../router.tsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useRouter } from "../../router.tsx";
 import {
   addManualLead,
   createCliHandoff,
@@ -27,6 +27,7 @@ import { ApiError } from "../../lib/errors.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
 import { Banner, Button, CopyButton, EmptyState, ErrorBanner, PageHead, ScoreBadge, Select, Skeleton, TextField } from "../../ui/kit.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { useLoad } from "./data.ts";
 
 const SEARCH_MODE_OPTIONS = [
@@ -385,6 +386,17 @@ export function Discovery() {
       setSavedKeys(new Set());
     } catch (e) { setError(e); }
   };
+
+  // Deep link from Overview: /discovery?job=123 opens that run once.
+  const { loc } = useRouter();
+  const openedJob = useRef(0);
+  useEffect(() => {
+    const jobId = Number(loc.search.get("job")) || 0;
+    if (!jobId || openedJob.current === jobId) return;
+    openedJob.current = jobId;
+    void openRecent(jobId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.search]);
 
   const queueRun = async () => {
     if (busy) return;
@@ -808,26 +820,31 @@ export function Discovery() {
 
       <section className="panel stack" aria-labelledby="disc-recent-h">
         <h2 id="disc-recent-h">Recent runs</h2>
-        {recent.loading && !recent.data ? <Skeleton h={60} /> : recent.error ? <ErrorBanner error={recent.error} onRetry={recent.reload} /> : (recent.data?.jobs ?? []).length === 0 ? (
+        {recent.loading && !recent.data ? (
+          <div className="run-list" role="status" aria-label="Loading recent runs">
+            {[0, 1, 2].map((i) => <div key={i} className="run-skel"><Skeleton h={38} w={38} /><div className="grow stack-sm"><Skeleton h={12} w="55%" /><Skeleton h={10} w="30%" /></div></div>)}
+          </div>
+        ) : recent.error ? <ErrorBanner error={recent.error} onRetry={recent.reload} /> : (recent.data?.jobs ?? []).length === 0 ? (
           <p className="small secondary">No discovery runs yet. Completed and failed runs appear here so you can reopen their results.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="tbl">
-              <caption className="sr-only">Recent discovery runs</caption>
-              <thead><tr><th scope="col">Run</th><th scope="col">Query</th><th scope="col">Status</th><th scope="col">When</th><th scope="col">Action</th></tr></thead>
-              <tbody>
-                {(recent.data?.jobs ?? []).map((j) => (
-                  <tr key={j.id}>
-                    <td className="num">#{j.id}</td>
-                    <td className="wrap-any">{j.query || `${j.category || ""} in ${j.location || ""}`}</td>
-                    <td>{STATUS_LABEL[j.status] || j.status}</td>
-                    <td>{formatDate(j.created_at)}</td>
-                    <td><Button onClick={() => void openRecent(j.id)}>View results</Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="run-list">
+            {(recent.data?.jobs ?? []).map((j) => {
+              const failed = j.status === "failed";
+              const done = j.status === "completed";
+              return (
+                <li key={j.id} className="run-row">
+                  <span className={`run-ic ${done ? "is-done" : failed ? "is-fail" : ""}`} aria-hidden="true"><Icon name={done ? "check" : failed ? "alert" : "search"} /></span>
+                  <div className="run-main">
+                    <span className="run-query">{j.query || `${j.category || "business"} in ${j.location || "your area"}`}</span>
+                    <span className="run-meta"><span className="run-id">#{j.id}</span><span>{formatDate(j.created_at)}</span><span className={`badge ${failed ? "badge-critical" : done ? "badge-success" : "badge-warning"}`}>{STATUS_LABEL[j.status] || j.status}</span></span>
+                  </div>
+                  <div className="run-side">
+                    <Button onClick={() => void openRecent(j.id)} aria-label={`View results for run ${j.id}`}>View results <Icon name="right" size={16} /></Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>

@@ -355,6 +355,7 @@ export function LeadDrawer({ lead, onClose, onChanged }: { lead: Lead; onClose: 
         <div className="grow">
           <h2 ref={title} tabIndex={-1} className="wrap-any" style={{ outline: "none" }}>{lead.business_name || "Unnamed lead"}</h2>
           <div className="row" style={{ marginTop: 6 }}>
+            <ScoreBadge raw={lead.friction_score} />
             <span className="badge">{lead.pipeline_status || "New"}</span>
             {lead.followup_due ? <span className="badge badge-amber"><Icon name="calendar" size={16} />Follow-up due</span> : null}
           </div>

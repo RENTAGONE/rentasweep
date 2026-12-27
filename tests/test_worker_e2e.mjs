@@ -1218,16 +1218,22 @@ async function cookieFor(email) {
     "/docs": builtSiteHtml, "/changelog": builtSiteHtml, "/status": builtSiteHtml,
     "/privacy": builtSiteHtml, "/terms": builtSiteHtml, "/workspace/device": builtSiteHtml,
   };
+  // Public routes get a Worker-written head (title, description, share tags) for
+  // the requested path. The body and scripts must still be the built shell.
+  const sameShell = (body, shell) => body.slice(body.indexOf("<body")) === shell.slice(shell.indexOf("<body"));
   let cleanOk = true;
   for (const [cleanPath, want] of Object.entries(cleanRoutes)) {
     const res = await request(env, cleanPath);
     const body = await res.text();
-    if (res.status !== 200 || !String(res.headers.get("content-type")).includes("text/html") || body !== want) {
+    if (res.status !== 200 || !String(res.headers.get("content-type")).includes("text/html") || !sameShell(body, want)) {
       cleanOk = false;
       console.log("route mismatch", cleanPath, res.status);
     }
   }
   check("all canonical public paths serve the React site and workspace entries", cleanOk);
+  const termsRoute = await request(env, "/terms");
+  const termsBody = await termsRoute.text();
+  check("public routes carry their own title and share tags", termsBody.includes("<title>Terms of service | RentaSweep</title>") && termsBody.includes('<meta property="og:title" content="Terms of service | RentaSweep"') && termsBody.includes('<link rel="canonical" href="') && termsBody.includes("/terms\""));
   for (const retiredPath of ["/next/", "/next/assets/whatever.js", "/workspace.html", "/login.html", "/app", "/app.html"]) {
     const retired = await request(env, retiredPath);
     const retiredBody = await retired.text();

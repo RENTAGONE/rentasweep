@@ -1,12 +1,16 @@
+import { useEffect, useState } from "react";
 import { Link } from "../../router.tsx";
 import { useSession } from "../../state/session.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import type { IconName } from "../../ui/Icon.tsx";
 
-function PageHead({ eyebrow, title, lede }: { eyebrow: string; title: string; lede: string }) {
+function PageHead({ eyebrow, title, lede, icon }: { eyebrow: string; title: string; lede: string; icon?: IconName }) {
   return (
     <header className="pub-hero">
-      <span className="eyebrow">{eyebrow}</span>
+      <span className="page-kicker">
+        {icon ? <span className="page-ico" aria-hidden="true"><Icon name={icon} /></span> : null}
+        <span className="eyebrow">{eyebrow}</span>
+      </span>
       <h1>{title}</h1>
       <p className="lede">{lede}</p>
     </header>
@@ -39,6 +43,7 @@ export function Product() {
   return (
     <div className="pub-main">
       <PageHead
+        icon="dashboard"
         eyebrow="Product"
         title="Evidence-backed lead discovery for teams that sell websites and marketing services."
         lede="RentaSweep finds businesses, audits their public websites, explains conversion friction in plain English, and keeps every lead and follow-up in one workspace. It works worldwide and does not depend on one industry."
@@ -117,6 +122,7 @@ export function HowItWorks() {
   return (
     <div className="pub-main">
       <PageHead
+        icon="activity"
         eyebrow="How it works"
         title="A clear pipeline from a local search to a proof-backed conversation."
         lede="Two equal ways to work: the web workspace for discovery, triage and follow-up, and the command line tool for multi-lead sweeps and local exports. Both use the same scoring and Do Not Contact rules."
@@ -271,19 +277,39 @@ export function Pricing() {
     { id: "AGENCY", name: "Agency", price: agency, audience: "For agencies that manage branches, clients and more volume.", allowance: { text: "No lead cap (fair use applies)", short: "No cap", unlimited: true, per_month: null }, features: { web_discovery: true, audits: true, proof_cards: true, export: true, scheduled_runs: true, proof_branding: true, branches: true } },
   ];
   const plans = serverPlans || fallbackPlans;
+  // A landing plan card links here as /pricing#plan-PRO. Highlight and scroll to that plan.
+  const [picked, setPicked] = useState("");
+  useEffect(() => {
+    const readHash = () => {
+      const m = /^#plan-(FREE|PRO|AGENCY)$/i.exec(window.location.hash || "");
+      if (!m) { setPicked(""); return; }
+      const id = m[1].toUpperCase();
+      setPicked(id);
+      const el = document.getElementById(`plan-${id}`);
+      if (el) {
+        const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+      }
+    };
+    readHash();
+    window.addEventListener("hashchange", readHash);
+    return () => window.removeEventListener("hashchange", readHash);
+  }, []);
   return (
     <div className="pub-main">
       <PageHead
+        icon="card"
         eyebrow="Pricing"
         title="Plans that grow with your outreach."
         lede="Start free. Upgrade when you need more leads. Paid plans start only after payment is confirmed."
       />
       <section className="pub-section" aria-label="Plan comparison">
+        {picked ? <p className="plan-picked-note"><Icon name="check" size={16} />Showing the {picked.charAt(0) + picked.slice(1).toLowerCase()} plan. Compare the other plans below or choose it in Billing.</p> : null}
         <div className="plan-cards">
           {plans.map((plan) => {
             const [priceMain, priceSuffix] = plan.price.includes("/") ? plan.price.split("/") : [plan.price, ""];
             return (
-              <div key={plan.id} className={`plan-card${plan.id === "PRO" ? " plan-card-pro" : ""}`}>
+              <div key={plan.id} id={`plan-${plan.id}`} className={`plan-card${plan.id === "PRO" ? " plan-card-pro" : ""}${picked === plan.id ? " is-picked" : ""}`} aria-current={picked === plan.id ? "true" : undefined}>
                 <div className="plan-top">
                   <div className="plan-title">
                     <span className="plan-name">{plan.name}</span>

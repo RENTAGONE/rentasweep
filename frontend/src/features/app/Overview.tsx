@@ -131,9 +131,9 @@ export function Overview() {
               <Icon name="right" size={16} />
             </Link>
           ) : null}
-          <a href="/docs" className="quick-tile">
+          <a href="/cli" className="quick-tile">
             <span className="quick-icon quick-icon-green"><Icon name="terminal" /></span>
-            <span className="quick-text"><strong>Run the command line</strong><span>Install, pair a device and sweep in bulk.</span></span>
+            <span className="quick-text"><strong>Command line</strong><span>Install, pair a device, sweep in bulk and sync leads.</span></span>
             <Icon name="right" size={16} />
           </a>
         </div>
@@ -172,25 +172,31 @@ export function Overview() {
           <h2 id="recent-h">Recent discovery runs</h2>
           <Link to="/discovery" className="btn btn-ghost">Open discovery</Link>
         </div>
-        {jobs.loading && !jobs.data ? <Skeleton h={40} /> : jobs.error ? <ErrorBanner error={jobs.error} onRetry={jobs.reload} /> : (jobs.data?.jobs ?? []).length === 0 ? (
+        {jobs.loading && !jobs.data ? (
+          <div className="run-list" role="status" aria-label="Loading recent discovery runs">
+            {[0, 1, 2].map((i) => <div key={i} className="run-skel"><Skeleton h={38} w={38} /><div className="grow stack-sm"><Skeleton h={12} w="55%" /><Skeleton h={10} w="30%" /></div></div>)}
+          </div>
+        ) : jobs.error ? <ErrorBanner error={jobs.error} onRetry={jobs.reload} /> : (jobs.data?.jobs ?? []).length === 0 ? (
           <p className="small secondary">No discovery runs yet. Run one from Discovery to see its state and results here.</p>
         ) : (
-          <div className="table-wrap panel panel-flush">
-            <table className="tbl">
-              <caption className="sr-only">Recent discovery runs</caption>
-              <thead><tr><th scope="col">Run</th><th scope="col">Query</th><th scope="col">State</th><th scope="col">When</th></tr></thead>
-              <tbody>
-                {(jobs.data?.jobs ?? []).map((j) => (
-                  <tr key={j.id}>
-                    <td className="num muted">#{j.id}</td>
-                    <td className="wrap-any">{j.query || `${j.category || ""} in ${j.location || ""}`}</td>
-                    <td><span className={`badge ${j.status === "failed" ? "badge-critical" : j.status === "completed" ? "badge-success" : "badge-neutral"}`}>{j.status}</span></td>
-                    <td className="small secondary">{formatDate(j.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="run-list">
+            {(jobs.data?.jobs ?? []).map((j) => {
+              const failed = j.status === "failed";
+              const done = j.status === "completed";
+              return (
+                <li key={j.id} className="run-row">
+                  <span className={`run-ic ${done ? "is-done" : failed ? "is-fail" : ""}`} aria-hidden="true"><Icon name={done ? "check" : failed ? "alert" : "search"} /></span>
+                  <div className="run-main">
+                    <span className="run-query">{j.query || `${j.category || "business"} in ${j.location || "your area"}`}</span>
+                    <span className="run-meta"><span className="run-id">#{j.id}</span><span>{formatDate(j.created_at)}</span><span className={`badge ${failed ? "badge-critical" : done ? "badge-success" : "badge-warning"}`}>{j.status}</span></span>
+                  </div>
+                  <div className="run-side">
+                    <Link to={`/discovery?job=${j.id}`} className="btn" aria-label={`View results for run ${j.id}`}>View results <Icon name="right" size={16} /></Link>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 

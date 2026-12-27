@@ -87,9 +87,12 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   check("public build keeps canonical, robots and OG metadata", siteHtml.includes('rel="canonical" href="/"') && siteHtml.includes('name="robots" content="index,follow"') && siteHtml.includes('property="og:image" content="/og-card.png"'));
   check("workspace build references hashed root assets", shellHtml.includes("/assets/") && shellHtml.includes('name="robots" content="noindex"') && !shellHtml.includes("/next/"), shellHtml.slice(0, 240));
 
+  // The Worker writes per-page title, description, canonical and share tags into
+  // the head of the single public shell. The body and its scripts stay identical.
+  const sameShell = (body, shell) => body.slice(body.indexOf("<body")) === shell.slice(shell.indexOf("<body"));
   const home = await request(env, "/");
   const homeBody = await home.text();
-  check("canonical public site is served at /", home.status === 200 && homeBody === siteHtml && homeBody.includes("<title>RentaSweep | Website audit and lead workspace</title>"), String(home.status));
+  check("canonical public site is served at /", home.status === 200 && sameShell(homeBody, siteHtml) && homeBody.includes("<title>RentaSweep | Website audit and lead workspace</title>") && homeBody.includes('<link rel="canonical" href="' + HOST + '/"') && homeBody.includes('<meta property="og:url" content="' + HOST + '/"'), String(home.status));
   check("canonical public HTML has security headers", home.headers.get("content-security-policy") && home.headers.get("x-content-type-options") === "nosniff" && home.headers.get("x-frame-options") === "DENY" && home.headers.get("referrer-policy") === "no-referrer" && home.headers.get("cache-control") === "no-cache", JSON.stringify({ csp: Boolean(home.headers.get("content-security-policy")), cache: home.headers.get("cache-control") }));
 
   if (hashedMatch) {
@@ -106,12 +109,18 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   for (const p of publicPaths) {
     const r = await request(env, p);
     const body = await r.text();
-    if (r.status !== 200 || body !== siteHtml || r.headers.get("cache-control") !== "no-cache" || !r.headers.get("content-security-policy")) {
+    if (r.status !== 200 || !sameShell(body, siteHtml) || r.headers.get("cache-control") !== "no-cache" || !r.headers.get("content-security-policy")) {
       publicOk = false;
       publicDetail.push(p + ":" + r.status);
     }
   }
   check("all canonical public routes serve the React site shell with CSP", publicOk, publicDetail.join(", "));
+  const pricingPage = await request(env, "/pricing");
+  const pricingBody = await pricingPage.text();
+  check("a public route gets its own title, description, canonical and share image", pricingBody.includes("<title>Pricing | RentaSweep</title>") && pricingBody.includes('<meta property="og:title" content="Pricing | RentaSweep"') && pricingBody.includes('<link rel="canonical" href="' + HOST + '/pricing"') && pricingBody.includes('<meta property="og:image" content="' + HOST + '/og-card.png"') && pricingBody.includes('<meta name="twitter:title" content="Pricing | RentaSweep"'), pricingBody.slice(0, 200));
+  const loginPage = await request(env, "/login");
+  const loginBody = await loginPage.text();
+  check("auth routes are marked noindex", loginBody.includes('<meta name="robots" content="noindex,nofollow"') && loginBody.includes("<title>Log in | RentaSweep</title>"));
 
   // The legacy frontend and its compatibility redirects are removed. Retired
   // URLs get the branded 404, with no redirect to a second frontend.
@@ -159,7 +168,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   // /workspace/device keeps the CLI deep link and uses the public device screen.
   const deviceRoute = await request(env, "/workspace/device?code=RS-1234");
   const deviceBody = await deviceRoute.text();
-  check("/workspace/device keeps the device deep link on the React site", deviceRoute.status === 200 && deviceBody === siteHtml && deviceRoute.headers.get("cache-control") === "no-cache", String(deviceRoute.status));
+  check("/workspace/device keeps the device deep link on the React site", deviceRoute.status === 200 && sameShell(deviceBody, siteHtml) && deviceRoute.headers.get("cache-control") === "no-cache", String(deviceRoute.status));
 }
 
 // The legacy frontend is removed from the delivered product. Only the React

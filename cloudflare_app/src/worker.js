@@ -210,6 +210,59 @@ const PUBLIC_APP_ROUTES = new Set([
   "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/offline", "/500",
 ]);
 
+// Per-page title, description and robots for shared links. The public shell is
+// one HTML file, so the Worker writes the head for the requested path on the
+// server before crawlers and link unfurlers read it.
+const PUBLIC_PAGE_META = {
+  "/": { title: "Website audit and lead workspace", description: "Audit a business website, score its conversion friction, and prepare outreach backed by findings you can show. Free to start." },
+  "/product": { title: "Product", description: "Discover businesses, audit their public websites, explain conversion friction and keep every lead and follow-up in one workspace." },
+  "/how-it-works": { title: "How it works", description: "See how RentaSweep runs discovery, audits public websites, scores conversion friction and turns findings into Proof Cards." },
+  "/pricing": { title: "Pricing", description: "Free, Pro and Agency plans with live lead allowances, feature lists and monthly capacity. Paid plans start after payment review." },
+  "/cli": { title: "Command line", description: "Install the RentaSweep command line tool, pair your device and run multi-lead sweeps that sync to your workspace." },
+  "/docs": { title: "Docs", description: "Set up the RentaSweep command line tool, pair a device, run sweeps, sync leads and export results." },
+  "/changelog": { title: "Changelog", description: "Shipped changes to RentaSweep, including Owner HQ, CLI pairing, manual payments and Proof Cards." },
+  "/status": { title: "Status", description: "Live checks of the RentaSweep API health, maintenance mode and reported version from your browser." },
+  "/privacy": { title: "Privacy policy", description: "What RentaSweep stores, why it stores it and the choices you have over account and lead data." },
+  "/terms": { title: "Terms of service", description: "The terms that apply when you use RentaSweep for website audits, lead discovery and outreach tracking." },
+  "/refund": { title: "Refund policy", description: "How to ask for a refund on a RentaSweep paid plan and how approved refunds are processed." },
+  "/cookies": { title: "Cookie policy", description: "The cookies and local storage RentaSweep uses for sign-in, security and preferences." },
+  "/login": { title: "Log in", description: "Log in to your RentaSweep workspace.", noindex: true },
+  "/signup": { title: "Create account", description: "Create a free RentaSweep account and run your first website discovery.", noindex: true },
+  "/verify": { title: "Enter code", description: "Enter your one-time code to finish signing in to RentaSweep.", noindex: true },
+  "/device": { title: "Approve device", description: "Approve a command line device for your RentaSweep account.", noindex: true },
+  "/logout": { title: "Sign out", description: "Sign out of RentaSweep.", noindex: true },
+};
+
+function injectPageMeta(html, path, origin, brand) {
+  const meta = PUBLIC_PAGE_META[path];
+  if (!meta) return html;
+  const title = path === "/" ? brand + " | " + meta.title : meta.title + " | " + brand;
+  const desc = meta.description;
+  const robots = meta.noindex ? "noindex,nofollow" : "index,follow";
+  const image = origin + "/og-card.png";
+  const url = origin + (path === "/" ? "/" : path);
+  const safeTitle = escapeHtml(title).replace(/"/g, "&quot;");
+  const safeDesc = escapeHtml(desc).replace(/"/g, "&quot;");
+  let out = html;
+  out = out.replace(/<title>[^<]*<\/title>/, "<title>" + safeTitle + "</title>");
+  const setMeta = (attr, key, value) => {
+    const re = new RegExp('(<meta ' + attr + '="' + key.replace(/[:]/g, "\\:") + '" content=")[^"]*(")');
+    if (re.test(out)) out = out.replace(re, "$1" + value + "$2");
+    else out = out.replace("</head>", '<meta ' + attr + '="' + key + '" content="' + value + '" />\n</head>');
+  };
+  setMeta("name", "description", safeDesc);
+  setMeta("name", "robots", robots);
+  setMeta("property", "og:title", safeTitle);
+  setMeta("property", "og:description", safeDesc);
+  setMeta("property", "og:url", url);
+  setMeta("property", "og:image", image);
+  setMeta("name", "twitter:title", safeTitle);
+  setMeta("name", "twitter:description", safeDesc);
+  setMeta("name", "twitter:image", image);
+  out = out.replace(/<link rel="canonical" href="[^"]*"\s*\/>/, '<link rel="canonical" href="' + url + '" />');
+  return out;
+}
+
 // Brand comes from the Worker variable APP_BRAND_NAME so a rebrand is a config
 // change, never a code edit. The fallback matches wrangler.toml.
 function brandName(env) {
@@ -9403,7 +9456,9 @@ async function handleFetch(request, env, ctx) {
     if (wantsPublicShell) {
       const page = await env.ASSETS.fetch(new Request(new URL("/index.html", url), { method: "GET" }));
       if (page.status === 200) {
-        return new Response(await page.text(), { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-cache" }) });
+        const origin = String(env.PUBLIC_ORIGIN || url.origin).replace(/\/$/, "");
+        const body = injectPageMeta(await page.text(), path, origin, brandName(env));
+        return new Response(body, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-cache" }) });
       }
     }
     // Canonical React workspace shell for /workspace and /workspace/*.

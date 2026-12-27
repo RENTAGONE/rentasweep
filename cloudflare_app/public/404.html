@@ -2,49 +2,66 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0B0D12"><meta name="description" content="RentaSweep: live website audits and lead tracking."><link rel="manifest" href="/manifest.json">
-<title>404 | RentaSweep</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0B0D12">
+<meta name="description" content="This address does not match any RentaSweep page. Open the workspace, run a free website audit or pick a popular page.">
+<meta name="robots" content="noindex,nofollow">
+<meta property="og:title" content="Page not found | RentaSweep">
+<meta property="og:description" content="This address does not match any RentaSweep page. Open the workspace, run a free website audit or pick a popular page.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Page not found | RentaSweep">
+<meta name="twitter:description" content="This address does not match any RentaSweep page. Open the workspace, run a free website audit or pick a popular page.">
+<meta name="twitter:image" content="/og-card.png">
+<link rel="manifest" href="/manifest.json">
+<title>Page not found | RentaSweep</title>
 <style>svg{max-width:100%;height:auto}header svg,nav svg,button svg,.rs-brand svg,.rs-icon svg{width:18px;height:18px;flex-shrink:0}
-.nf{max-width:860px;margin:0 auto;padding:56px 22px 72px;text-align:center}
-.nf-kicker{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;font-size:.72rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--brand-rose,#D6537F)}
-.nf-code{margin:0;font-size:clamp(96px,20vw,180px);font-weight:700;line-height:.82;letter-spacing:-.07em;background:linear-gradient(180deg,#F06A93 0%,#C23D6B 58%,#F3B7C9 100%);-webkit-background-clip:text;background-clip:text;color:#D6537F;-webkit-text-fill-color:transparent;user-select:none}
-.nf h1{margin:22px 0 10px;font-size:clamp(1.6rem,4vw,2.3rem);letter-spacing:-.03em;line-height:1.1}
-.nf p{margin:0 auto;max-width:46ch;color:#6B6470;line-height:1.6}
-[data-theme="dark"] .nf p{color:#A8A2B0}
-.nf-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:26px 0 0}
-.nf-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:42px 0 0;text-align:left}
-.nf-page{display:flex;flex-direction:column;gap:3px;padding:16px 17px;border:1px solid rgba(20,19,23,.1);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(9,9,11,.03);text-decoration:none;color:#141317;transition:border-color .15s,transform .15s,box-shadow .15s}
-.nf-page:hover{border-color:#E25480;transform:translateY(-2px);box-shadow:0 8px 20px rgba(226,84,128,.12)}
-.nf-page strong{font-size:.95rem}
-.nf-page span{font-size:.8rem;color:#7C7480}
+.nf{max-width:880px;margin:0 auto;padding:48px 22px 72px;text-align:center}
+.nf-kicker{display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;font:700 .72rem/1 var(--font-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--brand-rose,#D6537F)}
+.nf-code{margin:0;font-size:clamp(96px,20vw,176px);font-weight:700;line-height:.82;letter-spacing:-.07em;background:linear-gradient(180deg,#F06A93 0%,#C23D6B 58%,#F3B7C9 100%);-webkit-background-clip:text;background-clip:text;color:#D6537F;-webkit-text-fill-color:transparent;user-select:none}
+.nf h1{margin:20px 0 10px;font-size:clamp(1.6rem,4vw,2.3rem);letter-spacing:-.03em;line-height:1.1}
+.nf>p{margin:0 auto;max-width:48ch;color:#6B6470;line-height:1.6}
+[data-theme="dark"] .nf>p{color:#A8A2B0}
+.nf-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:24px 0 0}
+.nf-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin:38px 0 0;text-align:left}
+.nf-page{display:flex;align-items:flex-start;gap:11px;padding:15px 16px;border:1px solid rgba(20,19,23,.1);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(9,9,11,.03);text-decoration:none;color:#141317;transition:border-color .15s,transform .15s,box-shadow .15s}
+.nf-page:hover{border-color:#E25480;transform:translateY(-2px);box-shadow:0 10px 22px rgba(226,84,128,.14)}
+.nf-page .ico{flex:none;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:rgba(217,92,138,.12);color:#B23E6B}
+.nf-page .ico svg{width:17px;height:17px}
+.nf-page span.t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nf-page strong{font-size:.94rem}
+.nf-page em{font-style:normal;font-size:.8rem;color:#7C7480;line-height:1.4}
 [data-theme="dark"] .nf-page{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);color:#F4F2F6}
-[data-theme="dark"] .nf-page span{color:#A8A2B0}
-.nf-help{margin-top:26px;font-size:.82rem;color:#7C7480}
+[data-theme="dark"] .nf-page em{color:#A8A2B0}
+[data-theme="dark"] .nf-page .ico{background:rgba(217,92,138,.16);color:#F0A0BE}
+.nf-help{margin-top:24px;font-size:.82rem;color:#7C7480}
 [data-theme="dark"] .nf-help{color:#A8A2B0}
 .nf-help a{color:#D6537F}
 @media (prefers-reduced-motion:reduce){.nf-page{transition:none}}
 </style>
-<script>try{var t=localStorage.getItem('rs_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{var t=localStorage.getItem('rs_theme')==='light'?'light':'dark';document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="icon" href="/icon.svg">
 </head>
 <body>
-<header class="rs-head"><a class="rs-brand" href="/"><img src="/icon.svg" width="20" height="20" alt="">RentaSweep</a><nav class="row"><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><a class="btn" href="/login">Sign in</a><button type="button" class="btn" id="theme"></button></nav></header>
+<a class="skip" href="#main">Skip to content</a>
+<header class="rs-head"><a class="rs-brand" href="/"><img src="/logo-mark.svg" width="24" height="24" alt="" style="vertical-align:-5px;margin-right:4px">RentaSweep</a><nav class="row"><a class="navl" href="/pricing">Pricing</a><a class="navl" href="/docs">Docs</a><a class="navl" href="/status">Status</a><a class="btn" href="/login">Sign in</a><button type="button" class="btn" id="theme" aria-label="Switch theme"></button></nav></header>
 <main class="rs-main rs-narrow nf" id="main">
 <p class="nf-kicker">Page not found</p>
 <p class="nf-code" aria-hidden="true">404</p>
 <h1>This page is not here.</h1>
-<p>The address doesn’t match any RentaSweep page. Check the link, or pick up from one of these places.</p>
-<div class="nf-actions"><a class="btn btn-primary" href="/workspace">Open Workspace</a><a class="btn" href="/">Run a live audit</a><button class="btn" id="retry" type="button" onclick="fetch('/api/health').then(function(r){if(r.ok)location.reload()})">Retry</button></div>
+<p>The address does not match any RentaSweep page. Check the link, or pick up from one of these places.</p>
+<div class="nf-actions"><a class="btn btn-primary" href="/workspace">Open workspace</a><a class="btn" href="/#audit">Run a free audit</a><button class="btn" id="retry" type="button" onclick="fetch('/api/health').then(function(r){if(r.ok)location.reload()})">Retry</button></div>
 <nav class="nf-pages" aria-label="Popular pages">
-<a class="nf-page" href="/pricing"><strong>Pricing</strong><span>Plans, limits and lead capacity</span></a>
-<a class="nf-page" href="/cli"><strong>Command line</strong><span>Install and run the CLI</span></a>
-<a class="nf-page" href="/docs"><strong>Docs</strong><span>How discovery and audits work</span></a>
-<a class="nf-page" href="/status"><strong>Status</strong><span>Service health and checks</span></a>
+<a class="nf-page" href="/"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z"/></svg></span><span class="t"><strong>Home</strong><em>Website audit and product overview</em></span></a>
+<a class="nf-page" href="/pricing"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 10h20"/></svg></span><span class="t"><strong>Pricing</strong><em>Plans, limits and lead capacity</em></span></a>
+<a class="nf-page" href="/cli"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg></span><span class="t"><strong>Command line</strong><em>Install, pair and sweep</em></span></a>
+<a class="nf-page" href="/docs"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span><span class="t"><strong>Docs</strong><em>Setup guide and every command</em></span></a>
+<a class="nf-page" href="/product"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span class="t"><strong>Product</strong><em>What is in the product</em></span></a>
+<a class="nf-page" href="/status"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span><span class="t"><strong>Status</strong><em>Live service checks</em></span></a>
 </nav>
-<p class="nf-help">Press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere. Need help? <a href="mailto:rentasweep.app@gmail.com">rentasweep.app@gmail.com</a></p>
+<p class="nf-help">Press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere. Need help? <a href="mailto:support@rentasweep.com">support@rentasweep.com</a></p>
 </main>
-<footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:rentasweep.app@gmail.com">rentasweep.app@gmail.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/pricing">Pricing</a><a href="/cli">Command line</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
-
+<footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Home</a><a href="/pricing">Pricing</a><a href="/cli">Command line</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refund">Refunds</a><a href="/cookies">Cookies</a></div></footer>
 <script src="/ui.js"></script></body>
 </html>

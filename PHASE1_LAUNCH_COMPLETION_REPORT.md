@@ -225,7 +225,43 @@ Source archive and SHA-256 checksum are written next to this report:
 - Deploy: GitHub push to RENTAGONE/rentasweep `main`, D1 schema applied to remote
   `rentasweep`, Worker `rentasweep` deployed to https://rentasweep.re-edge.workers.dev.
 
+## V1.8 page-by-page polish
+
+- Styles are scoped per shell. Workspace rules live under `.app`, public site rules
+  under `.site` (new `frontend/src/styles/pages.css`); no rule restyles another page.
+- Landing: plan cards are full clickable cards that open `/pricing#plan-<ID>`, the
+  pricing page highlights and scrolls to that plan, FAQ items expand on click, a new
+  "Send the proof, not a pitch" section shows an illustrative Proof Card, and the
+  mobile menu is a full-screen sheet with icons, auth actions and Escape/route close.
+- Every public route has its own title, description, canonical, Open Graph and Twitter
+  tags. The Worker writes them into the head for the requested path (`PUBLIC_PAGE_META`);
+  the client router keeps them in sync on navigation. Auth routes and 404 are noindex.
+- 404 page rebuilt with icons, popular pages, theme support and share tags.
+- Light theme (Pearl) gets layered surfaces, softer shadows and tinted gradients in
+  both shells. Theme switches fade through a short `theme-swap` transition.
+- Overview and Discovery "Recent runs" are now run cards with status icons and a
+  "View results" action. Overview links to `/discovery?job=<id>`, which opens that run.
+- Leads page and lead drawer restyled: score chip in the drawer header, card sections
+  for every drawer block, list page depth in both themes.
+- Workspace Overview quick tile "Command line" opens the public `/cli` page.
+- CLI checked from source against the local API: `--version`, `--help` and `--doctor`
+  reach `/api/health` (rentasweep v1.1.2, 48 ms). Signed flows need a paired account
+  and are covered by test_v7_1.py and the backend suites, not a live pairing run.
+- Screenshots: `docs/phase1-evidence/v18-visual/` (landing dark/light/plans/FAQ/proof/
+  menu, pricing highlight, 404, HQ gate dark, HQ overview light, workspace overview
+  dark/light, leads light, lead drawer light/dark, discovery runs).
+- Checks: frontend build, test_worker 10, test_v14 66, test_v17 69, test_v18 37,
+  test_remediation 40, test_staging_security 39, test_pass4 51, test_pass5 79,
+  test_html_audit 16, test_worker_e2e 397, test_frontend_integration 74,
+  test_v7_1.py 61 OK, frontend unit tests 26 pass. The e2e and integration suites now
+  compare the shell body and route-specific head instead of raw HTML equality, because
+  the Worker intentionally writes per-page head tags.
+- HQ unlock gate viewed again after the restyle in dark theme (desktop) and HQ
+  overview viewed in light theme.
+
 ### Still open
-- Owner HQ unlock gate was not viewed in a browser after the restyle.
 - Email delivery test (signup verification) still to be run against the live site.
 - Legal review and real provider keys remain unverified.
+- A full CLI pairing round trip in a terminal (device code, signed sweep, sync) was not
+  run by hand; only the reachability checks and the automated CLI tests were run.
+- Lead page and drawer were checked with the single staging lead only.

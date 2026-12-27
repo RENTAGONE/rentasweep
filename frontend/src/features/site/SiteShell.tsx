@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, appHref, siteHref, useRouter } from "../../router.tsx";
 import { useSession } from "../../state/session.tsx";
 import { Button, IconButton } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import type { IconName } from "../../ui/Icon.tsx";
 import { readTheme, saveTheme } from "../../lib/theme.ts";
 import type { Theme } from "../../lib/theme.ts";
 import { BrandLockup, BrandMark } from "../../ui/Brand.tsx";
@@ -15,6 +16,7 @@ export function Brand({ to }: { to?: string }) {
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const timer = useRef<number | null>(null);
   useEffect(() => {
     const sync = () => setTheme(readTheme());
     window.addEventListener("rs-theme-change", sync);
@@ -22,6 +24,7 @@ export function ThemeToggle() {
     return () => {
       window.removeEventListener("rs-theme-change", sync);
       window.removeEventListener("storage", sync);
+      if (timer.current !== null) window.clearTimeout(timer.current);
     };
   }, []);
   const next: Theme = theme === "dark" ? "light" : "dark";
@@ -30,27 +33,43 @@ export function ThemeToggle() {
       icon={theme === "dark" ? "sun" : "moon"}
       label={theme === "dark" ? "Switch to light theme (Pearl)" : "Switch to dark theme (Abyss)"}
       onClick={() => {
+        const root = document.documentElement;
+        root.classList.add("theme-swap");
         saveTheme(next);
         setTheme(next);
         window.dispatchEvent(new CustomEvent("rs-theme-change"));
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => root.classList.remove("theme-swap"), 460);
       }}
     />
   );
 }
+
+const MENU_LINKS: { to: string; label: string; hint: string; icon: IconName }[] = [
+  { to: "/product", label: "Product", hint: "What RentaSweep does", icon: "dashboard" },
+  { to: "/how-it-works", label: "How it works", hint: "From search to proof", icon: "activity" },
+  { to: "/pricing", label: "Pricing", hint: "Plans and lead capacity", icon: "card" },
+  { to: "/cli", label: "Command line", hint: "Install, pair and sweep", icon: "terminal" },
+  { to: "/docs", label: "Docs", hint: "Setup and commands", icon: "book" },
+];
 
 export function SiteShell({ children, minimal }: { children: ReactNode; minimal?: boolean }) {
   const { status, me, config } = useSession();
   const { loc } = useRouter();
   const canLogin = config?.email_auth_enabled !== false;
   const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [loc.path]);
-  const links = [
-    { to: "/product", label: "Product" },
-    { to: "/how-it-works", label: "How it works" },
-    { to: "/pricing", label: "Pricing" },
-    { to: "/cli", label: "CLI" },
-    { to: "/docs", label: "Docs" },
-  ];
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => { setOpen(false); }, [loc.path]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setOpen(false); menuBtn.current?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [open]);
   // No flash of contradictory signed-in / signed-out controls while the session resolves.
   const auth =
     status === "loading" ? (
@@ -67,7 +86,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
       </>
     );
   return (
-    <>
+    <div className={`site${open ? " menu-open" : ""}`}>
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="pub-head">
         <div className="pub-head-in">
@@ -75,29 +94,50 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
           {minimal ? null : (
             <nav className="pub-nav" aria-label="Primary">
               <div className="pub-nav-desktop">
-                {links.map((l) => <Link key={l.to} to={l.to} className="link">{l.label}</Link>)}
+                {MENU_LINKS.map((l) => <Link key={l.to} to={l.to} className="link" ariaCurrent={loc.path === l.to ? "page" : undefined}>{l.label}</Link>)}
               </div>
             </nav>
           )}
           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
             <div className="pub-nav-desktop">{auth}</div>
             <ThemeToggle />
-            <button type="button" className="btn btn-ghost btn-icon pub-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="pub-mobile" onClick={() => setOpen((o) => !o)}>
+            <button ref={menuBtn} type="button" className="btn btn-ghost btn-icon pub-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="pub-mobile" onClick={() => setOpen((o) => !o)}>
               <Icon name={open ? "close" : "menu"} />
             </button>
           </div>
         </div>
         {open ? (
           <nav id="pub-mobile" className="pub-mobile-nav" aria-label="Mobile">
-            {links.map((l) => <Link key={l.to} to={l.to}>{l.label}</Link>)}
-            {status === "authed" ? (
-              <a href={appHref("/overview")}>Open workspace</a>
-            ) : status === "anon" || status === "error" ? (
-              <>
-                {canLogin ? <Link to="/login">Log in</Link> : null}
-                {canLogin ? <Link to="/signup">Create account</Link> : null}
-              </>
-            ) : null}
+            <span className="site-m-label">Explore</span>
+            {MENU_LINKS.map((l) => (
+              <Link key={l.to} to={l.to} className="site-m-link" ariaCurrent={loc.path === l.to ? "page" : undefined} onNavigate={() => setOpen(false)}>
+                <Icon name={l.icon} />
+                <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <span>{l.label}</span>
+                  <span className="small muted" style={{ fontWeight: 500 }}>{l.hint}</span>
+                </span>
+                <Icon name="right" size={16} />
+              </Link>
+            ))}
+            <div className="site-m-actions">
+              {status === "authed" ? (
+                <a href={appHref("/overview")} className="btn btn-primary">Open workspace</a>
+              ) : status === "anon" || status === "error" ? (
+                <>
+                  {canLogin ? <Link to="/login" className="btn" onNavigate={() => setOpen(false)}>Log in</Link> : null}
+                  {canLogin ? <Link to="/signup" className="btn btn-primary" onNavigate={() => setOpen(false)}>Create account</Link> : null}
+                </>
+              ) : null}
+            </div>
+            {config?.support_email ? <p className="site-m-note">Questions? Email <a href={`mailto:${config.support_email}`}>{config.support_email}</a></p> : null}
+            <div className="site-m-foot">
+              <Link to="/changelog" onNavigate={() => setOpen(false)}>Changelog</Link>
+              <Link to="/status" onNavigate={() => setOpen(false)}>Status</Link>
+              <Link to="/privacy" onNavigate={() => setOpen(false)}>Privacy</Link>
+              <Link to="/terms" onNavigate={() => setOpen(false)}>Terms</Link>
+              <Link to="/refund" onNavigate={() => setOpen(false)}>Refunds</Link>
+              <Link to="/cookies" onNavigate={() => setOpen(false)}>Cookies</Link>
+            </div>
           </nav>
         ) : null}
       </header>
@@ -138,7 +178,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
           {config?.support_email ? <a href={`mailto:${config.support_email}`}>{config.support_email}</a> : null}
         </div>
       </footer>
-    </>
+    </div>
   );
 }
 

@@ -245,20 +245,64 @@ function Routes() {
   }
 }
 
+interface PageMeta { title: string; description: string; noindex?: boolean }
+
+// Keep client navigation in step with the head the Worker writes for each path.
+const PAGE_META: Record<string, PageMeta> = {
+  "/": { title: "Website audit and lead workspace", description: "Audit a business website, score its conversion friction, and prepare outreach backed by findings you can show. Free to start." },
+  "/product": { title: "Product", description: "Discover businesses, audit their public websites, explain conversion friction and keep every lead and follow-up in one workspace." },
+  "/how-it-works": { title: "How it works", description: "See how RentaSweep runs discovery, audits public websites, scores conversion friction and turns findings into Proof Cards." },
+  "/pricing": { title: "Pricing", description: "Free, Pro and Agency plans with live lead allowances, feature lists and monthly capacity. Paid plans start after payment review." },
+  "/cli": { title: "Command line", description: "Install the RentaSweep command line tool, pair your device and run multi-lead sweeps that sync to your workspace." },
+  "/docs": { title: "Docs", description: "Set up the RentaSweep command line tool, pair a device, run sweeps, sync leads and export results." },
+  "/changelog": { title: "Changelog", description: "Shipped changes to RentaSweep, including Owner HQ, CLI pairing, manual payments and Proof Cards." },
+  "/status": { title: "Status", description: "Live checks of the RentaSweep API health, maintenance mode and reported version from your browser." },
+  "/privacy": { title: "Privacy policy", description: "What RentaSweep stores, why it stores it and the choices you have over account and lead data." },
+  "/terms": { title: "Terms of service", description: "The terms that apply when you use RentaSweep for website audits, lead discovery and outreach tracking." },
+  "/refund": { title: "Refund policy", description: "How to ask for a refund on a RentaSweep paid plan and how approved refunds are processed." },
+  "/cookies": { title: "Cookie policy", description: "The cookies and local storage RentaSweep uses for sign-in, security and preferences." },
+  "/login": { title: "Log in", description: "Log in to your RentaSweep workspace.", noindex: true },
+  "/signup": { title: "Create account", description: "Create a free RentaSweep account and run your first website discovery.", noindex: true },
+  "/verify": { title: "Enter code", description: "Enter your one-time code to finish signing in to RentaSweep.", noindex: true },
+  "/device": { title: "Approve device", description: "Approve a command line device for your RentaSweep account.", noindex: true },
+  "/workspace/device": { title: "Approve device", description: "Approve a command line device for your RentaSweep account.", noindex: true },
+  "/logout": { title: "Sign out", description: "Sign out of RentaSweep.", noindex: true },
+  "/offline": { title: "You are offline", description: "Reconnect to use RentaSweep.", noindex: true },
+  "/500": { title: "500: something broke on our side", description: "A server error stopped this RentaSweep page from loading.", noindex: true },
+};
+
+function setHeadTag(selector: string, attrs: Record<string, string>): void {
+  let el = document.head.querySelector<HTMLMetaElement | HTMLLinkElement>(selector);
+  if (!el) {
+    el = document.createElement(selector.startsWith("link") ? "link" : "meta");
+    document.head.appendChild(el);
+  }
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+}
+
 function Frame() {
   const { loc } = useRouter();
-  // Focus the main region and set the title on navigation so keyboard and screen-reader users land at the new page.
+  // Focus the main region and set the title and share tags on navigation so keyboard, screen-reader and link-preview users land at the new page.
   useEffect(() => {
-    const titles: Record<string, string> = { "/cli": "Command line", "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service", "/refund": "Refund policy", "/cookies": "Cookie policy" };
-    const t = titles[loc.path] || "Page not found";
+    const meta = PAGE_META[loc.path];
+    const t = meta ? meta.title : "Page not found";
     document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
-    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = document.createElement("link");
-      canonical.rel = "canonical";
-      document.head.appendChild(canonical);
-    }
-    canonical.href = window.location.origin + (loc.path === "/" ? "/" : loc.path);
+    const url = window.location.origin + (loc.path === "/" ? "/" : loc.path);
+    const image = window.location.origin + "/og-card.png";
+    const desc = meta ? meta.description : "This address does not match any RentaSweep page.";
+    const fullTitle = document.title;
+    setHeadTag('link[rel="canonical"]', { rel: "canonical", href: url });
+    setHeadTag('meta[name="description"]', { name: "description", content: desc });
+    setHeadTag('meta[name="robots"]', { name: "robots", content: meta && !meta.noindex ? "index,follow" : "noindex,nofollow" });
+    setHeadTag('meta[property="og:title"]', { property: "og:title", content: fullTitle });
+    setHeadTag('meta[property="og:description"]', { property: "og:description", content: desc });
+    setHeadTag('meta[property="og:url"]', { property: "og:url", content: url });
+    setHeadTag('meta[property="og:image"]', { property: "og:image", content: image });
+    setHeadTag('meta[property="og:type"]', { property: "og:type", content: "website" });
+    setHeadTag('meta[name="twitter:card"]', { name: "twitter:card", content: "summary_large_image" });
+    setHeadTag('meta[name="twitter:title"]', { name: "twitter:title", content: fullTitle });
+    setHeadTag('meta[name="twitter:description"]', { name: "twitter:description", content: desc });
+    setHeadTag('meta[name="twitter:image"]', { name: "twitter:image", content: image });
   }, [loc.path]);
   return (
     <SiteShell minimal={["/login", "/signup", "/verify", "/device", "/logout"].includes(loc.path)}>

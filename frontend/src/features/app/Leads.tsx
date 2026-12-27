@@ -288,7 +288,7 @@ export function Leads() {
   const rowName = (l: Lead) => l.business_name || "Unnamed lead";
   return (
     <>
-      <div className={`page ${openLead ? "has-drawer" : ""}`}>
+      <div className={`page leads-page ${openLead ? "has-drawer" : ""}`}>
         <PageHead
           title="Leads"
           actions={
