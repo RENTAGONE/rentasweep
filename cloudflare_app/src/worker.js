@@ -231,6 +231,8 @@ const PUBLIC_PAGE_META = {
   "/verify": { title: "Enter code", description: "Enter your one-time code to finish signing in to RentaSweep.", noindex: true },
   "/device": { title: "Approve device", description: "Approve a command line device for your RentaSweep account.", noindex: true },
   "/logout": { title: "Sign out", description: "Sign out of RentaSweep.", noindex: true },
+  "/offline": { title: "You are offline", description: "Reconnect, then reload this page.", noindex: true },
+  "/500": { title: "500: something broke on our side", description: "Reload in a moment, or check the RentaSweep status page.", noindex: true },
 };
 
 function injectPageMeta(html, path, origin, brand) {

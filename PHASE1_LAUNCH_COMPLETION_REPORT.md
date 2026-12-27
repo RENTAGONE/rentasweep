@@ -258,6 +258,10 @@ Source archive and SHA-256 checksum are written next to this report:
   the Worker intentionally writes per-page head tags.
 - HQ unlock gate viewed again after the restyle in dark theme (desktop) and HQ
   overview viewed in light theme.
+- Live deploy fix: `wrangler.toml` `run_worker_first` was missing `/refund` and
+  `/cookies`, so Cloudflare asset routing returned the 404 page for both. Both are
+  now in the list and live checks return 200 with their own titles. `/offline` and
+  `/500` also get their own noindex head.
 
 ### Still open
 - Email delivery test (signup verification) still to be run against the live site.
