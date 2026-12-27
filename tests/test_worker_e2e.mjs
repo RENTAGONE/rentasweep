@@ -2265,7 +2265,11 @@ async function cookieFor(email) {
   check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and the OTP helper", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("apiFetch:api") && uiBody.includes("R.otp=function"), String(uiRes.status));
   const cssRes = await request(env, "/styles.css");
   const cssBody = await cssRes.text();
-  check("worker serves /styles.css with small radii and two column mobile footer", cssRes.status === 200 && cssBody.includes("--r-lg:6px") && cssBody.includes("grid-template-columns:repeat(2,minmax(0,1fr))") && !/border-radius:\s*(1[0-9]|[2-9][0-9])px/.test(cssBody), String(cssRes.status));
+  // The V1.7 Owner HQ section is scoped under body.hq and has its own larger radii.
+  // The legacy design system rules before that block still keep small radii.
+  const hqCssAt = cssBody.indexOf("V1.7 Owner HQ 2.0");
+  const legacyCss = hqCssAt > 0 ? cssBody.slice(0, hqCssAt) : cssBody;
+  check("worker serves /styles.css with small radii and two column mobile footer", cssRes.status === 200 && legacyCss.includes("--r-lg:6px") && legacyCss.includes("grid-template-columns:repeat(2,minmax(0,1fr))") && !/border-radius:\s*(1[0-9]|[2-9][0-9])px/.test(legacyCss), String(cssRes.status));
   const swRes = await request(env, "/sw.js");
   const manifestRes = await request(env, "/manifest.json");
   check("worker serves /sw.js and /manifest.json", swRes.status === 200 && manifestRes.status === 200 && String(manifestRes.headers.get("content-type")).includes("manifest"), String(swRes.status) + "/" + String(manifestRes.status));

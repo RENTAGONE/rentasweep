@@ -147,7 +147,7 @@ application page errors occurred.
 Source archive and SHA-256 checksum are written next to this report:
 `release/v1.7/rentasweep-phase1-launch-candidate-2026-12-27.zip` and `.zip.sha256`.
 
-## Follow-up pass — HQ control center, live pricing, drawer and Discovery polish (2026-12-27)
+## Follow-up pass - HQ control center, live pricing, drawer and Discovery polish (2026-12-27)
 
 ### Added / changed
 - Worker: `FREE_WINDOW_HOURS` (default 24) turns FREE into a rolling window of
@@ -198,3 +198,34 @@ Source archive and SHA-256 checksum are written next to this report:
   locally and no RentaSweep mail in the mailbox; live config shows email auth
   enabled, so retest after deploy.
 - Bulk filler commits were refused; four real local commits were made.
+
+## V1.7 visual upgrade (workspace, public site, HQ)
+
+- Workspace: new shell with grouped rail nav, plan and allowance card, glass
+  topbar with page context and search pill, avatar account menu, and a mobile
+  bottom bar with a More drawer. Rebuilt Overview with hero, usage ring, quick
+  action tiles, stat cards and Today strip. New CSS layer in `frontend/src/styles/app.css`.
+- Public site: upgraded header, footer with link columns, Landing hero with
+  fact row and gradient headline, restyled steps and audit box. Legal pages,
+  Docs and Changelog now use a reading layout with an On this page list.
+- Owner HQ: scoped `body.hq` restyle of the header, unlock gate, tab bar,
+  KPI cards, tables, drawer and footer. Light and dark themes checked.
+- No new colours outside the token set. No new fonts or external assets.
+- Screenshots: `shots/ws-overview.png`, `shots/ws-overview-mobile3.png`,
+  `shots/ws-overview-light.png`, `shots/ws-mobile-more.png`, `shots/ws-leads.png`,
+  `shots/site-landing.png`, `shots/site-landing-mobile.png`, `shots/site-terms.png`,
+  `shots/site-docs.png`, `shots/hq-overview.png`, `shots/hq-overview-dark.png`,
+  `shots/hq-features.png`, `shots/hq-mobile.png`, `shots/hq-users.png`.
+- Checks after the upgrade: frontend build, test_worker 10, test_v14 66,
+  test_v17 69, test_v18 37, test_remediation 40, test_staging_security 39,
+  test_pass4 51, test_pass5 79, test_html_audit 16, test_worker_e2e 396,
+  test_frontend_integration 72, test_v7_1.py 61 OK, frontend unit tests OK.
+  The styles.css radius check now applies to the legacy section only; HQ rules
+  are scoped under `body.hq`.
+- Deploy: GitHub push to RENTAGONE/rentasweep `main`, D1 schema applied to remote
+  `rentasweep`, Worker `rentasweep` deployed to https://rentasweep.re-edge.workers.dev.
+
+### Still open
+- Owner HQ unlock gate was not viewed in a browser after the restyle.
+- Email delivery test (signup verification) still to be run against the live site.
+- Legal review and real provider keys remain unverified.

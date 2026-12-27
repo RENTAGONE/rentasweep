@@ -4,7 +4,9 @@ import { listDiscoveryJobs, listLeads } from "../../api/endpoints.ts";
 import { EMPTY_QUERY } from "../../lib/filters.ts";
 import { quotaView, formatDate } from "../../lib/format.ts";
 import { useSession } from "../../state/session.tsx";
-import { Banner, Button, EmptyState, ErrorBanner, PageHead, Skeleton } from "../../ui/kit.tsx";
+import { Banner, Button, EmptyState, ErrorBanner, Skeleton } from "../../ui/kit.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import type { IconName } from "../../ui/Icon.tsx";
 import { useLoad } from "./data.ts";
 
 const ONBOARD_KEY = "rs_onboarding_dismissed";
@@ -13,12 +15,33 @@ function readDismissed(): boolean {
   try { return window.localStorage.getItem(ONBOARD_KEY) === "1"; } catch { return false; }
 }
 
-function Metric({ label, value, hint, loading, error, retry }: { label: string; value: string; hint?: string; loading?: boolean; error?: boolean; retry?: () => void }) {
+function Metric({ label, value, hint, loading, error, retry, icon, tone = "rose" }: { label: string; value: string; hint?: string; loading?: boolean; error?: boolean; retry?: () => void; icon?: IconName; tone?: "rose" | "cyan" | "amber" | "green" }) {
   return (
-    <div className="metric">
-      <span className="small muted">{label}</span>
-      {loading ? <Skeleton h={30} w={70} /> : error ? <span className="small" style={{ color: "var(--st-warning-fg)" }}>Unavailable <button type="button" className="btn btn-ghost" onClick={retry}>Retry</button></span> : <span className="v">{value}</span>}
-      {hint ? <span className="small muted">{hint}</span> : null}
+    <div className={`stat-card stat-${tone}`}>
+      <div className="stat-top">
+        <span className="stat-icon" aria-hidden="true">{icon ? <Icon name={icon} /> : null}</span>
+        <span className="stat-label">{label}</span>
+      </div>
+      {loading ? <Skeleton h={34} w={84} /> : error ? <span className="small stat-error">Unavailable <button type="button" className="btn btn-ghost" onClick={retry}>Retry</button></span> : <span className="stat-value num">{value}</span>}
+      {hint ? <span className="stat-hint">{hint}</span> : null}
+    </div>
+  );
+}
+
+function UsageRing({ ratio, used, limit }: { ratio: number | null; used: number | null; limit: number | null }) {
+  const pct = ratio === null ? 0 : Math.round(ratio * 100);
+  const r = 44;
+  const c = 2 * Math.PI * r;
+  const dash = ratio === null ? 0 : Math.max(0, Math.min(1, ratio)) * c;
+  return (
+    <div className="usage-ring" role="img" aria-label={ratio === null ? "Audit allowance has no numeric limit" : `${pct} percent of audit allowance used`}>
+      <svg viewBox="0 0 108 108" width="108" height="108" aria-hidden="true" focusable="false">
+        <circle className="usage-ring-track" cx="54" cy="54" r={r} />
+        <circle className="usage-ring-fill" cx="54" cy="54" r={r} strokeDasharray={`${dash} ${c}`} />
+      </svg>
+      <div className="usage-ring-label">
+        {ratio !== null ? <><strong className="num">{pct}%</strong><span>used</span></> : <><strong className="num">{used ?? 0}</strong><span>{limit === -1 ? "no limit" : "used"}</span></>}
+      </div>
     </div>
   );
 }
@@ -36,17 +59,48 @@ export function Overview() {
   const stats = me?.daily_stats;
   const total = all.data?.total;
   const newAccount = !all.loading && !all.error && total === 0;
+  const displayName = me?.account?.name?.trim() || "";
+  const planLabel = caps.plan || me?.plan || "";
 
   const dismiss = () => {
     setDismissed(true);
     try { window.localStorage.setItem(ONBOARD_KEY, "1"); } catch { /* local-only flag; fine if unavailable */ }
   };
 
+  const todayItems: { label: string; value: number | undefined }[] = [
+    { label: "Pitched today", value: stats?.pitched_today },
+    { label: "Replies today", value: stats?.replied_today },
+    { label: "Demos today", value: stats?.demos_today },
+    { label: "Proof Card views today", value: stats?.proof_views_today },
+  ];
+
   return (
     <div className="page">
-      <PageHead title="Overview" actions={<><Link to="/leads" className="btn btn-primary" >Open leads</Link></>}>
-        {me?.email ? <>Signed in as {me.email}. {caps.plan ? `Plan: ${caps.plan}.` : ""}</> : null}
-      </PageHead>
+      <section className="ov-hero" aria-labelledby="ov-title">
+        <div className="ov-hero-copy">
+          <span className="eyebrow">Overview</span>
+          <h1 id="ov-title">{displayName ? `Welcome back, ${displayName.split(/\s+/)[0]}` : "Welcome back"}</h1>
+          <p className="ov-hero-sub">
+            {me?.email ? <>Signed in as {me.email}. </> : null}
+            {planLabel ? <>Plan: <span className="badge badge-rose">{planLabel}</span></> : null}
+          </p>
+          <div className="ov-hero-actions">
+            <Link to="/leads" className="btn btn-primary">Open leads</Link>
+            {caps.webDiscovery ? <Link to="/discovery" className="btn">Run discovery</Link> : null}
+            {caps.proofCards ? <Link to="/proof-cards" className="btn btn-ghost">Proof Cards</Link> : null}
+          </div>
+        </div>
+        <div className="ov-hero-usage">
+          <UsageRing ratio={quota.ratio} used={quota.used} limit={quota.limit} />
+          <div className="ov-hero-usage-text">
+            <span className="eyebrow">Audit allowance</span>
+            <strong className="num">{quota.text}</strong>
+            {me?.quota_reset_at ? <span className="small muted">Resets {formatDate(me.quota_reset_at)}</span> : null}
+          </div>
+        </div>
+      </section>
+
+      {quota.exhausted ? <Banner tone="warning" title="Allowance used">New leads cannot be unlocked until it resets{me?.quota_reset_at ? ` on ${formatDate(me.quota_reset_at)}` : ""}.</Banner> : null}
 
       {newAccount && !dismissed ? (
         <Banner tone="info" title="Get your first lead into the workspace" actions={<Button onClick={dismiss}>Dismiss</Button>}>
@@ -55,28 +109,46 @@ export function Overview() {
         </Banner>
       ) : null}
 
-      <section aria-labelledby="usage-h" className="stack-sm">
-        <h2 id="usage-h">Usage</h2>
-        <div className="panel stack-sm">
-          <div className="row-between">
-            <span>Audit allowance</span>
-            <span className="num">{quota.text}</span>
-          </div>
-          {quota.state === "known" && quota.ratio !== null ? (
-            <div className={`bar ${quota.exhausted ? "full" : ""}`} role="progressbar" aria-label="Allowance used" aria-valuemin={0} aria-valuemax={quota.limit ?? 0} aria-valuenow={quota.used ?? 0}><span style={{ width: `${Math.round(quota.ratio * 100)}%` }} /></div>
+      <section aria-labelledby="quick-h" className="stack-sm">
+        <h2 id="quick-h" className="sr-only">Quick actions</h2>
+        <div className="quick-grid">
+          {caps.webDiscovery ? (
+            <Link to="/discovery" className="quick-tile">
+              <span className="quick-icon"><Icon name="search" /></span>
+              <span className="quick-text"><strong>Find new leads</strong><span>Search a city and niche, then audit each website.</span></span>
+              <Icon name="right" size={16} />
+            </Link>
           ) : null}
-          {quota.exhausted ? <Banner tone="warning" title="Allowance used">New leads cannot be unlocked until it resets{me?.quota_reset_at ? ` on ${formatDate(me.quota_reset_at)}` : ""}.</Banner> : null}
-          {me?.quota_reset_at && !quota.exhausted ? <span className="small muted">Resets {formatDate(me.quota_reset_at)}</span> : null}
+          <Link to="/leads" className="quick-tile">
+            <span className="quick-icon quick-icon-cyan"><Icon name="users" /></span>
+            <span className="quick-text"><strong>Work your leads</strong><span>Filter, score and follow up in one list.</span></span>
+            <Icon name="right" size={16} />
+          </Link>
+          {caps.proofCards ? (
+            <Link to="/proof-cards" className="quick-tile">
+              <span className="quick-icon quick-icon-amber"><Icon name="proof" /></span>
+              <span className="quick-text"><strong>Share a Proof Card</strong><span>Send a public page with real audit findings.</span></span>
+              <Icon name="right" size={16} />
+            </Link>
+          ) : null}
+          <a href="/docs" className="quick-tile">
+            <span className="quick-icon quick-icon-green"><Icon name="terminal" /></span>
+            <span className="quick-text"><strong>Run the command line</strong><span>Install, pair a device and sweep in bulk.</span></span>
+            <Icon name="right" size={16} />
+          </a>
         </div>
       </section>
 
       <section aria-labelledby="work-h" className="stack-sm">
-        <h2 id="work-h">Your leads</h2>
+        <div className="section-head">
+          <h2 id="work-h">Your leads</h2>
+          <Link to="/leads" className="btn btn-ghost">View all <Icon name="right" size={16} /></Link>
+        </div>
         {all.error && due.error && hot.error ? <ErrorBanner error={all.error} onRetry={() => { all.reload(); due.reload(); hot.reload(); }} /> : null}
-        <div className="metrics">
-          <Metric label="Leads in your workspace" value={String(total ?? "")} loading={all.loading} error={Boolean(all.error)} retry={all.reload} hint="All leads you can see, unfiltered" />
-          <Metric label="Follow-ups due" value={String(due.data?.total ?? "")} loading={due.loading} error={Boolean(due.error)} retry={due.reload} hint="Pitched at least 3 days ago" />
-          <Metric label="Proof Cards viewed" value={String(hot.data?.total ?? "")} loading={hot.loading} error={Boolean(hot.error)} retry={hot.reload} hint="Leads with a recorded Proof Card view" />
+        <div className="metrics metrics-3">
+          <Metric icon="users" tone="rose" label="Leads in your workspace" value={String(total ?? "")} loading={all.loading} error={Boolean(all.error)} retry={all.reload} hint="All leads you can see, unfiltered" />
+          <Metric icon="calendar" tone="amber" label="Follow-ups due" value={String(due.data?.total ?? "")} loading={due.loading} error={Boolean(due.error)} retry={due.reload} hint="Pitched at least 3 days ago" />
+          <Metric icon="activity" tone="cyan" label="Proof Cards viewed" value={String(hot.data?.total ?? "")} loading={hot.loading} error={Boolean(hot.error)} retry={hot.reload} hint="Leads with a recorded Proof Card view" />
         </div>
         {all.data && all.data.total > 0 ? <p className="small muted">Counts come from the server for each filter. They are not derived from the rows on screen.</p> : null}
       </section>
@@ -84,17 +156,19 @@ export function Overview() {
       {stats ? (
         <section aria-labelledby="today-h" className="stack-sm">
           <h2 id="today-h">Today</h2>
-          <div className="metrics">
-            {typeof stats.pitched_today === "number" ? <Metric label="Pitched today" value={String(stats.pitched_today)} /> : null}
-            {typeof stats.replied_today === "number" ? <Metric label="Replies today" value={String(stats.replied_today)} /> : null}
-            {typeof stats.demos_today === "number" ? <Metric label="Demos today" value={String(stats.demos_today)} /> : null}
-            {typeof stats.proof_views_today === "number" ? <Metric label="Proof Card views today" value={String(stats.proof_views_today)} /> : null}
+          <div className="today-panel">
+            {todayItems.filter((t) => typeof t.value === "number").map((t) => (
+              <div key={t.label} className="today-item">
+                <span className="today-value num">{t.value}</span>
+                <span className="today-label">{t.label}</span>
+              </div>
+            ))}
           </div>
         </section>
       ) : null}
 
       <section aria-labelledby="recent-h" className="stack-sm">
-        <div className="row-between">
+        <div className="section-head">
           <h2 id="recent-h">Recent discovery runs</h2>
           <Link to="/discovery" className="btn btn-ghost">Open discovery</Link>
         </div>
@@ -108,10 +182,10 @@ export function Overview() {
               <tbody>
                 {(jobs.data?.jobs ?? []).map((j) => (
                   <tr key={j.id}>
-                    <td className="num">#{j.id}</td>
+                    <td className="num muted">#{j.id}</td>
                     <td className="wrap-any">{j.query || `${j.category || ""} in ${j.location || ""}`}</td>
                     <td><span className={`badge ${j.status === "failed" ? "badge-critical" : j.status === "completed" ? "badge-success" : "badge-neutral"}`}>{j.status}</span></td>
-                    <td className="small">{formatDate(j.created_at)}</td>
+                    <td className="small secondary">{formatDate(j.created_at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -122,7 +196,7 @@ export function Overview() {
 
       {!due.loading && (due.data?.leads ?? []).length > 0 ? (
         <section aria-labelledby="due-h" className="stack-sm">
-          <div className="row-between">
+          <div className="section-head">
             <h2 id="due-h">Follow-ups due</h2>
             <Link to="/leads?followup_due=1&sort=followup" className="btn btn-ghost">Open follow-ups</Link>
           </div>

@@ -25,57 +25,102 @@ function Parts({ parts, support }: { parts: Part[]; support: string }) {
   );
 }
 
+function slug(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
 function Legal({ doc }: { doc: { title: string; blocks: Block[] } }) {
   const { config } = useSession();
   const support = config?.support_email || "support@rentasweep.com";
   return (
     <div className="pub-main">
-      <article className="doc">
+      <header className="legal-hero">
+        <span className="eyebrow">Legal</span>
         <h1>{doc.title}</h1>
-        {doc.blocks.map((b) => (
-          <section key={b.h}>
-            <h2>{b.h}</h2>
-            <p><Parts parts={b.p} support={support} /></p>
-          </section>
-        ))}
-      </article>
+        <p className="lede">Plain-language {doc.title.toLowerCase()} for RentaSweep, operated by RENTAGONE. Questions go to <a href={`mailto:${support}`}>{support}</a>.</p>
+      </header>
+      <div className="doc-layout">
+        <article className="doc prose">
+          {doc.blocks.map((b) => (
+            <section key={b.h} id={slug(b.h)}>
+              <h2>{b.h}</h2>
+              <p><Parts parts={b.p} support={support} /></p>
+            </section>
+          ))}
+        </article>
+        <aside className="doc-toc" aria-label="On this page">
+          <span className="eyebrow">On this page</span>
+          <nav>
+            {doc.blocks.map((b) => <a key={b.h} href={`#${slug(b.h)}`}>{b.h}</a>)}
+          </nav>
+          <div className="doc-help">
+            <strong>Need help?</strong>
+            <span className="small secondary">Email <a href={`mailto:${support}`}>{support}</a>. We reply to account, payment and privacy requests.</span>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
+
+const DOCS_TOC: [string, string][] = [
+  ["install-on-macos-linux-or-termux", "Install on macOS, Linux or Termux"],
+  ["install-on-windows-powershell", "Install on Windows PowerShell"],
+  ["pair-your-device", "Pair your device"],
+  ["run-a-sweep", "Run a sweep"],
+  ["send-leads-to-your-workspace", "Send leads to your workspace"],
+  ["check-your-session-and-leads", "Check your session and leads"],
+  ["export", "Export"],
+  ["do-not-contact", "Do Not Contact"],
+  ["update", "Update"],
+  ["troubleshooting", "Troubleshooting"],
+];
 
 function Docs() {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   return (
     <div className="pub-main">
-      <article className="doc">
+      <header className="legal-hero">
+        <span className="eyebrow">Documentation</span>
         <h1>Docs</h1>
+        <p className="lede">Set up the RentaSweep command line tool, pair your device, run sweeps and sync leads to your workspace.</p>
+      </header>
+      <div className="doc-layout">
+        <article className="doc prose">
         <p>RentaSweep sweeps run from a command line tool on your own machine and sync to your workspace. The tool needs Python 3.9 or newer. The installer uses an isolated virtual environment and does not need administrator rights.</p>
-        <h2>Install on macOS, Linux or Termux</h2>
+        <h2 id="install-on-macos-linux-or-termux">Install on macOS, Linux or Termux</h2>
         <p><code>curl -fsSL {origin}/install.sh | sh</code></p>
         <p>On Android Termux, install Python first with <code>pkg install python</code>, then run the same command. The installer adds <code>rentasweep</code> and <code>rentagone</code> to <code>~/.local/bin</code>.</p>
-        <h2>Install on Windows PowerShell</h2>
+        <h2 id="install-on-windows-powershell">Install on Windows PowerShell</h2>
         <p><code>irm {origin}/install.ps1 | iex</code></p>
         <p>Install Python 3.9 or newer first. The installer creates <code>%LOCALAPPDATA%\RentaSweep</code> and adds <code>rentasweep</code> and <code>rentagone</code> commands to your user PATH.</p>
-        <h2>Pair your device</h2>
+        <h2 id="pair-your-device">Pair your device</h2>
         <p>Run <code>rentasweep login</code>. Open the approval link it prints, or use the <Link to="/device">device page</Link>, and enter the code from your terminal.</p>
         <p>Signing API calls also needs the HMAC secret that came with your account. Pass it with <code>--hmac-secret</code>, set <code>RENTASWEEP_HMAC_SECRET</code>, or enter it when the tool asks.</p>
-        <h2>Run a sweep</h2>
+        <h2 id="run-a-sweep">Run a sweep</h2>
         <p><code>rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --free --yes</code></p>
         <p>Use <code>--country</code> and <code>--zone</code> with a pack from your session, or <code>--place</code> with coordinates such as <code>"23.79,90.40"</code>. Without <code>--serp-key</code>, the tool uses Free Mode.</p>
-        <h2>Send leads to your workspace</h2>
+        <h2 id="send-leads-to-your-workspace">Send leads to your workspace</h2>
         <p><code>rentasweep sync</code></p>
         <p>Queued leads are sent in batches of up to 100. The command exits with an error if the server rejects the batch.</p>
-        <h2>Check your session and leads</h2>
+        <h2 id="check-your-session-and-leads">Check your session and leads</h2>
         <p><code>rentasweep status</code> shows your plan and allowance. <code>rentasweep leads --limit 20</code> lists synced leads. <code>rentasweep --doctor</code> checks the API, secret, account and export folder.</p>
-        <h2>Export</h2>
+        <h2 id="export">Export</h2>
         <p><code>rentasweep export --format xlsx</code> writes a spreadsheet to the current folder. CSV and JSON are also supported with <code>--format csv</code> or <code>--format json</code>.</p>
-        <h2>Do Not Contact</h2>
+        <h2 id="do-not-contact">Do Not Contact</h2>
         <p><code>rentasweep dnc list</code> shows entries. <code>rentasweep dnc add --domain example.com</code> adds one. Entries added in the workspace can be removed on the Tools page.</p>
-        <h2>Update</h2>
+        <h2 id="update">Update</h2>
         <p>Run the install command again. It replaces the program in <code>~/.rentasweep</code>. Your account file and settings stay where you run the tool, so an update does not erase them.</p>
-        <h2>Troubleshooting</h2>
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <p>If a signed request fails, check that the HMAC secret matches the one given with your account and that your clock is correct. If pairing fails, run <code>rentasweep logout</code> and pair again. For account help, use the support email shown on the legal pages.</p>
-      </article>
+        </article>
+        <aside className="doc-toc" aria-label="On this page">
+          <span className="eyebrow">On this page</span>
+          <nav>
+            {DOCS_TOC.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
+          </nav>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -83,12 +128,16 @@ function Docs() {
 function Changelog() {
   return (
     <div className="pub-main">
-      <article className="doc">
+      <header className="legal-hero">
+        <span className="eyebrow">Releases</span>
         <h1>Changelog</h1>
+        <p className="lede">Shipped changes to RentaSweep. Only real releases are listed.</p>
+      </header>
+      <article className="doc prose changelog">
         {CHANGELOG.map((e) => (
           <section key={e.title}>
+            <span className="small muted">{e.when}</span>
             <h2>{e.title}</h2>
-            <p>{e.when}</p>
             <p>{e.body}</p>
           </section>
         ))}
@@ -124,7 +173,7 @@ function Status() {
     <div className="pub-main">
       <article className="doc">
         <h1>System status</h1>
-        <p role="status" aria-live="polite">
+        <p role="status" aria-live="polite" className="lede">
           {state === "checking" || state === "idle" ? "Checking." : state === "ok" ? "The RentaSweep API responded to the latest check." : "The RentaSweep API did not respond to the latest check."}
         </p>
         {err ? <ErrorBanner error={err} onRetry={() => void check()} /> : null}

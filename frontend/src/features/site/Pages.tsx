@@ -303,7 +303,7 @@ export function Pricing() {
                     const state = planState(plan, f.key);
                     return (
                       <li key={f.key} className={`plan-feat is-${state}`}>
-                        <span className="plan-feat-ico" aria-hidden="true">{state === "live" ? "✓" : state === "later" ? "→" : "–"}</span>
+                        <span className="plan-feat-ico" aria-hidden="true">{state === "live" ? "✓" : state === "later" ? "→" : "-"}</span>
                         <span className="plan-feat-label">{f.label}</span>
                         {state !== "live" ? <span className="plan-feat-state">{STATE_TEXT[state] || STATE_TEXT.off}</span> : null}
                       </li>

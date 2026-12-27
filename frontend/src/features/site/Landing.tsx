@@ -155,9 +155,10 @@ export function Landing() {
   };
   return (
     <div className="pub-main">
-      <section className="hero" aria-labelledby="hero-h">
-        <div>
-          <h1 id="hero-h">Find businesses whose websites are costing them customers.</h1>
+      <section className="hero hero-v2" aria-labelledby="hero-h">
+        <div className="hero-copy">
+          <span className="hero-badge"><span className="hero-dot" aria-hidden="true" />Website audit and lead workspace</span>
+          <h1 id="hero-h">Find businesses whose websites are <span className="hero-mark">costing them customers.</span></h1>
           <p className="lede">
             RentaSweep audits a business website, scores its Conversion Friction, and helps you prepare outreach backed by findings you can show.
           </p>
@@ -166,6 +167,11 @@ export function Landing() {
             <Button size="lg" icon="scan" onClick={focusAudit}>Audit a website</Button>
           </div>
           {!canSignup && config ? <p className="small secondary">Account creation is unavailable because email verification is not configured on this deployment. The public website audit still works.</p> : null}
+          <dl className="hero-facts">
+            <div><dt>0 to 100</dt><dd>Conversion Friction Score with evidence for every finding</dd></div>
+            <div><dt>No account</dt><dd>Needed to run one public website audit</dd></div>
+            <div><dt>No card stored</dt><dd>Paid plans start only after manual payment review</dd></div>
+          </dl>
         </div>
         <Preview />
       </section>
@@ -173,8 +179,8 @@ export function Landing() {
       <AuditBox inputRef={auditInput} />
 
       <section aria-labelledby="how-h" className="stack">
-        <h2 id="how-h">How it works</h2>
-        <div className="steps">
+        <div className="pub-heading"><span className="eyebrow">Process</span><h2 id="how-h">How it works</h2></div>
+        <div className="steps steps-v2">
           {[
             ["1", "Discover", "Run discovery in the web workspace by location and category, or sweep from the command line tool on your own machine. Leads land in one workspace."],
             ["2", "Inspect", "Review each lead's website audit, its Conversion Friction Score and the findings behind it."],
@@ -191,7 +197,7 @@ export function Landing() {
       </section>
 
       <section aria-labelledby="score-h" className="stack">
-        <h2 id="score-h">Reading the Conversion Friction Score</h2>
+        <div className="pub-heading"><span className="eyebrow">Scoring</span><h2 id="score-h">Reading the Conversion Friction Score</h2></div>
         <p className="secondary" style={{ maxWidth: "70ch" }}>
           The score runs from 0 to 100. A higher score means more friction, which is worse for the business and a stronger reason to reach out. It comes from an automated audit and is not a revenue estimate.
         </p>
@@ -204,14 +210,14 @@ export function Landing() {
 
       {pro && agency ? (
         <section aria-labelledby="plans-h" className="stack">
-          <h2 id="plans-h">Plans</h2>
+          <div className="pub-heading"><span className="eyebrow">Pricing</span><h2 id="plans-h">Plans</h2></div>
           <p className="secondary">Free, Pro at {pro} and Agency at {agency}. Paid plans start after your payment is confirmed. You request an upgrade from inside your workspace.</p>
           <div style={{ marginTop: 12 }}><Link to="/pricing" className="btn">Compare plans</Link></div>
         </section>
       ) : null}
 
-      <section aria-labelledby="faq-h" className="stack doc">
-        <h2 id="faq-h">Questions</h2>
+      <section aria-labelledby="faq-h" className="stack faq-v2">
+        <div className="pub-heading"><span className="eyebrow">FAQ</span><h2 id="faq-h">Questions</h2></div>
         <h3>Does RentaSweep send messages for me?</h3>
         <p>No. It prepares pitch templates from the audit findings. You copy them and send them yourself.</p>
         <h3>Where does the score come from?</h3>

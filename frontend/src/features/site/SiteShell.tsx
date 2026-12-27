@@ -104,21 +104,38 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
       <main id="main" tabIndex={-1}>{children}</main>
       <footer className="pub-foot">
         <div className="pub-foot-in">
-          <span className="brand brand-foot"><BrandMark size={26} /><span className="brand-words"><span className="brand-word">RentaSweep</span><span className="brand-by">BY RENTAGONE</span></span></span>
-          <nav aria-label="Footer" className="row">
-            <Link to="/product">Product</Link>
-            <Link to="/how-it-works">How it works</Link>
-            <Link to="/pricing">Pricing</Link>
-            <Link to="/cli">CLI</Link>
-            <Link to="/docs">Docs</Link>
-            <Link to="/changelog">Changelog</Link>
-            <Link to="/status">Status</Link>
-            <Link to="/privacy">Privacy</Link>
-            <Link to="/terms">Terms</Link>
-            <Link to="/refund">Refunds</Link>
-            <Link to="/cookies">Cookies</Link>
-          </nav>
-          <span className="small muted">© {new Date().getFullYear()} RENTAGONE</span>
+          <div className="foot-brand">
+            <span className="brand brand-foot"><BrandMark size={30} /><span className="brand-words"><span className="brand-word">RentaSweep</span><span className="brand-by">BY RENTAGONE</span></span></span>
+            <p className="small secondary">Find businesses with weak websites, audit the public page, and keep every lead and follow-up in one workspace.</p>
+          </div>
+          <div className="foot-cols">
+            <div className="foot-col">
+              <h3>Product</h3>
+              <Link to="/product">Product</Link>
+              <Link to="/how-it-works">How it works</Link>
+              <Link to="/pricing">Pricing</Link>
+              <Link to="/cli">CLI</Link>
+              <Link to="/docs">Docs</Link>
+            </div>
+            <div className="foot-col">
+              <h3>More</h3>
+              <Link to="/changelog">Changelog</Link>
+              <Link to="/status">Status</Link>
+              {status === "authed" ? <a href={appHref("/overview")}>Open workspace</a> : <Link to="/login">Log in</Link>}
+              {status === "authed" || !canLogin ? null : <Link to="/signup">Create account</Link>}
+            </div>
+            <div className="foot-col">
+              <h3>Legal</h3>
+              <Link to="/privacy">Privacy</Link>
+              <Link to="/terms">Terms</Link>
+              <Link to="/refund">Refunds</Link>
+              <Link to="/cookies">Cookies</Link>
+            </div>
+          </div>
+        </div>
+        <div className="pub-foot-bar">
+          <span>© {new Date().getFullYear()} RENTAGONE</span>
+          {config?.support_email ? <a href={`mailto:${config.support_email}`}>{config.support_email}</a> : null}
         </div>
       </footer>
     </>
