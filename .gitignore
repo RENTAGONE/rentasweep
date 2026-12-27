@@ -29,3 +29,6 @@ cloudflare_app/.wrangler/
 *.zip
 *.exe
 *.bin
+
+# local staging data
+.staging/

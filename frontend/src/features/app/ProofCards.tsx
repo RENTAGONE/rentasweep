@@ -2,11 +2,13 @@ import { Link } from "../../router.tsx";
 import { listLeads } from "../../api/endpoints.ts";
 import { EMPTY_QUERY } from "../../lib/filters.ts";
 import { formatDateTime, hostOf } from "../../lib/format.ts";
-import { CopyButton, EmptyState, ErrorBanner, PageHead, ScoreBadge, Skeleton } from "../../ui/kit.tsx";
+import { Banner, CopyButton, EmptyState, ErrorBanner, PageHead, ScoreBadge, Skeleton } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { useSession } from "../../state/session.tsx";
 import { useLoad } from "./data.ts";
 
 export function ProofCards() {
+  const { caps } = useSession();
   const leads = useLoad((signal) => listLeads({ ...EMPTY_QUERY, sort: "views_desc", pageSize: 100 }, { signal }), []);
   const rows = (leads.data?.leads ?? []).filter((l) => Boolean(l.proof_id));
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -19,6 +21,7 @@ export function ProofCards() {
         Shareable, mobile-first proof pages built from the real audit. Anyone with the link can open a card. Private notes, tags and account data are not shown on the public page.
       </PageHead>
 
+      {!caps.proofCards ? <Banner tone="info" title="Proof Cards are paused">Proof Cards are not enabled for your account right now.</Banner> : null}
       <section className="panel stack-sm" aria-labelledby="pc-sum-h">
         <h2 id="pc-sum-h">Views</h2>
         <div className="metrics">

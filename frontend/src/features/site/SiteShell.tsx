@@ -48,6 +48,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
     { to: "/product", label: "Product" },
     { to: "/how-it-works", label: "How it works" },
     { to: "/pricing", label: "Pricing" },
+    { to: "/cli", label: "CLI" },
     { to: "/docs", label: "Docs" },
   ];
   // No flash of contradictory signed-in / signed-out controls while the session resolves.
@@ -108,6 +109,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
             <Link to="/product">Product</Link>
             <Link to="/how-it-works">How it works</Link>
             <Link to="/pricing">Pricing</Link>
+            <Link to="/cli">CLI</Link>
             <Link to="/docs">Docs</Link>
             <Link to="/changelog">Changelog</Link>
             <Link to="/status">Status</Link>

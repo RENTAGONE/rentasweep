@@ -281,7 +281,7 @@ const nowMs = Date.now();
     seen[item.plan] = data;
     const cap = data.capabilities || {};
     check("BE-26 /api/auth/me exposes capabilities for " + item.plan, res.status === 200 && cap.plan === item.plan && cap.quotas && typeof cap.quotas.limit === "number" && cap.god_tier.limit === item.expectGod && typeof cap.max_devices === "number", JSON.stringify(cap).slice(0, 180));
-    check("BE-26 " + item.plan + " feature gates match Worker rules", cap.features && cap.features.webhooks === item.webhooks && cap.features.proof_branding === item.branding && cap.features.hunt_owner === (item.plan === "OWNER") && cap.branch_management === item.branch && cap.features.export === true && cap.features.referrals === true && cap.features.payments === true, JSON.stringify(cap.features));
+    check("BE-26 " + item.plan + " feature gates match Worker rules", cap.features && cap.features.webhooks === item.webhooks && cap.features.proof_branding === item.branding && cap.features.hunt_owner === (item.plan === "OWNER") && cap.branch_management === item.branch && cap.features.export === (item.plan !== "FREE") && cap.features.referrals === true && cap.features.payments === true, JSON.stringify(cap.features));
   }
   check("BE-26 FREE quota limit is 15", seen.FREE.capabilities.quotas.limit === 15 && seen.FREE.quota_limit === 15);
   check("BE-26 PRO quota limit is 1500", seen.PRO.capabilities.quotas.limit === 1500 && seen.PRO.quota_limit === 1500);

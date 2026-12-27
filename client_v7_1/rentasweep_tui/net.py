@@ -57,16 +57,18 @@ class Api:
                 text += "?" + urllib.parse.urlencode(clean)
         return text
 
-    def request(self, method, path, body=None, query=None):
+    def request(self, method, path, body=None, query=None, headers=None, timeout=None):
         import time
-        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        send_headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+        if headers:
+            send_headers.update({str(k): str(v) for k, v in headers.items()})
         data = None
         if body is not None:
             data = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            headers["Content-Type"] = "application/json"
+            send_headers["Content-Type"] = "application/json"
         started = time.perf_counter()
         try:
-            status, resp_headers, raw = self.transport(method, self.url(path, query), headers, data, self.timeout)
+            status, resp_headers, raw = self.transport(method, self.url(path, query), send_headers, data, timeout or self.timeout)
         except (urllib.error.URLError, OSError, ssl.SSLError) as err:
             raise ApiError("NETWORK", "could not reach the server (%s)" % getattr(err, "reason", err))
         self.last_ms = int((time.perf_counter() - started) * 1000)

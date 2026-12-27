@@ -27,12 +27,97 @@ export interface PublicConfig {
   maintenance_mode?: boolean;
   update_notice?: string;
   prices?: Record<string, string>;
+  plans?: PlanCard[];
+  features?: ConfigFeature[];
+  feature_labels?: Record<string, string>;
+  checkout_url?: string;
   feature_flags?: {
     PAYMENTS_ENABLED?: boolean;
     PUBLIC_SIGNUP_ENABLED?: boolean;
     EMAIL_AUTH_ENABLED?: boolean;
     HUNT_OWNER_AGENCY_ENABLED?: boolean;
   };
+}
+
+export interface PlanAllowance {
+  amount?: number;
+  window_hours?: number;
+  per_day?: number | null;
+  per_month?: number | null;
+  unlimited?: boolean;
+  text?: string;
+  short?: string;
+}
+
+export interface PlanCard {
+  id: string;
+  name: string;
+  price: string;
+  price_usd?: number;
+  interval?: string;
+  audience?: string;
+  allowance?: PlanAllowance;
+  limits?: { daily_cap?: number; monthly_cap?: number; god_cap?: number; window_cap?: number; window_hours?: number; burst_cap?: number };
+  features?: Record<string, boolean>;
+  feature_states?: Record<string, string>;
+}
+
+export interface ConfigFeature {
+  key: string;
+  label: string;
+  description?: string;
+  tiers: Record<string, string>;
+}
+
+export interface OwnerAuthStatus {
+  configured?: boolean;
+  password_set?: boolean;
+  totp_enabled?: boolean;
+  updated_at?: string;
+}
+
+export interface DeviceStartResponse {
+  ok: boolean;
+  user_code?: string;
+  device_id?: string;
+  expires_at?: string;
+  web_started?: boolean;
+  device_code?: string;
+}
+
+export interface DevicePairStatusResponse {
+  ok: boolean;
+  status?: string;
+  paired?: boolean;
+  expires_at?: string;
+}
+
+export interface ScheduledJobRow {
+  id: number;
+  name?: string;
+  interval_minutes: number;
+  status: string;
+  next_run_at?: string;
+  last_run_at?: string | null;
+  last_job_id?: number | null;
+  last_status?: string;
+  last_error?: string;
+  runs_count?: number;
+  created_at?: string;
+}
+
+export interface ScheduledJobsResponse {
+  ok: boolean;
+  eligible: boolean;
+  plan?: string;
+  schedules: ScheduledJobRow[];
+}
+
+export interface CliHandoffResponse {
+  ok: boolean;
+  handoff?: { id: number; job_id: number; status: string; expires_at?: string; cli_connected?: boolean };
+  job?: DiscoveryJob;
+  command?: string;
 }
 
 export interface DeviceInfo {
@@ -55,9 +140,18 @@ export interface MeCapabilities {
     hunt_owner?: boolean;
     cli_sync?: boolean;
     proof_branding?: boolean;
+    web_discovery?: boolean;
+    cli_handoff?: boolean;
+    audits?: boolean;
+    proof_cards?: boolean;
+    social_proof?: boolean;
+    scheduled_runs?: boolean;
+    branches?: boolean;
     referrals?: boolean;
     payments?: boolean;
   };
+  feature_states?: Record<string, string>;
+  tester?: boolean;
 }
 
 export interface Me {
@@ -83,6 +177,7 @@ export interface Me {
   account?: { email?: string; name?: string; plan?: string; role?: string; status?: string };
   quota?: { plan?: string; limit?: number; remaining?: number; daily_used?: number; monthly_used?: number };
   preview_tier?: string | null;
+  owner_auth?: OwnerAuthStatus;
 }
 
 export interface AuditFinding {

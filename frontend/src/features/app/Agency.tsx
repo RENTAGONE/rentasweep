@@ -96,7 +96,7 @@ export function Agency() {
   return (
     <div className="page">
       <PageHead title="Agency">Profile and branches for agency plans.</PageHead>
-      {!caps.manageBranches ? <Banner tone="info" title="Not available on your plan">Agency tools are included with agency plans.</Banner> : (<><Profile /><Branches /></>)}
+      {!caps.manageBranches || !caps.branchesFeature ? <Banner tone="info" title="Not available on your plan">Agency tools are included with agency plans.</Banner> : (<><Profile /><Branches /></>)}
     </div>
   );
 }

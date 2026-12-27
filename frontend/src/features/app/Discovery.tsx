@@ -2,25 +2,31 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "../../router.tsx";
 import {
   addManualLead,
+  createCliHandoff,
+  createScheduledJob,
   discoveryJobAction,
   getDiscoveryJob,
   getProviders,
   getUsage,
   listDiscoveryJobs,
+  listScheduledJobs,
   previewDiscoveryPlan,
+  scheduledJobAction,
   startDiscovery,
 } from "../../api/endpoints.ts";
 import type {
+  CliHandoffResponse,
   DiscoveryCandidate,
   DiscoveryJob,
   DiscoveryPlanPreviewResponse,
   DiscoveryTargetSummary,
 } from "../../api/types.ts";
-import { formatDate } from "../../lib/format.ts";
+import { COUNTRIES, countryByCode } from "../../lib/countries.ts";
+import { formatDate, formatDateTime } from "../../lib/format.ts";
 import { ApiError } from "../../lib/errors.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
-import { Banner, Button, EmptyState, ErrorBanner, PageHead, ScoreBadge, Select, Skeleton, TextField } from "../../ui/kit.tsx";
+import { Banner, Button, CopyButton, EmptyState, ErrorBanner, PageHead, ScoreBadge, Select, Skeleton, TextField } from "../../ui/kit.tsx";
 import { useLoad } from "./data.ts";
 
 const SEARCH_MODE_OPTIONS = [
@@ -43,13 +49,9 @@ const TARGET_SCOPE_OPTIONS = [
   { value: "per_location_niche", label: "For each location and niche pair" },
 ] as const;
 
-const COUNTRY_NAMES: Record<string, string> = {
-  uk: "GB", "united kingdom": "GB", "great britain": "GB", england: "GB", us: "US", usa: "US",
-  "united states": "US", uae: "AE", "united arab emirates": "AE", bangladesh: "BD", canada: "CA",
-  australia: "AU", india: "IN", pakistan: "PK", "saudi arabia": "SA", qatar: "QA", singapore: "SG",
-  germany: "DE", france: "FR", netherlands: "NL", spain: "ES", italy: "IT", ireland: "IE",
-  "new zealand": "NZ", "south africa": "ZA", nigeria: "NG", kenya: "KE", malaysia: "MY",
-  indonesia: "ID", philippines: "PH", turkey: "TR", mexico: "MX", brazil: "BR", japan: "JP",
+const COUNTRY_ALIASES: Record<string, string> = {
+  uk: "GB", "united kingdom": "GB", "great britain": "GB", england: "GB", usa: "US",
+  uae: "AE", "united arab emirates": "AE", holland: "NL", "the netherlands": "NL",
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -72,8 +74,80 @@ function countryCode(value: string): string {
   const raw = value.trim();
   if (!raw) return "";
   const lower = raw.toLowerCase();
-  if (COUNTRY_NAMES[lower]) return COUNTRY_NAMES[lower];
-  return /^[a-z]{2}$/i.test(raw) ? raw.toUpperCase() : "";
+  if (COUNTRY_ALIASES[lower]) return COUNTRY_ALIASES[lower];
+  if (/^[a-z]{2}$/i.test(raw) && countryByCode(raw)) return raw.toUpperCase();
+  return COUNTRIES.find((c) => c.name.toLowerCase() === lower)?.code || "";
+}
+
+function initialCountries(): string[] {
+  try {
+    const raw = window.localStorage.getItem("rs_default_country") || "";
+    return Array.from(new Set(raw.split(/[,\n]/).map((v) => countryCode(v)).filter(Boolean)));
+  } catch {
+    return [];
+  }
+}
+
+function CountryPicker({ selected, onChange }: { selected: string[]; onChange: (codes: string[]) => void }) {
+  const [query, setQuery] = useState("");
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return COUNTRIES.filter((c) => c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q || c.code.toLowerCase().startsWith(q)).slice(0, 8);
+  }, [query]);
+  const add = (code: string) => {
+    if (!selected.includes(code)) onChange([...selected, code]);
+    setQuery("");
+  };
+  const remove = (code: string) => onChange(selected.filter((c) => c !== code));
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && matches[0]) {
+      e.preventDefault();
+      add(matches[0].code);
+    }
+  };
+  return (
+    <div className="field span-2">
+      <label className="field-label" htmlFor="disc-country-search">Countries <span aria-hidden="true">*</span></label>
+      {selected.length ? (
+        <div className="chips" aria-label="Selected countries">
+          {selected.map((code) => {
+            const c = countryByCode(code);
+            return (
+              <span key={code} className="chip" data-on="true">
+                {c ? `${c.name} (${code})` : code}
+                <button type="button" className="btn btn-ghost btn-icon" style={{ minHeight: 24, width: 24, height: 24, padding: 0 }} aria-label={`Remove ${c?.name || code}`} onClick={() => remove(code)}>×</button>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="picker-wrap">
+        <input
+          id="disc-country-search"
+          className="input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKey}
+          placeholder="Search 280 countries or type a code, for example Morocco or MA"
+          autoComplete="off"
+        />
+        {query.trim() ? (
+          <ul className="select-list" role="listbox" aria-label="Country matches">
+            {matches.length === 0 ? <li className="small muted" style={{ padding: "8px 12px" }}>No country matches "{query.trim()}".</li> : null}
+            {matches.map((c) => (
+              <li key={c.code}>
+                <button type="button" role="option" className="chip" style={{ width: "100%", justifyContent: "space-between", border: 0, borderRadius: 0, background: "transparent" }} onClick={() => add(c.code)}>
+                  {c.name}<span className="small muted">{c.code}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <p className="field-help">Pick one or more countries. Press Enter to add the first match. Leave locations empty to search the whole country.</p>
+    </div>
+  );
 }
 
 function splitList(value: string): string[] {
@@ -188,12 +262,17 @@ function TargetSummaryLine({ summary }: { summary: DiscoveryTargetSummary | null
 }
 
 export function Discovery() {
-  const { readOnly, readOnlyReason } = useSession();
+  const { readOnly, readOnlyReason, caps } = useSession();
   const toast = useToast();
   const providersLoad = useLoad(() => getProviders(), []);
   const recent = useLoad(() => listDiscoveryJobs(8), []);
   const usageLoad = useLoad(() => getUsage(), []);
-  const [countryText, setCountryText] = useState(() => { try { return window.localStorage.getItem("rs_default_country") || ""; } catch { return ""; } });
+  const scheduleLoad = useLoad(() => listScheduledJobs(), []);
+  const [countries, setCountries] = useState<string[]>(initialCountries);
+  const [intervalMinutes, setIntervalMinutes] = useState("1440");
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [handoff, setHandoff] = useState<CliHandoffResponse | null>(null);
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const [locationText, setLocationText] = useState("");
   const [nicheText, setNicheText] = useState("");
   const [searchMode, setSearchMode] = useState("balanced");
@@ -210,6 +289,7 @@ export function Discovery() {
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
   const [savingAll, setSavingAll] = useState(false);
   const [jobBusy, setJobBusy] = useState(false);
+  const [runIn, setRunIn] = useState<"web" | "cli">("web");
 
   // The server runs discovery synchronously and returns a terminal job. If a
   // queued/running state is ever returned, poll the real job route until it ends.
@@ -224,8 +304,11 @@ export function Discovery() {
   const providers = providersLoad.data?.providers ?? [];
   const paidConfigured = providers.filter((p) => !p.free && p.configured).map((p) => p.label);
   const usage = usageLoad.data?.usage;
-  const countries = useMemo(() => Array.from(new Set(splitList(countryText).map(countryCode).filter(Boolean))), [countryText]);
-  const invalidCountries = useMemo(() => splitList(countryText).filter((item) => !countryCode(item)), [countryText]);
+  const updateCountries = (next: string[]) => {
+    setCountries(next);
+    clearPreview();
+    try { window.localStorage.setItem("rs_default_country", next.join(",")); } catch { /* local-only preference */ }
+  };
   const niches = useMemo(() => Array.from(new Set(splitList(nicheText))), [nicheText]);
   const locationLines = useMemo(() => locationText.split("\n").map((line) => line.trim()).filter(Boolean), [locationText]);
 
@@ -274,7 +357,7 @@ export function Discovery() {
 
   const run = async () => {
     if (busy) return;
-    if (!countries.length || invalidCountries.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one valid country name or two-letter code." })); return; }
+    if (!countries.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country." })); return; }
     if (!niches.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one niche or category." })); return; }
     if (countries.length > 1 && locationLines.length && !parsedLocations.length) {
       setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search." }));
@@ -305,8 +388,12 @@ export function Discovery() {
 
   const queueRun = async () => {
     if (busy) return;
-    if (!countries.length || invalidCountries.length || !niches.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one valid country and one niche before queuing a job." }));
+    if (!countries.length || !niches.length) {
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country and enter one niche before queuing a job." }));
+      return;
+    }
+    if (countries.length > 1 && locationLines.length && !parsedLocations.length) {
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty." }));
       return;
     }
     setError(null); setJobBusy(true);
@@ -317,6 +404,56 @@ export function Discovery() {
       toast.push("success", `Job #${res.job.id} is queued. Run it when you are ready to process the partitions.`);
       recent.reload();
     } catch (e) { setError(e); } finally { setJobBusy(false); }
+  };
+
+  const planProblem = (): string => {
+    if (!countries.length) return "Select at least one country.";
+    if (!niches.length) return "Enter at least one niche or category.";
+    if (countries.length > 1 && locationLines.length && !parsedLocations.length) return "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search.";
+    return "";
+  };
+
+  const sendToCli = async () => {
+    if (handoffBusy) return;
+    const problem = planProblem();
+    if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
+    setError(null); setHandoffBusy(true);
+    try {
+      const res = await createCliHandoff(planBody);
+      setHandoff(res);
+      toast.push("success", `Plan sent to CLI as job #${res.handoff?.job_id}. Run the handoff command in your terminal.`);
+      recent.reload();
+    } catch (e) { setError(e); } finally { setHandoffBusy(false); }
+  };
+
+  const schedulePlan = async () => {
+    if (scheduleBusy) return;
+    const problem = planProblem();
+    if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
+    setError(null); setScheduleBusy(true);
+    try {
+      await createScheduledJob({ ...planBody, interval_minutes: Number(intervalMinutes) });
+      toast.push("success", "Scheduled run saved. The server runs it when it is due.");
+      scheduleLoad.reload();
+    } catch (e) { setError(e); } finally { setScheduleBusy(false); }
+  };
+
+  const scheduleAction = async (id: number, action: "pause" | "resume" | "delete" | "run-now") => {
+    if (scheduleBusy) return;
+    setError(null); setScheduleBusy(true);
+    try {
+      const res = await scheduledJobAction(id, action);
+      if (action === "run-now" && res.job) {
+        setJob(res.job);
+        setSavedKeys(new Set());
+        toast.push(res.job.status === "failed" ? "error" : "success", `Scheduled run #${id} finished with state ${res.job.status}.`);
+        recent.reload();
+        usageLoad.reload();
+      } else if (action === "delete") {
+        toast.push("info", `Scheduled run #${id} deleted.`);
+      }
+      scheduleLoad.reload();
+    } catch (e) { setError(e); } finally { setScheduleBusy(false); }
   };
 
   const controlJob = async (action: "run" | "pause" | "resume" | "cancel" | "retry", body: Record<string, unknown> = {}) => {
@@ -359,7 +496,7 @@ export function Discovery() {
   // current plan maps to those flags exactly; otherwise say so and offer the JSON.
   const cliCommand = useMemo(() => {
     if (!countries.length || countries.length > 1) return "";
-    if (invalidCountries.length || niches.length !== 1) return "";
+    if (niches.length !== 1) return "";
     if (!parsedLocations.length && locationLines.length) return "";
     if (parsedLocations.length > 1) return "";
     if (targetScope !== "job_total_unique" || includeExisting) return "";
@@ -368,7 +505,7 @@ export function Discovery() {
     if (parsedLocations.length === 1 && parsedLocations[0].raw_input) parts.push("--place", shellQuote(parsedLocations[0].raw_input));
     parts.push("--yes");
     return parts.join(" ");
-  }, [countries, invalidCountries, niches, parsedLocations, locationLines, targetScope, includeExisting, searchMode, fetchMode, targetValue]);
+  }, [countries, niches, parsedLocations, locationLines, targetScope, includeExisting, searchMode, fetchMode, targetValue]);
 
   const downloadPlan = () => {
     if (!preview) return;
@@ -403,16 +540,16 @@ export function Discovery() {
   return (
     <div className="page">
       <PageHead title="Discovery" actions={<Link to="/leads" className="btn">Open leads</Link>}>
-        Build a multi-country, multi-location, multi-niche discovery plan, preview every partition, then run it. Audits use the same server score and findings as the command line.
+        Find local businesses by country, city and niche, then audit their websites. Pick where each run happens: in this browser or in your paired CLI.
       </PageHead>
 
       {usage ? (
         <section className="panel stack-sm" aria-label="Plan usage">
           <p className="small secondary">
-            Plan {usage.plan}: {usage.remaining < 0 ? "no lead cap" : `${usage.remaining} new lead${usage.remaining === 1 ? "" : "s"} remaining`}
-            {usage.monthly_limit != null ? ` | this month ${usage.monthly_used ?? 0} of ${usage.monthly_limit}` : ` | this month ${usage.monthly_used ?? 0}`}
-            {usage.burst_limit != null ? ` | rolling ${usage.burst_window_hours ?? 12}h ${usage.burst_used ?? 0} of ${usage.burst_limit}` : ""}.
-            {" "}Saving leads is enforced on the server.
+            Plan {usage.plan}: {usage.remaining < 0 ? "no lead cap" : `${usage.remaining} lead${usage.remaining === 1 ? "" : "s"} left`}
+            {usage.burst_limit != null ? ` in the current ${usage.burst_window_hours ?? 12}h window (${usage.burst_used ?? 0} of ${usage.burst_limit} used)` : ""}
+            {usage.monthly_limit != null ? ` | this month ${usage.monthly_used ?? 0} of ${usage.monthly_limit}` : ""}.
+            {" "}Saving leads uses this allowance. Duplicates, Do Not Contact matches and failed audits are free.
           </p>
           {usageLoad.error ? <ErrorBanner error={usageLoad.error} onRetry={usageLoad.reload} /> : null}
         </section>
@@ -421,7 +558,7 @@ export function Discovery() {
       <section className="panel stack" aria-labelledby="disc-form-h">
         <div>
           <h2 id="disc-form-h">Discovery plan</h2>
-          <p className="secondary small">Discovery finds businesses and audits their public websites. Nothing is added to your workspace until you save it, and saved leads use your normal plan allowance. Duplicates, Do Not Contact matches and failed audits are never charged.</p>
+          <p className="secondary small">Build a list of local businesses and audit their public websites. You get the business name, website, phone, rating, friction score, findings and a Proof Card. Nothing is saved until you choose a candidate, so you can search freely first.</p>
         </div>
         {providersLoad.error ? <Banner tone="warning" title="Provider status could not be loaded">Runs still use the server provider settings. <Button onClick={providersLoad.reload}>Retry</Button></Banner> : null}
         {!providersLoad.loading && providersLoad.data ? (
@@ -432,8 +569,8 @@ export function Discovery() {
         ) : null}
 
         <div className="form-grid two">
-          <TextField label="Countries" required value={countryText} onChange={(v) => { setCountryText(v); clearPreview(); }} placeholder="United Kingdom, United States" maxLength={200} help="One or more country names or ISO codes, separated by commas." error={invalidCountries.length ? `Unknown country: ${invalidCountries.join(", ")}` : ""} />
-          <TextField label="Niches or categories" required value={nicheText} onChange={(v) => { setNicheText(v); clearPreview(); }} placeholder="dentist, dental clinic" maxLength={300} help="Separate several niches with commas." />
+          <CountryPicker selected={countries} onChange={updateCountries} />
+          <TextField className="span-2" label="Niches or categories" required value={nicheText} onChange={(v) => { setNicheText(v); clearPreview(); }} placeholder="dentist, dental clinic" maxLength={300} help="Separate several niches with commas." />
           <div className="span-2">
             <label className="label" htmlFor="disc-locations">Locations (optional)</label>
             <textarea id="disc-locations" className="input" rows={2} value={locationText} onChange={(e) => { setLocationText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
@@ -442,19 +579,39 @@ export function Discovery() {
           <Select label="Search mode" value={searchMode} options={SEARCH_MODE_OPTIONS} onChange={(v) => { setSearchMode(v); clearPreview(); }} />
           {searchMode === "custom" ? <Select label="Provider order" value={fetchMode} options={FETCH_MODE_OPTIONS} onChange={(v) => { setFetchMode(v); clearPreview(); }} /> : <div />}
           <Select label="Target counts" value={targetScope} options={TARGET_SCOPE_OPTIONS} onChange={(v) => { setTargetScope(v); clearPreview(); }} />
-          <TextField label="Target value" required value={targetValue} onChange={(v) => { setTargetValue(v.replace(/[^0-9]/g, "").slice(0, 3)); clearPreview(); }} placeholder="10" maxLength={3} help="Whole number from 1 to 500. It is a ceiling, not a guaranteed volume." />
+          <TextField label="Target value" required value={targetValue} onChange={(v) => { setTargetValue(v.replace(/[^0-9]/g, "").slice(0, 3)); clearPreview(); }} placeholder="10" maxLength={3} help="1 to 500 leads. A ceiling, not a guaranteed count." />
           <label className="row small" style={{ alignItems: "center", gap: 8 }}>
             <input type="checkbox" checked={includeExisting} onChange={(e) => { setIncludeExisting(e.target.checked); clearPreview(); }} />
             Count already saved leads toward the target
           </label>
         </div>
 
+        <fieldset className="run-in">
+          <legend>Run this plan in</legend>
+          <label className={runIn === "web" ? "run-in-option is-active" : "run-in-option"}>
+            <input type="radio" name="disc-run-in" checked={runIn === "web"} onChange={() => setRunIn("web")} disabled={!caps.webDiscovery} />
+            <span><strong>This browser</strong><small>Run now and save candidates to your workspace.</small></span>
+          </label>
+          <label className={runIn === "cli" ? "run-in-option is-active" : "run-in-option"}>
+            <input type="radio" name="disc-run-in" checked={runIn === "cli"} onChange={() => setRunIn("cli")} disabled={!caps.cliHandoff} />
+            <span><strong>CLI terminal</strong><small>Send this plan to your paired CLI. Run it with <code>rentasweep handoff run</code>.</small></span>
+          </label>
+        </fieldset>
+        {!caps.webDiscovery && !caps.cliHandoff ? <Banner tone="warning" title="Discovery is paused">Discovery is not enabled for your plan right now.</Banner> : null}
         <div className="row" style={{ alignItems: "center" }}>
           <Button onClick={() => void refreshPreview()} loading={previewing} disabledReason={readOnly ? readOnlyReason : undefined}>{previewing ? "Building preview" : "Preview plan"}</Button>
-          <Button variant="primary" loading={busy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void run()}>{busy ? "Running discovery" : "Run discovery"}</Button>
-          <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void queueRun()}>Queue job</Button>
+          {runIn === "web" && caps.webDiscovery ? (
+            <>
+              <Button variant="primary" loading={busy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void run()}>{busy ? "Running discovery" : "Run in browser"}</Button>
+              <Button loading={jobBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void queueRun()}>Queue for later</Button>
+            </>
+          ) : null}
+          {runIn === "cli" && caps.cliHandoff ? (
+            <Button variant="primary" loading={handoffBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void sendToCli()}>Send to CLI</Button>
+          ) : null}
           {busy ? <span className="small secondary" role="status">Searching and auditing websites. Multi-partition plans can take longer.</span> : null}
         </div>
+        {runIn === "cli" ? <p className="small muted">Send to CLI creates one queued job. No paired device yet? <a href="/cli">Install and pair the CLI</a>, then run the handoff command.</p> : null}
         {error ? <ErrorBanner error={error} /> : null}
         {previewError ? <ErrorBanner error={previewError} /> : null}
 
@@ -507,6 +664,21 @@ export function Discovery() {
           </div>
         ) : null}
       </section>
+
+      {handoff?.handoff ? (
+        <section className="panel stack" aria-labelledby="disc-handoff-h">
+          <div className="row-between">
+            <div>
+              <h2 id="disc-handoff-h">Plan sent to CLI</h2>
+              <p className="small secondary">Job #{handoff.handoff.job_id} is queued on the server for this plan. The terminal runs this same job, so no second job is created.</p>
+            </div>
+            <span className="badge badge-info">Job #{handoff.handoff.job_id}</span>
+          </div>
+          <p className="small secondary">{handoff.handoff.cli_connected ? "A paired CLI device is connected to your account. Run this command in your terminal within 24 hours:" : "No paired CLI device is visible yet. Install and pair the CLI on the CLI page, then run this command within 24 hours:"}</p>
+          <div className="row"><code className="wrap-any">{handoff.command || "rentasweep handoff run"}</code><CopyButton text={handoff.command || "rentasweep handoff run"} label="Copy command" /></div>
+          <div className="row"><a className="btn" href="/cli">Open CLI install and pairing</a><Link to="/discovery" className="btn btn-ghost" onClick={() => setHandoff(null)}>Dismiss</Link></div>
+        </section>
+      ) : null}
 
       {job ? (
         <section className="panel stack" aria-labelledby="disc-result-h">
@@ -599,6 +771,40 @@ export function Discovery() {
           ) : null}
         </section>
       ) : null}
+
+      <section className="panel stack" aria-labelledby="disc-sched-h">
+        <div>
+          <h2 id="disc-sched-h">Scheduled runs</h2>
+          <p className="secondary small">Repeat this plan automatically. The server checks due runs every 5 minutes. Saving leads uses your normal allowance.</p>
+        </div>
+        {scheduleLoad.loading && !scheduleLoad.data ? <Skeleton h={50} /> : scheduleLoad.error ? <ErrorBanner error={scheduleLoad.error} onRetry={scheduleLoad.reload} /> : !scheduleLoad.data?.eligible ? (
+          <Banner tone="info" title="Pro plan feature">Scheduled discovery runs are included with Pro, Agency and Owner. Your current plan: {scheduleLoad.data?.plan || caps.plan || "FREE"}.</Banner>
+        ) : (
+          <>
+            <div className="row" style={{ alignItems: "flex-end" }}>
+              <Select label="Repeat every" value={intervalMinutes} options={[{ value: "60", label: "Hour" }, { value: "360", label: "6 hours" }, { value: "720", label: "12 hours" }, { value: "1440", label: "Day" }, { value: "4320", label: "3 days" }, { value: "10080", label: "Week" }]} onChange={setIntervalMinutes} />
+              <Button variant="primary" loading={scheduleBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void schedulePlan()}>Schedule current plan</Button>
+            </div>
+            {(scheduleLoad.data?.schedules ?? []).length === 0 ? <p className="small muted">No scheduled runs yet. Set a repeat interval and schedule the plan above.</p> : (
+              <ul className="leak-list">
+                {(scheduleLoad.data?.schedules ?? []).map((s) => (
+                  <li key={s.id} className="leak row-between">
+                    <div>
+                      <strong>{s.name || `Scheduled run #${s.id}`}</strong> <span className={`badge ${s.status === "active" ? "badge-success" : "badge-neutral"}`}>{s.status}</span>
+                      <div className="small muted">Every {s.interval_minutes} min | next {formatDateTime(s.next_run_at)} | last {s.last_status || "not run yet"}{s.last_job_id ? ` (job #${s.last_job_id})` : ""} | {s.runs_count ?? 0} run{(s.runs_count ?? 0) === 1 ? "" : "s"}{s.last_error ? ` | ${s.last_error}` : ""}</div>
+                    </div>
+                    <div className="row">
+                      {s.status === "active" ? <Button onClick={() => void scheduleAction(s.id, "pause")}>Pause</Button> : <Button onClick={() => void scheduleAction(s.id, "resume")}>Resume</Button>}
+                      <Button loading={scheduleBusy} disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => void scheduleAction(s.id, "run-now")}>Run now</Button>
+                      <Button variant="danger" disabledReason={readOnly ? readOnlyReason : undefined} onClick={() => { if (window.confirm("Delete this scheduled run?")) void scheduleAction(s.id, "delete"); }}>Delete</Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
 
       <section className="panel stack" aria-labelledby="disc-recent-h">
         <h2 id="disc-recent-h">Recent runs</h2>

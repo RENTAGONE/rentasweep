@@ -15,6 +15,13 @@ export interface Capabilities {
   huntOwner: boolean;
   cliSync: boolean;
   proofBranding: boolean;
+  webDiscovery: boolean;
+  cliHandoff: boolean;
+  audits: boolean;
+  proofCards: boolean;
+  socialProof: boolean;
+  scheduledRuns: boolean;
+  branchesFeature: boolean;
   referrals: boolean;
   payments: boolean;
   /** Basic agency/branch surface (summary, mint, agency profile). */
@@ -33,6 +40,13 @@ export const UNKNOWN_CAPABILITIES: Capabilities = {
   huntOwner: false,
   cliSync: false,
   proofBranding: false,
+  webDiscovery: false,
+  cliHandoff: false,
+  audits: false,
+  proofCards: false,
+  socialProof: false,
+  scheduledRuns: false,
+  branchesFeature: false,
   referrals: false,
   payments: false,
   manageBranches: false,
@@ -56,6 +70,13 @@ export function resolveCapabilities(me: Me | null, config: PublicConfig | null):
     huntOwner: f?.hunt_owner === true,
     cliSync: f?.cli_sync === true,
     proofBranding: f?.proof_branding === true,
+    webDiscovery: f?.web_discovery === true,
+    cliHandoff: f?.cli_handoff === true,
+    audits: f?.audits === true,
+    proofCards: f?.proof_cards === true,
+    socialProof: f?.social_proof === true,
+    scheduledRuns: f?.scheduled_runs === true,
+    branchesFeature: f?.branches === true,
     referrals: f?.referrals === true,
     payments: paymentsOn,
     manageBranches: caps?.branch_management === true,

@@ -1536,9 +1536,11 @@ async function cookieFor(email) {
 }
 
 {
-  const seed = await request(env, "/p/seedpf78014", { headers: { "user-agent": "Mozilla/5.0 (test browser)" } });
+  const seedOff = await request(env, "/p/seedpf78014", { headers: { "user-agent": "Mozilla/5.0 (test browser)" } });
+  check("/p/seedpf78014 is not public unless the demo card is enabled", seedOff.status === 404, String(seedOff.status));
+  const seed = await request({ ...env, DEMO_PROOF_CARD_ENABLED: "true" }, "/p/seedpf78014", { headers: { "user-agent": "Mozilla/5.0 (test browser)" } });
   const seedHtml = await seed.text();
-  check("/p/seedpf78014 renders the sample proof card", seed.status === 200 && seedHtml.includes("Friction score") && seedHtml.includes("Apex Commercial HVAC"), String(seed.status));
+  check("/p/seedpf78014 renders the sample proof card when DEMO_PROOF_CARD_ENABLED is true", seed.status === 200 && seedHtml.includes("Friction score") && seedHtml.includes("Apex Commercial HVAC"), String(seed.status));
 
   const adminSummary = await request(env, "/api/branches/summary", { headers: { "x-admin-secret": ADMIN } });
   const adminSumData = await adminSummary.json();

@@ -21,17 +21,40 @@ def approval_url(base_url, user_code):
     return "%s/device?code=%s" % (base_url.rstrip("/"), urllib.parse.quote(user_code))
 
 
-def start_pairing(api, device_id):
+def device_name():
     host = (socket.gethostname() or "device").strip()[:40]
+    return ("RentaSweep CLI on " + host)[:60]
+
+
+def start_pairing(api, device_id):
     data = api.post("/api/auth/device/start", {
         "device_id": device_id,
         "os_info": os_info(),
-        "device_name": ("RentaSweep CLI on " + host)[:60],
+        "device_name": device_name(),
     })
     for key in ("device_code", "user_code"):
         if not data.get(key):
             raise ApiError("INTERNAL", "pairing response is missing " + key, 200, None, data)
     return data
+
+
+def claim_pairing(api, user_code, device_id):
+    """Claim a code created while signed in on the website (/cli page)."""
+    data = api.post("/api/auth/device/claim", {
+        "user_code": str(user_code or "").strip().upper(),
+        "device_id": device_id,
+        "os_info": os_info(),
+        "device_name": device_name(),
+    })
+    for key in ("device_code", "user_code"):
+        if not data.get(key):
+            raise ApiError("INTERNAL", "claim response is missing " + key, 200, None, data)
+    return data
+
+
+def device_request(api, method, path, device_id, device_token, body=None, timeout=30):
+    """Call a CLI route authenticated by the paired device receipt."""
+    return api.request(method, path, body=body, headers={"x-device-id": str(device_id or ""), "x-device-token": str(device_token or "")}, timeout=timeout)
 
 
 def poll_pairing(api, device_code, interval=POLL_INTERVAL, max_polls=MAX_POLLS, sleep=time.sleep, on_tick=None):

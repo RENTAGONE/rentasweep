@@ -13,7 +13,7 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "404-page"
-run_worker_first = ["/", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/*.html", "/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*", "/p/*", "/assets/*", "/workspace", "/workspace/*", "/index.html", "/robots.txt", "/sitemap.xml", "/install.sh", "/install.ps1"]
+run_worker_first = ["/", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/changelog", "/status", "/privacy", "/terms", "/offline", "/500", "/*.html", "/hq", "/hq/*", "/hq.html", "/admin", "/admin/*", "/admin.html", "/api/*", "/p/*", "/assets/*", "/workspace", "/workspace/*", "/index.html", "/robots.txt", "/sitemap.xml", "/install.sh", "/install.ps1", "/cli", "/proof", "/proof/*"]
 
 [observability]
 enabled = true
@@ -42,6 +42,15 @@ UPDATE_NOTICE = ""
 PAYMENTS_ENABLED = "true"
 PUBLIC_SIGNUP_ENABLED = "true"
 EMAIL_AUTH_ENABLED = "false"
+# Extra owner emails (comma separated). rentasweep.app and rentagone.social
+# addresses, plus the default owner Gmail addresses, become OWNER on verify.
+OWNER_EMAILS = "rentasweep.app@gmail.com,rentagone@gmail.com,rentagone.social@gmail.com"
+# Set to "true" only to show the sample Proof Card (/p/seedpf78014).
+DEMO_PROOF_CARD_ENABLED = "false"
+
+# Scheduled discovery runs for Pro+ plans run through the Worker cron handler.
+[triggers]
+crons = ["*/5 * * * *"]
 
 # D1 database. Create it once, then paste the id printed by:
 #   wrangler d1 create rentasweep

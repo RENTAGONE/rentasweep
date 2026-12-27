@@ -5,6 +5,11 @@ import type { RequestOptions } from "./client.ts";
 import type {
   AddManualResponse,
   Branch,
+  CliHandoffResponse,
+  DevicePairStatusResponse,
+  DeviceStartResponse,
+  OwnerAuthStatus,
+  ScheduledJobsResponse,
   BulkResponse,
   DiscoveryJobResponse,
   DiscoveryJobsResponse,
@@ -50,6 +55,20 @@ export const saveProfile = (name: string) => api.post<{ ok: boolean; name?: stri
 export const approveDevice = (user_code: string) =>
   api.post<{ ok: boolean; approved?: boolean; user_code?: string }>("/api/auth/device/approve", { user_code }, AUTH);
 export const revokeDevice = (device_hash: string) => api.post<{ ok: boolean; revoked?: number }>("/api/auth/device/revoke", { device_hash });
+export const startDevicePairing = () => api.post<DeviceStartResponse>("/api/auth/device/start", {}, AUTH);
+export const devicePairStatus = (user_code: string) => api.get<DevicePairStatusResponse>("/api/auth/device/status", { ...AUTH, query: { user_code } });
+export const ownerLogin = (body: { email: string; password?: string; code?: string }) =>
+  api.post<{ ok: boolean; email?: string; plan?: string }>("/api/auth/owner-login", body, AUTH);
+export const getOwnerAuthStatus = () => api.get<{ ok: boolean; owner_auth: OwnerAuthStatus }>("/api/owner/auth/status");
+export const setupOwnerAuth = (body: { password?: string; generate_totp?: boolean; disable_totp?: boolean }) =>
+  api.post<{ ok: boolean; owner_auth: OwnerAuthStatus; totp_secret?: string; otpauth_url?: string }>("/api/owner/auth/setup", body);
+export const createCliHandoff = (plan: Record<string, unknown>) =>
+  api.post<CliHandoffResponse>("/api/cli/handoff", { plan });
+export const listScheduledJobs = () => api.get<ScheduledJobsResponse>("/api/scheduled-jobs");
+export const createScheduledJob = (body: Record<string, unknown>) =>
+  api.post<{ ok: boolean; schedule?: { id: number } }>("/api/scheduled-jobs", body);
+export const scheduledJobAction = (id: number, action: "pause" | "resume" | "delete" | "run-now") =>
+  api.post<{ ok: boolean; job?: DiscoveryJobResponse["job"] }>(`/api/scheduled-jobs/${id}/${action}`, {}, { timeoutMs: 120000 });
 
 export const sandboxAudit = (url: string, o?: RequestOptions) => api.get<SandboxResponse>("/api/sandbox", { ...o, query: { url } });
 

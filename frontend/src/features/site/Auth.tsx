@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, appHref, siteHref, useRouter } from "../../router.tsx";
-import { approveDevice, requestCode, signup, verifyCode } from "../../api/endpoints.ts";
+import { approveDevice, ownerLogin, requestCode, signup, verifyCode } from "../../api/endpoints.ts";
 import { Banner, Button, ErrorBanner, TextField } from "../../ui/kit.tsx";
 import { useSession } from "../../state/session.tsx";
 import { safeReturnPath } from "../../lib/safeUrl.ts";
@@ -51,9 +51,31 @@ export function Login() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [ownerPass, setOwnerPass] = useState("");
+  const [ownerCode, setOwnerCode] = useState("");
+  const [ownerBusy, setOwnerBusy] = useState(false);
+  const [ownerErr, setOwnerErr] = useState<unknown>(null);
   if (status === "authed") return <SignedInNotice />;
   const disabled = config?.email_auth_enabled === false;
   const ret = loc.search.get("return") || loc.search.get("next");
+  const ownerSubmit = async () => {
+    if (ownerBusy) return;
+    if (!EMAIL_RE.test(ownerEmail.trim().toLowerCase()) || (!ownerPass.trim() && !ownerCode.trim())) {
+      setOwnerErr(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter the owner email and a password or 6-digit code." }));
+      return;
+    }
+    setOwnerErr(null);
+    setOwnerBusy(true);
+    try {
+      await ownerLogin({ email: ownerEmail.trim().toLowerCase(), password: ownerPass.trim() || undefined, code: ownerCode.trim() || undefined });
+      window.location.assign("/hq");
+    } catch (e) {
+      setOwnerErr(e);
+    } finally {
+      setOwnerBusy(false);
+    }
+  };
   const submit = async () => {
     if (busy) return;
     const value = email.trim().toLowerCase();
@@ -83,6 +105,17 @@ export function Login() {
         <Button variant="primary" size="lg" type="submit" loading={busy} disabled={disabled}>{busy ? "Requesting code" : "Email me a code"}</Button>
       </form>
       <p className="small secondary">No account yet? <Link to="/signup">Create one</Link>.</p>
+      <details className="stack-sm">
+        <summary className="small">Owner sign-in with password or authenticator</summary>
+        <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void ownerSubmit(); }}>
+          <TextField label="Owner email" type="email" value={ownerEmail} onChange={setOwnerEmail} autoComplete="username" inputMode="email" />
+          <TextField label="Owner password" type="password" value={ownerPass} onChange={setOwnerPass} autoComplete="current-password" />
+          <TextField label="Authenticator code (optional)" value={ownerCode} onChange={(v) => setOwnerCode(v.replace(/[^\d]/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} help="Use a password, a 6-digit code, or both." />
+          {ownerErr ? <ErrorBanner error={ownerErr} /> : null}
+          <Button type="submit" loading={ownerBusy}>{ownerBusy ? "Checking owner sign-in" : "Sign in to Owner HQ"}</Button>
+          <p className="small muted">First time? Sign in above with the owner email, open <code>/hq</code>, then set a password and authenticator in the Security tab.</p>
+        </form>
+      </details>
     </AuthCard>
   );
 }

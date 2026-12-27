@@ -31,6 +31,12 @@ function Routes() {
   useEffect(() => {
     if (loc.path === "/") navigate("/overview", { replace: true });
   }, [loc.path, navigate]);
+  const unknown = !(loc.path in TITLES) && loc.path !== "/" && !/^\/leads(\/\d+)?$/.test(loc.path);
+  // An unknown workspace address goes to the public front page instead of an
+  // inline 404 or a redirect back into the workspace.
+  useEffect(() => {
+    if (unknown) window.location.replace("/");
+  }, [unknown]);
   useEffect(() => {
     document.title = `${titleFor(loc.path)} | RentaSweep`;
   }, [loc.path]);
@@ -48,13 +54,7 @@ function Routes() {
     case "/settings": return <Settings />;
     case "/": return null;
     default:
-      return (
-        <div className="page">
-          <h1>Page not found</h1>
-          <p className="secondary">That workspace page does not exist.</p>
-          <div><Link to="/overview" className="btn btn-primary">Back to overview</Link></div>
-        </div>
-      );
+      return null;
   }
 }
 

@@ -181,51 +181,176 @@ rentasweep sync`}</code></pre>
   );
 }
 
+import type { PlanCard } from "../../api/types.ts";
+
+const FALLBACK_FEATURES: [string, string][] = [
+  ["web_discovery", "Web discovery"],
+  ["audits", "Website audits and findings"],
+  ["proof_cards", "Proof Cards"],
+  ["proof_branding", "Proof Card branding"],
+  ["export", "CSV / JSON export"],
+  ["scheduled_runs", "Scheduled discovery runs"],
+  ["branches", "Branches, members and webhooks"],
+];
+
+const STATE_TEXT: Record<string, string> = { live: "Included", hold: "Paused", later: "Coming later", off: "Not included" };
+
+function money(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+function planState(plan: PlanCard, key: string): string {
+  const explicit = plan.feature_states?.[key];
+  if (explicit && STATE_TEXT[explicit]) return explicit;
+  return plan.features?.[key] ? "live" : "off";
+}
+
+function limitLines(plan: PlanCard): string[] {
+  const out: string[] = [];
+  if (plan.allowance?.text) out.push(plan.allowance.text);
+  else if (plan.limits?.daily_cap) out.push(`${plan.limits.daily_cap} leads per day`);
+  else if (plan.limits?.monthly_cap) out.push(`${money(plan.limits.monthly_cap)} leads per month`);
+  else out.push("No lead cap");
+  if (plan.limits?.monthly_cap && plan.allowance?.window_hours) out.push(`${money(plan.limits.monthly_cap)} leads per calendar month cap`);
+  if (plan.limits?.god_cap) out.push(`${money(plan.limits.god_cap)} GOD-TIER leads included`);
+  return out;
+}
+
+function CapacityChart({ plans }: { plans: PlanCard[] }) {
+  const values = plans.map((p) => (p.allowance?.unlimited ? null : p.allowance?.per_month ?? p.limits?.monthly_cap ?? 0));
+  const max = Math.max(1, ...values.filter((v): v is number => typeof v === "number"));
+  return (
+    <section className="pub-section capacity-chart" aria-labelledby="capacity-h">
+      <div className="row-between">
+        <div>
+          <h2 id="capacity-h">Monthly lead capacity</h2>
+          <p className="small secondary">How much each plan can unlock in a month. Values come from the live plan limits.</p>
+        </div>
+      </div>
+      <div className="capacity-bars">
+        {plans.map((plan, i) => {
+          const value = values[i];
+          const unlimited = value === null;
+          const pct = unlimited ? 100 : Math.max(3, Math.round(((value || 0) / max) * 100));
+          return (
+            <div className="capacity-row" key={plan.id}>
+              <div className="capacity-label"><strong>{plan.name}</strong><span className="small muted">{plan.price}</span></div>
+              <div className="capacity-track" role="img" aria-label={`${plan.name}: ${unlimited ? "no lead cap" : `${money(value || 0)} leads per month`}`}>
+                <span style={{ width: `${pct}%` }} />
+              </div>
+              <div className="capacity-value">
+                <strong>{unlimited ? "No cap" : `${plan.id === "FREE" ? "≈ " : ""}${money(value || 0)}` }</strong>
+                <span className="small muted">{unlimited ? "fair use applies" : "leads / month"}</span>
+              </div>
+              <div className="capacity-cost small muted">
+                {unlimited ? "Fair use" : plan.price_usd === 0 ? "Free" : plan.price_usd && value ? `$${((plan.price_usd / value) * 1000).toFixed(2)} per 1,000 leads` : ""}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="small muted">Free is an estimate from its rolling allowance. Paid plans start after payment is confirmed.</p>
+    </section>
+  );
+}
+
 export function Pricing() {
-  const { config } = useSession();
+  const { config, status } = useSession();
   const pro = config?.prices?.PRO || "$29/mo";
   const agency = config?.prices?.AGENCY || "$79/mo";
-  const rows: [string, string, string, string][] = [
-    ["Lead allowance", "15 unlocked leads per rolling UTC day", "1,500 per calendar month", "Unlimited"],
-    ["Web discovery", "Included", "Included", "Included"],
-    ["Website audits and findings", "Included", "Included", "Included"],
-    ["Proof Cards", "Included", "Included with your branding", "Included with your branding"],
-    ["CSV / JSON export", "Not included", "Included", "Included"],
-    ["Paid provider discovery", "If the server has a provider key", "If the server has a provider key", "If the server has a provider key"],
-    ["Agency profile and branches", "Not included", "Branding and booking link", "Branches, members, API key and webhooks"],
-    ["Parallel devices (CLI pairing)", "2 by default", "2 by default", "2 by default; the owner can change the limit"],
-    ["Referral credits", "Included", "Included", "Included"],
+  const serverPlans = config?.plans && config.plans.length ? config.plans : null;
+  const featureRows: { key: string; label: string }[] = config?.features?.length
+    ? config.features.map((f) => ({ key: f.key, label: f.label }))
+    : FALLBACK_FEATURES.map(([key, label]) => ({ key, label }));
+  const visibleFeatures = serverPlans
+    ? featureRows.filter((f) => serverPlans.some((p) => planState(p, f.key) !== "off"))
+    : featureRows;
+  const fallbackPlans: PlanCard[] = [
+    { id: "FREE", name: "Free", price: "$0", audience: "Try the full workflow on a small allowance.", allowance: { text: "15 leads every day", short: "15/day", per_month: 450, unlimited: false }, features: { web_discovery: true, audits: true, proof_cards: true, export: false, scheduled_runs: false, proof_branding: false, branches: false } },
+    { id: "PRO", name: "Pro", price: pro, audience: "For freelancers who send proof-backed outreach every day.", allowance: { text: "1,500 leads a month", short: "1,500/mo", per_month: 1500, unlimited: false }, features: { web_discovery: true, audits: true, proof_cards: true, export: true, scheduled_runs: true, proof_branding: true, branches: false } },
+    { id: "AGENCY", name: "Agency", price: agency, audience: "For agencies that manage branches, clients and more volume.", allowance: { text: "No lead cap (fair use applies)", short: "No cap", unlimited: true, per_month: null }, features: { web_discovery: true, audits: true, proof_cards: true, export: true, scheduled_runs: true, proof_branding: true, branches: true } },
   ];
+  const plans = serverPlans || fallbackPlans;
   return (
     <div className="pub-main">
       <PageHead
         eyebrow="Pricing"
-        title="Simple plans. Paid features start only after payment is confirmed."
-        lede="Free lets you test the whole workflow with a daily allowance. Pro adds volume, export and Proof Card branding. Agency adds branch and client tools."
+        title="Plans that grow with your outreach."
+        lede="Start free. Upgrade when you need more leads. Paid plans start only after payment is confirmed."
       />
       <section className="pub-section" aria-label="Plan comparison">
         <div className="plan-cards">
-          {([["Free", "$0", 1], ["Pro", pro, 2], ["Agency", agency, 3]] as [string, string, 1 | 2 | 3][]).map(([name, price, col]) => (
-            <div key={name} className="feature-card plan-card">
-              <div className="row-between"><h3>{name}</h3><span className="badge">{price}</span></div>
-              <dl className="plan-card-list">
-                {rows.map((row) => (
-                  <div key={name + row[0]}><dt>{row[0]}</dt><dd>{row[col]}</dd></div>
-                ))}
-              </dl>
+          {plans.map((plan) => {
+            const [priceMain, priceSuffix] = plan.price.includes("/") ? plan.price.split("/") : [plan.price, ""];
+            return (
+              <div key={plan.id} className={`plan-card${plan.id === "PRO" ? " plan-card-pro" : ""}`}>
+                <div className="plan-top">
+                  <div className="plan-title">
+                    <span className="plan-name">{plan.name}</span>
+                    {plan.id === "PRO" ? <span className="plan-flag">Most popular</span> : null}
+                  </div>
+                  <div className="plan-price"><strong>{priceMain}</strong>{priceSuffix ? <span>/{priceSuffix}</span> : null}</div>
+                </div>
+                {plan.audience ? <p className="plan-audience">{plan.audience}</p> : null}
+                <div className="plan-allowance">
+                  <span className="eyebrow">Lead allowance</span>
+                  {limitLines(plan).map((line, i) => (
+                    <span key={line} className={i === 0 ? "plan-allowance-main" : "plan-allowance-sub"}>{line}</span>
+                  ))}
+                </div>
+                <ul className="plan-feats">
+                  {visibleFeatures.map((f) => {
+                    const state = planState(plan, f.key);
+                    return (
+                      <li key={f.key} className={`plan-feat is-${state}`}>
+                        <span className="plan-feat-ico" aria-hidden="true">{state === "live" ? "✓" : state === "later" ? "→" : "–"}</span>
+                        <span className="plan-feat-label">{f.label}</span>
+                        {state !== "live" ? <span className="plan-feat-state">{STATE_TEXT[state] || STATE_TEXT.off}</span> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="plan-cta">
+                  {plan.id === "FREE" ? (
+                    status === "authed" ? <a className="btn" href="/workspace/overview">Open workspace</a> : config?.email_auth_enabled === false ? <Link to="/login" className="btn">Log in</Link> : <Link to="/signup" className="btn">Create account</Link>
+                  ) : (
+                    <a className="btn btn-primary" href={status === "authed" ? "/workspace/billing" : "/login?return=%2Fworkspace%2Fbilling"}>{status === "authed" ? "Choose in Billing" : "Log in to upgrade"}</a>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <p className="small muted">Live values from the server. These update when the owner changes a plan limit or feature.</p>
+      </section>
+      <CapacityChart plans={plans} />
+      <section className="pub-section" aria-labelledby="pay-flow">
+        <h2 id="pay-flow">How a paid plan starts</h2>
+        <div className="steps">
+          {[
+            ["1", "Pick a plan", "Open Billing in your workspace and choose Pro or Agency."],
+            ["2", "Send the payment", "Use one of the payment methods shown in Billing. Only send money to the account on the page."],
+            ["3", "Add the transaction ID", "Paste the reference ID from your payment."],
+            ["4", "Owner checks it", "The owner reviews the payment in Owner HQ and approves or rejects it."],
+            ["5", "Your plan changes", "Only after approval. No card is charged here and nothing renews automatically."],
+          ].map(([n, t, d]) => (
+            <div className="step" key={n}>
+              <span className="n">Step {n}</span>
+              <h3>{t}</h3>
+              <p className="secondary small">{d}</p>
             </div>
           ))}
         </div>
-        <p className="small secondary">Prices shown come from the live server configuration. Payment methods shown in your workspace are the methods that are currently configured. A plan change happens only after the owner confirms the payment.</p>
-        <p className="small muted">Provider usage is billed by the provider you configure on the server (Serper or SerpApi). RentaSweep does not include provider credits.</p>
+        <p className="small muted">Provider usage (Serper or SerpApi) is billed by the provider you connect. RentaSweep does not include provider credits.</p>
       </section>
       <section className="pub-section cta-band">
         <div>
-          <h2>Start with the free allowance</h2>
-          <p className="secondary">{config?.email_auth_enabled === false ? "Account creation needs email delivery on this deployment. Use the public audit or log in if you already have an account." : "Create an account with your email, verify the code, and your workspace is ready."}</p>
+          <h2>Start free</h2>
+          <p className="secondary">{config?.email_auth_enabled === false ? "This deployment uses a login link. Log in if you already have an account." : "Create an account, verify your email, and run your first discovery."}</p>
         </div>
         <div className="row">
           {config?.email_auth_enabled === false ? <Link to="/login" className="btn btn-primary">Log in</Link> : <Link to="/signup" className="btn btn-primary">Create account</Link>}
+          <Link to="/cli" className="btn">Get the CLI</Link>
           <Link to="/docs" className="btn">Read the docs</Link>
         </div>
       </section>

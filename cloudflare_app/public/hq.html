@@ -11,8 +11,8 @@
 </head>
 <body>
 <header class="rs-head"><a class="rs-brand" href="/"><img src="/logo-mark.svg" width="22" height="22" alt="" style="vertical-align:-4px;margin-right:6px">RentaSweep HQ</a><div class="row"><span class="badge" id="pill">LOCK</span><a class="btn" href="/workspace">Workspace</a><button type="button" class="btn" id="theme">Theme</button><button type="button" class="btn" id="lock">Lock</button></div></header>
-<main class="rs-main"><p class="rs-err" id="err" role="alert" hidden></p><form novalidate class="card stack" id="gate"><input class="input" id="secret" type="password" autocomplete="off" placeholder="Admin secret" aria-label="Admin secret"><button class="btn btn-primary">Connect</button></form>
-<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button><button type="button" class="tab" data-v="e" aria-controls="t-e">Devices</button><button type="button" class="tab" data-v="f" aria-controls="t-f">Providers</button><button type="button" class="tab" data-v="y" aria-controls="t-y">Taxonomy</button><button type="button" class="tab" data-v="q" aria-controls="t-q">Usage</button><button type="button" class="tab" data-v="b" aria-controls="t-b">Billing</button><button type="button" class="tab" data-v="s" aria-controls="t-s">Security</button><button type="button" class="tab" data-v="x" aria-controls="t-x">Data</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section><section id="t-j" style="margin-top:12px" hidden></section><section id="t-r" style="margin-top:12px" hidden></section><section id="t-d" style="margin-top:12px" hidden></section><section id="t-e" style="margin-top:12px" hidden></section><section id="t-f" style="margin-top:12px" hidden></section><section id="t-y" style="margin-top:12px" hidden></section><section id="t-q" style="margin-top:12px" hidden></section><section id="t-b" style="margin-top:12px" hidden></section><section id="t-s" style="margin-top:12px" hidden></section><section id="t-x" style="margin-top:12px" hidden></section></div></main>
+<main class="rs-main"><p class="rs-err" id="err" role="alert" hidden></p><form novalidate class="card stack" id="gate" style="max-width:470px"><h2>Owner HQ access</h2><p class="small muted" style="margin:0">Open this page from an owner session (log in at <a href="/login">/login</a> with the owner email first). Then unlock with your owner password, your 6-digit authenticator code, or the local admin secret.</p><input class="input" id="secret" type="password" autocomplete="current-password" placeholder="Owner password or admin secret" aria-label="Owner password or admin secret"><input class="input" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Authenticator code (optional)" aria-label="Authenticator code"><button class="btn btn-primary">Unlock HQ</button></form>
+<div id="deck" hidden><div class="tabs" id="nav"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="z" aria-controls="t-z">Features</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button><button type="button" class="tab" data-v="e" aria-controls="t-e">Devices</button><button type="button" class="tab" data-v="f" aria-controls="t-f">Providers</button><button type="button" class="tab" data-v="y" aria-controls="t-y">Taxonomy</button><button type="button" class="tab" data-v="q" aria-controls="t-q">Usage</button><button type="button" class="tab" data-v="b" aria-controls="t-b">Billing</button><button type="button" class="tab" data-v="s" aria-controls="t-s">Security</button><button type="button" class="tab" data-v="x" aria-controls="t-x">Data</button></div><section id="t-o" style="margin-top:12px" hidden></section><section id="t-u" style="margin-top:12px" hidden></section><section id="t-t" style="margin-top:12px" hidden></section><section id="t-c" style="margin-top:12px" hidden></section><section id="t-z" style="margin-top:12px" hidden></section><section id="t-p" style="margin-top:12px" hidden></section><section id="t-j" style="margin-top:12px" hidden></section><section id="t-r" style="margin-top:12px" hidden></section><section id="t-d" style="margin-top:12px" hidden></section><section id="t-e" style="margin-top:12px" hidden></section><section id="t-f" style="margin-top:12px" hidden></section><section id="t-y" style="margin-top:12px" hidden></section><section id="t-q" style="margin-top:12px" hidden></section><section id="t-b" style="margin-top:12px" hidden></section><section id="t-s" style="margin-top:12px" hidden></section><section id="t-x" style="margin-top:12px" hidden></section></div></main>
 <footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer><aside class="drawer" id="sheet" aria-label="User inspector"></aside>
 <script src="/ui.js"></script><script>(function(){var $=RS.qs;
 function n(p,t,x,c){var e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;if(t==='button')e.type='button';if(p)p.appendChild(e);return e}
@@ -34,12 +34,16 @@ function load(reset){if(reset)cur=null;var i=++seq,p=new URLSearchParams({limit:
 q.onkeydown=function(e){if(e.key==='Enter')load(1)};load(1)}
 function inspect(id){A('users/detail?id='+id).then(function(d){var u=d.user,s=clear('#sheet'),em={email:u.email},again=function(){inspect(id)};B(s,'Close',function(){s.classList.remove('is-open')});n(s,'h2',u.email);
 P(s,['ACTIVE','HOLD','SUSPENDED'],String(u.status).toUpperCase(),function(v){var p=v==='ACTIVE'?A('users/unsuspend',em):v==='HOLD'?A('users/update',{id:id,status:'hold'}):RS.confirmDialog({title:'Suspend this user?',body:u.email}).then(function(y){return y&&A('users/suspend',em)});p.then(again,function(e){fail(e);again()})});
+if(u.plan!=='OWNER')act(s,'Cancel plan (move to Free)','users/cancel-plan',{id:id},again,1);
 var patch={id:id};P(s,PL,u.plan,function(v){patch.plan=v});var role=I(s,'Role',u.role);
 var nums={};['custom_daily_limit','custom_monthly_limit','custom_god_limit','max_devices','bonus_unlocks','god_bonus','commission_pct'].forEach(function(k){var i=I(s,k.replace(/_/g,' '),u[k]),row=n(s,'div',null,'row');i.inputMode='numeric';[-1,1].forEach(function(st){B(row,st<0?'-':'+',function(){i.value=Math.max(0,(+i.value||0)+st)})});nums[k]=[i,i.value]});
 var fo=u.feature_overrides||u.feature_overrides_json||{};if(typeof fo==='string')try{fo=JSON.parse(fo||'{}')}catch(e){fo={}}
 function sw(label,on){var l=n(s,'label',null,'row'),c=n(l,'input');c.type='checkbox';c.checked=Boolean(on);n(l,'span',label);return c}
-var hold=sw('payout hold',u.payout_hold),F={};['hunt_owner','webhooks','export','cli_sync','proof_branding'].forEach(function(k){F[k]=sw(k.replace('_',' '),fo[k]!==false)});var notes=I(s,'Admin notes',u.admin_notes,1);
-act(s,'Save user','users/update',function(){patch.role=role.value;patch.payout_hold=hold.checked?1:0;patch.admin_notes=notes.value;Object.keys(nums).forEach(function(k){var v=nums[k];if(v[0].value!==v[1]&&v[0].value!=='')patch[k]=+v[0].value});var o=Object.assign({},fo);Object.keys(F).forEach(function(k){o[k]=F[k].checked});patch.feature_overrides=o;return patch},again);
+var hold=sw('payout hold',u.payout_hold),tester=sw('Tester access (paused and coming-later features)',fo.tester===true);var notes=I(s,'Admin notes',u.admin_notes,1);
+var FK=[['web_discovery','Web discovery'],['cli_handoff','Send to CLI'],['audits','Audits'],['proof_cards','Proof cards'],['social_proof','Social proof'],['cli_sync','CLI sync'],['proof_branding','Proof branding'],['export','Export'],['scheduled_runs','Scheduled runs'],['webhooks','Webhooks'],['hunt_owner','Decision maker'],['branches','Branches']],fs={};
+n(s,'h3','Feature access','section-title');n(s,'p','Tier default follows the feature rollout. On and Off apply only to this user.','small muted');
+FK.forEach(function(f){var row=n(s,'div',null,'row-between');n(row,'span',f[1],'small');var sel=n(row,'select','','input');sel.setAttribute('aria-label',f[1]+' access');[['default','Tier default'],['true','On'],['false','Off']].forEach(function(o){var op=n(sel,'option',o[1]);op.value=o[0];if((fo[f[0]]===true?'true':fo[f[0]]===false?'false':'default')===o[0])sel.value=o[0]});fs[f[0]]=sel});
+act(s,'Save user','users/update',function(){patch.role=role.value;patch.payout_hold=hold.checked?1:0;patch.admin_notes=notes.value;Object.keys(nums).forEach(function(k){var v=nums[k];if(v[0].value!==v[1]&&v[0].value!=='')patch[k]=+v[0].value});var o={};FK.forEach(function(f){var v=fs[f[0]].value;o[f[0]]=v==='true'?true:v==='false'?false:null});o.tester=tester.checked?true:null;['export','webhooks','cli_sync','hunt_owner','proof_branding'].forEach(function(k){if(!Object.prototype.hasOwnProperty.call(o,k))o[k]=fo[k]});patch.feature_overrides=o;return patch},again);
 var out=n(null,'div',null,'stack');act(s,'Mint OTP / magic link','users/provision',{email:u.email,plan:u.plan},function(m){out.textContent='';[m.otp_code,m.magic_url].forEach(function(v){B(out,'Copy '+v,function(b){RS.copyText(v,b)})})});s.appendChild(out);
 act(s,'Rotate sessions','users/rotate-sessions',em,null,1);act(s,'Reset devices','devices/reset',em,again,1);
 d.devices.forEach(function(v){act(s,'Kick '+(v.device_name||'device'),'users/kick-device',{device_hash:v.device_hash},again,1)});
@@ -50,7 +54,8 @@ B(c,'Provision',function(b){
   RS.note(fe,'');o.textContent='';e.removeAttribute('aria-invalid');
   if(!e.value.trim()){RS.note(fe,'Enter an email address to provision.');e.setAttribute('aria-invalid','true');e.focus();return;}
   RS.busy(b,A('users/provision',{email:e.value.trim(),plan:plan}).then(function(m){o.textContent='OTP '+m.otp_code+' | '+m.magic_url;o.style.overflowWrap='anywhere'},function(x){RS.note(fe,x.message);e.setAttribute('aria-invalid','true');e.focus();}));
-});},fail)}
+});
+var tc=card(r,'Create Free / Pro / Agency test accounts');n(tc,'p','Creates one test account per plan on your owner email domain and returns a one-time code or magic link for each. Change the password after first sign-in.','small muted');B(tc,'Create test accounts',function(b){RS.busy(b,A('users/provision-test-accounts',{}).then(function(d){var box=n(tc,'div',null,'stack-sm');box.textContent='';d.accounts.forEach(function(a){n(box,'p',a.email+' | '+a.plan+(a.error?' | '+a.error:''),'small wrap-any');if(a.otp_code)B(box,'Copy OTP '+a.otp_code,function(bb){RS.copyText(a.otp_code,bb)});if(a.magic_url)B(box,'Copy magic link',function(bb){RS.copyText(a.magic_url,bb)})})},fail))},'btn-primary');},fail)}
 function config(){
   A('config').then(function(d){
     var r=clear('#t-c');
@@ -405,13 +410,31 @@ function billing(){
 }
 function security(){
   var r=clear('#t-s');
+  var ownerBox=n(r,'div',null,'stack');
+  RS.api.get('/api/owner/auth/status').then(function(s){
+    var c=card(ownerBox,'Owner password and authenticator');var st=s.owner_auth||{};
+    n(c,'p','Password: '+(st.password_set?'set':'not set')+' | Authenticator: '+(st.totp_enabled?'enabled':'not enabled')+(st.updated_at?' | updated '+st.updated_at:''),'small');
+    n(c,'p','Sign in with the owner email at /login, then unlock HQ with this password or code. Existing email sign-in still works.','small muted');
+    var pw=I(c,'New owner password (10 or more characters)','');pw.type='password';
+    B(c,'Save owner password',function(b){if(pw.value.length<10){RS.toast('Use at least 10 characters.');return;}RS.busy(b,RS.api.post('/api/owner/auth/setup',{password:pw.value}).then(function(){pw.value='';RS.toast('Owner password saved.');security();},fail));},'btn-primary');
+    var out=n(c,'div',null,'stack-sm');
+    B(c,'Generate authenticator secret',function(b){RS.busy(b,RS.api.post('/api/owner/auth/setup',{generate_totp:true}).then(function(d){
+      out.textContent='';
+      n(out,'p','Add this secret to your authenticator app. It is shown once. The authenticator is enabled now; keep the secret safe.','small');
+      n(out,'code','','wrap-any');out.lastChild.textContent=d.totp_secret||'';
+      if(d.otpauth_url)n(out,'p',d.otpauth_url,'small wrap-any');
+      B(out,'Copy secret',function(bb){RS.copyText(d.totp_secret||'',bb)});
+    },fail))},'btn-primary');
+    if(st.totp_enabled)B(c,'Disable authenticator',function(b){RS.confirmDialog({title:'Disable authenticator?',body:'Owner sign-in will use the password and admin secret only until you enable it again.'}).then(function(y){if(y)RS.busy(b,RS.api.post('/api/owner/auth/setup',{disable_totp:true}).then(function(){RS.toast('Authenticator disabled');security();},fail))})},'btn-danger');
+  },fail);
   A('security?limit=100').then(function(d){
     var top=card(r,'Security overview');
     n(top,'p','Failed admin auth 24h: '+d.stats.failed_admin_last_24h+' | admin events 24h: '+d.stats.admin_events_last_24h+' | suspended users: '+d.stats.suspended_users+' | active devices: '+d.stats.active_devices+' | revoked devices: '+d.stats.revoked_devices,'small');
     n(top,'p',d.note,'small muted');
+    act(top,'Run due scheduled runs','scheduled/run-due',{},function(res){RS.toast('Processed '+((res.processed||[]).length)+' due schedule(s).')});
     var list=card(r,'Admin and security events');
     if(!d.events.length)n(list,'p','No matching events.','small muted');
-    d.events.forEach(function(v){n(list,'div',[v.created_at,v.kind,v.actor,v.action,v.detail].filter(Boolean).join(' | '),'leak');});
+    d.events.forEach(function(v){var row=n(list,'div',null,'card stack');n(row,'span',[v.kind,v.actor,v.action].filter(Boolean).join(' | '),'small');n(row,'span',[v.created_at,v.detail].filter(Boolean).join(' | '),'small muted wrap-any');});
   },fail);
 }
 function dataops(){
@@ -456,10 +479,31 @@ function dataops(){
   }
   load();
 }
-var V={u:users,t:triage,c:config,p:ops,j:jobs,r:rules,d:diag,e:devices,f:providers,y:taxonomy,q:usage,b:billing,s:security,x:dataops,o:function(){A('overview').then(overview,fail)}};function go(v){RS.note($('#err'),'');RS.tabs.select($('#nav'),v);if(V[v])V[v]()}
+function features(){
+  Promise.all([A('features'),A('config')]).then(function(res){
+    var fd=res[0],cd=res[1],r=clear('#t-z');var limits=cd.overrides||{},cfg=cd.config||{};
+    var lc=card(r,'Plan limits and prices');
+    n(lc,'p','These values update the live Pricing page, the capacity chart, the Discovery allowance text and the limits the server enforces on the next request.','small muted');
+    var grid=n(lc,'div',null,'feat-grid'),inputs={};
+    var specs=[['FREE leads per window','FREE_DAILY_CAP'],['FREE window in hours (24 = day)','FREE_WINDOW_HOURS'],['FREE monthly cap (0 = off)','FREE_MONTHLY_CAP'],['PRO leads per month','PRO_MONTHLY_CAP'],['PRO rolling burst (0 = off)','PRO_BURST_LIMIT'],['Rolling window hours (shared)','BURST_WINDOW_HOURS'],['PRO GOD-TIER leads','PRO_GOD_CAP'],['AGENCY monthly fair-use cap (0 = off)','AGENCY_FAIR_USE_CAP'],['AGENCY GOD-TIER leads','AGENCY_GOD_CAP'],['Default paired devices','DEFAULT_MAX_DEVICES'],['PRO price label','PRICE_PRO'],['AGENCY price label','PRICE_AGENCY']];
+    specs.forEach(function(sp){var cell=n(grid,'div',null,'stack-sm');var i=I(cell,sp[0],(limits[sp[1]]!==undefined?limits[sp[1]]:cfg[sp[1]]));i.inputMode='numeric';inputs[sp[1]]=i});
+    var prev=n(lc,'p','','small secondary');
+    function preview(){var cap=+inputs.FREE_DAILY_CAP.value||0,win=Math.max(1,+inputs.FREE_WINDOW_HOURS.value||24),runs=Math.max(1,Math.floor(24/win)),fm=cap*runs*30,pm=+inputs.PRO_MONTHLY_CAP.value||0;prev.textContent='Free: '+cap+' leads every '+(win===24?'day':win+' hours')+' (about '+fm.toLocaleString('en-US')+' a month). Pro: '+pm.toLocaleString('en-US')+' leads a month.'}
+    Object.keys(inputs).forEach(function(k){inputs[k].oninput=preview});preview();
+    act(lc,'Save limits and prices','config',function(){var o={};specs.forEach(function(sp){var v=inputs[sp[1]].value.trim();if(v!=='')o[sp[1]]=v});return o},function(){features()});
+    var fc=card(r,'Feature rollout by plan');
+    n(fc,'p','Live: included and enforced. Paused: turned off with a notice. Coming later: shown as planned and locked. Not included: hidden from the plan. Tester access on a user unlocks Paused and Coming later features for that user.','small muted');
+    var tbl=n(fc,'div',null,'table-wrap'),table=n(tbl,'table',null,'tbl'),head=n(table,'thead'),hr=n(head,'tr');n(hr,'th','Feature');['FREE','PRO','AGENCY'].forEach(function(p){n(hr,'th',p)});
+    var body=n(table,'tbody'),sel={};
+    fd.features.forEach(function(f){var tr=n(body,'tr'),td=n(tr,'td');n(td,'strong',f.label);n(td,'div',f.description||'','small muted');sel[f.key]={};['FREE','PRO','AGENCY'].forEach(function(p){var cell=n(tr,'td'),sl=n(cell,'select','','input');sl.setAttribute('aria-label',f.label+' on '+p);fd.states.forEach(function(st){var o=n(sl,'option',fd.labels[st]);o.value=st;if(((fd.rollout[f.key]||{})[p]||'off')===st)sl.value=st});sel[f.key][p]=sl})});
+    act(fc,'Save feature rollout','features/update',function(){var o={};fd.features.forEach(function(f){o[f.key]={};['FREE','PRO','AGENCY'].forEach(function(p){o[f.key][p]=sel[f.key][p].value})});return {features:o}},function(){features()});
+    var note=card(r,'Per-user access');n(note,'p','Open Users, select an account, then set each feature to Tier default, On or Off and tick Tester access. Custom daily and monthly limits still override the plan limit for that account.','small muted');
+  },fail);
+}
+var V={u:users,t:triage,c:config,z:features,p:ops,j:jobs,r:rules,d:diag,e:devices,f:providers,y:taxonomy,q:usage,b:billing,s:security,x:dataops,o:function(){A('overview').then(overview,fail)}};function go(v){RS.note($('#err'),'');RS.tabs.select($('#nav'),v);if(V[v])V[v]()}
 RS.tabs($('#nav'),go);function locked(){document.querySelectorAll('#deck section').forEach(function(x){x.textContent=''});$('#deck').hidden=true;$('#gate').hidden=false;$('#pill').textContent='LOCKED';$('#pill').className='badge';$('#secret').value=''}
 function unlocked(){RS.note($('#err'),'');$('#gate').hidden=true;$('#deck').hidden=false;$('#pill').textContent='UNLOCKED';$('#pill').className='badge ok';go('o')}
-$('#gate').onsubmit=function(e){e.preventDefault();RS.note($('#err'),'');var pass=$('#secret').value;if(!pass)return RS.note($('#err'),'Enter the owner passphrase.');RS.busy(e.target.querySelector('button'),RS.api.post('/api/admin/unlock',{secret:pass}).then(function(){$('#secret').value='';unlocked()},function(x){$('#secret').value='';fail(x)}))};
+$('#gate').onsubmit=function(e){e.preventDefault();RS.note($('#err'),'');var pass=$('#secret').value;if(!pass&&!$('#code').value)return RS.note($('#err'),'Enter your owner password, authenticator code or admin secret.');RS.busy(e.target.querySelector('button'),RS.api.post('/api/admin/unlock',{secret:pass,password:pass,code:$('#code').value}).then(function(){$('#secret').value='';$('#code').value='';unlocked()},function(x){$('#secret').value='';$('#code').value='';fail(x)}))};
 $('#lock').onclick=function(){RS.api.post('/api/admin/lock',{}).then(locked,function(x){fail(x)})};
 A('config').then(function(){unlocked()},function(){locked()});
 })();</script></body></html>

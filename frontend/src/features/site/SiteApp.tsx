@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, RouterProvider, useRouter } from "../../router.tsx";
-import { SITE_BASE, appHref } from "../../router.tsx";
+import { SITE_BASE } from "../../router.tsx";
 import { SessionProvider, useSession } from "../../state/session.tsx";
 import { ToastProvider } from "../../state/toast.tsx";
 import { getHealth } from "../../api/endpoints.ts";
+import { CliPage } from "./Cli.tsx";
 import { Banner, Button, ErrorBanner } from "../../ui/kit.tsx";
 import { SiteShell } from "./SiteShell.tsx";
 import { Landing } from "./Landing.tsx";
@@ -153,15 +154,13 @@ function Simple({ title, children }: { title: string; children: React.ReactNode 
 
 function Routes() {
   const { loc } = useRouter();
-  const { config, status } = useSession();
+  const { config } = useSession();
   const support = config?.support_email || "support@rentasweep.com";
-  // Owner-locked first-entry rule: a signed-in visitor who opens the public
-  // landing page goes straight to the workspace, not back through marketing.
-  useEffect(() => {
-    if (status === "authed" && loc.path === "/") window.location.replace(appHref("/overview"));
-  }, [status, loc.path]);
+  // Changing the address to a public page always shows that public page, even
+  // when signed in. No forced redirect back into the workspace.
   switch (loc.path) {
-    case "/": return status === "authed" ? null : <Landing />;
+    case "/": return <Landing />;
+    case "/cli": return <CliPage />;
     case "/product": return <Product />;
     case "/how-it-works": return <HowItWorks />;
     case "/pricing": return <Pricing />;
@@ -201,7 +200,7 @@ function Frame() {
   const { loc } = useRouter();
   // Focus the main region and set the title on navigation so keyboard and screen-reader users land at the new page.
   useEffect(() => {
-    const titles: Record<string, string> = { "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service", "/refund": "Refund policy", "/cookies": "Cookie policy" };
+    const titles: Record<string, string> = { "/cli": "Command line", "/": "RentaSweep", "/product": "Product", "/how-it-works": "How it works", "/pricing": "Pricing", "/login": "Log in", "/signup": "Create account", "/verify": "Enter code", "/device": "Approve device", "/workspace/device": "Approve device", "/logout": "Sign out", "/docs": "Docs", "/changelog": "Changelog", "/status": "Status", "/privacy": "Privacy policy", "/terms": "Terms of service", "/refund": "Refund policy", "/cookies": "Cookie policy" };
     const t = titles[loc.path] || "Page not found";
     document.title = loc.path === "/" ? "RentaSweep | Website audit and lead workspace" : `${t} | RentaSweep`;
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');

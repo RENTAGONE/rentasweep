@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS users (
   payout_hold INTEGER NOT NULL DEFAULT 0,
   commission_pct REAL,
   admin_notes TEXT DEFAULT '',
+  owner_password_hash TEXT,
+  owner_totp_secret TEXT,
+  owner_totp_enabled INTEGER NOT NULL DEFAULT 0,
+  owner_totp_last_step INTEGER,
+  owner_auth_updated_at TEXT,
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -142,6 +147,8 @@ CREATE TABLE IF NOT EXISTS leads (
   owner_profiles_json TEXT DEFAULT '[]',
   tags_json TEXT DEFAULT '[]',
   audit_history_json TEXT DEFAULT '[]',
+  proof_removed_at TEXT,
+  proof_expires_at TEXT,
   synced_at TEXT NOT NULL,
   UNIQUE (user_id, place_hash)
 );
@@ -363,3 +370,36 @@ CREATE TABLE IF NOT EXISTS taxonomy_revisions (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_taxonomy_revisions_key ON taxonomy_revisions(item_key, version DESC);
+
+-- Scheduled discovery runs for paid plans (cron driven) and web-to-CLI handoffs.
+CREATE TABLE IF NOT EXISTS scheduled_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT,
+  plan_json TEXT NOT NULL,
+  interval_minutes INTEGER NOT NULL DEFAULT 1440,
+  status TEXT NOT NULL DEFAULT 'active',
+  next_run_at TEXT NOT NULL,
+  last_run_at TEXT,
+  last_job_id INTEGER,
+  last_status TEXT DEFAULT '',
+  last_error TEXT DEFAULT '',
+  runs_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_due ON scheduled_jobs(status, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_user ON scheduled_jobs(user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS cli_handoffs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  job_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  device_hash TEXT,
+  created_at TEXT NOT NULL,
+  acknowledged_at TEXT,
+  started_at TEXT,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cli_handoffs_user ON cli_handoffs(user_id, status, created_at);

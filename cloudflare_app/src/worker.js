@@ -46,6 +46,7 @@ const RUNTIME_DEFAULTS = {
   SOCIAL_TT_URL: "",
   SOCIAL_YT_URL: "",
   FREE_DAILY_CAP: 15,
+  FREE_WINDOW_HOURS: 24,
   PRO_MONTHLY_CAP: 1500,
   PRO_GOD_CAP: 30,
   AGENCY_GOD_CAP: 200,
@@ -65,7 +66,7 @@ const RUNTIME_BOOL_KEYS = [
   "EMAIL_AUTH_ENABLED",
 ];
 const RUNTIME_INT_KEYS = [
-  "FREE_DAILY_CAP", "PRO_MONTHLY_CAP", "PRO_GOD_CAP", "AGENCY_GOD_CAP",
+  "FREE_DAILY_CAP", "FREE_WINDOW_HOURS", "PRO_MONTHLY_CAP", "PRO_GOD_CAP", "AGENCY_GOD_CAP",
   "DEFAULT_MAX_DEVICES", "REFERRAL_BONUS_UNLOCKS", "REFERRAL_CAP",
   "FREE_MONTHLY_CAP", "FREE_BURST_LIMIT", "PRO_BURST_LIMIT", "BURST_WINDOW_HOURS",
   "AGENCY_FAIR_USE_CAP",
@@ -74,6 +75,7 @@ const RUNTIME_INT_KEYS = [
 // before anything is saved, so a malformed number cannot silently break limits.
 const RUNTIME_INT_LIMITS = {
   FREE_DAILY_CAP: [0, 100000],
+  FREE_WINDOW_HOURS: [1, 168],
   PRO_MONTHLY_CAP: [0, 1000000],
   PRO_GOD_CAP: [0, 100000],
   AGENCY_GOD_CAP: [0, 100000],
@@ -89,7 +91,8 @@ const RUNTIME_INT_LIMITS = {
 // Metadata shown by Owner HQ for each runtime setting. It describes the real
 // type, default and change behaviour; it is not a second source of values.
 const RUNTIME_KEY_META = {
-  FREE_DAILY_CAP: { category: "Amounts and caps", label: "FREE leads per UTC day", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
+  FREE_DAILY_CAP: { category: "Amounts and caps", label: "FREE leads per allowance window", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
+  FREE_WINDOW_HOURS: { category: "Amounts and caps", label: "FREE allowance window in hours (24 = UTC day)", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   FREE_MONTHLY_CAP: { category: "Amounts and caps", label: "FREE monthly cap (0 = off)", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   FREE_BURST_LIMIT: { category: "Amounts and caps", label: "FREE leads per rolling window (0 = off)", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   BURST_WINDOW_HOURS: { category: "Amounts and caps", label: "Rolling window length in hours", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
@@ -136,7 +139,7 @@ const RUNTIME_STRING_KEYS = [
 const RUNTIME_ALL_KEYS = [
   ...RUNTIME_BOOL_KEYS, ...RUNTIME_INT_KEYS, ...RUNTIME_STRING_KEYS,
 ];
-const FEATURE_OVERRIDE_KEYS = ["hunt_owner", "webhooks", "export", "cli_sync", "proof_branding"];
+const FEATURE_OVERRIDE_KEYS = ["hunt_owner", "webhooks", "export", "cli_sync", "proof_branding", "web_discovery", "cli_handoff", "audits", "proof_cards", "social_proof", "scheduled_runs", "branches", "tester"];
 let runtimeCache = { db: null, fingerprint: "", at: 0, overrides: {}, value: null };
 const adminLockouts = new Map();
 const adminVaultEpochs = new Map();
@@ -203,7 +206,7 @@ function isHashedAssetPath(path) {
 // Canonical React public routes. Each one serves the built public entry HTML
 // from ASSETS and the client router resolves the real path.
 const PUBLIC_APP_ROUTES = new Set([
-  "/", "/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs",
+  "/", "/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/logout", "/device", "/docs", "/cli",
   "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/offline", "/500",
 ]);
 
@@ -478,6 +481,160 @@ function featureEnabled(user, key, fallback = true) {
     return overrides[key];
   }
   return fallback;
+}
+
+// ---------------------------------------------------------------- owner email, owner auth, device auth
+
+const DEFAULT_OWNER_EMAILS = ["rentasweep.app@gmail.com", "rentagone@gmail.com", "rentagone.social@gmail.com"];
+const OWNER_EMAIL_DOMAINS = ["rentasweep.app", "rentagone.social"];
+
+function ownerEmails(env, cfg) {
+  const raw = String((cfg && cfg.OWNER_EMAILS) || (env && env.OWNER_EMAILS) || "").trim();
+  const extra = raw.split(/[,\s]+/).map((v) => v.trim().toLowerCase()).filter(Boolean);
+  return new Set([...DEFAULT_OWNER_EMAILS, ...extra]);
+}
+
+function isOwnerEmail(env, cfg, email) {
+  const value = String(email || "").trim().toLowerCase();
+  if (!value) return false;
+  if (ownerEmails(env, cfg).has(value)) return true;
+  const domain = value.split("@")[1] || "";
+  return OWNER_EMAIL_DOMAINS.includes(domain);
+}
+
+function bytesToHex(bytes) {
+  return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "").trim();
+  const out = new Uint8Array(Math.floor(clean.length / 2));
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  return out;
+}
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function base32Encode(bytes) {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of new Uint8Array(bytes)) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function base32Decode(text) {
+  const clean = String(text || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of clean) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function totpStepNow() {
+  return Math.floor(Date.now() / 1000 / 30);
+}
+
+async function totpCodeForStep(secretB32, step) {
+  const keyData = base32Decode(secretB32);
+  if (!keyData.length) return "";
+  const key = await crypto.subtle.importKey("raw", keyData, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const buf = new ArrayBuffer(8);
+  const view = new DataView(buf);
+  view.setUint32(0, Math.floor(step / 0x100000000));
+  view.setUint32(4, step >>> 0);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf));
+  const offset = sig[sig.length - 1] & 15;
+  const binary = ((sig[offset] & 127) << 24) | ((sig[offset + 1] & 255) << 16) | ((sig[offset + 2] & 255) << 8) | (sig[offset + 3] & 255);
+  return String(binary % 1000000).padStart(6, "0");
+}
+
+async function verifyTotp(secretB32, code, lastStep) {
+  const clean = String(code || "").replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(clean)) return { ok: false, step: 0 };
+  const now = totpStepNow();
+  for (const delta of [0, -1, 1]) {
+    const step = now + delta;
+    if (lastStep && step <= intOrZero(lastStep)) continue;
+    const expected = await totpCodeForStep(secretB32, step);
+    if (expected && timingSafeEqual(expected, clean)) return { ok: true, step };
+  }
+  return { ok: false, step: 0 };
+}
+
+async function hashOwnerPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const baseKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password || "")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, baseKey, 256);
+  return "pbkdf2$120000$" + bytesToHex(salt) + "$" + bytesToHex(bits);
+}
+
+async function verifyOwnerPassword(password, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
+  const iterations = Math.max(1000, Math.min(500000, intOrZero(parts[1])));
+  const salt = hexToBytes(parts[2]);
+  const baseKey = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password || "")), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, baseKey, 256);
+  return timingSafeEqual(bytesToHex(bits), parts[3]);
+}
+
+function ownerAuthStatus(user) {
+  return {
+    configured: Boolean((user && (user.owner_password_hash || user.owner_totp_enabled)) || false),
+    password_set: Boolean(user && user.owner_password_hash),
+    totp_enabled: Boolean(user && intOrZero(user.owner_totp_enabled) === 1),
+    updated_at: (user && user.owner_auth_updated_at) || "",
+  };
+}
+
+// Authenticate a paired CLI device by its device receipt. The token is the
+// same HMAC(secret, user_id + ":" + device_hash + ":" + token_version) issued
+// by /api/auth/device/poll and stored in the CLI account file.
+async function deviceAuthUser(env, request) {
+  const deviceId = String(request.headers.get("x-device-id") || "").trim();
+  const token = String(request.headers.get("x-device-token") || "").trim();
+  if (!deviceId || !token) return null;
+  const device = await env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(deviceId).first();
+  if (!device || device.revoked_at) return null;
+  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(device.user_id).first();
+  if (!user || isAccountBlocked(user)) return null;
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  if (!secret) return null;
+  const version = intOrZero(user.token_version) || 1;
+  const expected = await hmacHex(secret, user.id + ":" + deviceId + ":" + version);
+  if (!timingSafeEqual(expected, token)) return null;
+  try { await env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE device_hash = ?").bind(nowIso(), deviceId).run(); } catch (err) {}
+  return { user, device };
+}
+
+async function promoteOwnerEmail(env, cfg, user) {
+  if (!user || !isOwnerEmail(env, cfg, user.email)) return user;
+  if (normalPlan(user.plan) === "OWNER") return user;
+  try {
+    await env.DB.prepare("UPDATE users SET plan = 'OWNER', role = 'owner' WHERE id = ?").bind(user.id).run();
+    return { ...user, plan: "OWNER", role: "owner" };
+  } catch (err) {
+    return user;
+  }
 }
 
 function deviceLimitFor(user, cfg) {
@@ -997,16 +1154,19 @@ function quotaFor(plan, user, cfg) {
   if (String((user && user.monthly_reset_at) || "").slice(0, 7) !== month) {
     monthlyUsed = 0;
   }
-  const burstLimitRaw = plan === "FREE" ? intOrZero(cfg && cfg.FREE_BURST_LIMIT) : plan === "PRO" ? intOrZero(cfg && cfg.PRO_BURST_LIMIT) : 0;
-  const burstLimit = burstLimitRaw > 0 ? burstLimitRaw : null;
-  const burstWindowHours = Math.max(1, intOrZero(cfg && cfg.BURST_WINDOW_HOURS) || RUNTIME_DEFAULTS.BURST_WINDOW_HOURS);
+  const freeWindowHours = Math.max(1, intOrZero(cfg && cfg.FREE_WINDOW_HOURS) || 24);
+  const windowedFree = plan === "FREE" && freeWindowHours !== 24;
+  const burstLimitRaw = plan === "FREE" ? (windowedFree ? intOrZero(cfg && cfg.FREE_DAILY_CAP) : intOrZero(cfg && cfg.FREE_BURST_LIMIT)) : plan === "PRO" ? intOrZero(cfg && cfg.PRO_BURST_LIMIT) : 0;
+  let burstWindowHours = Math.max(1, intOrZero(cfg && cfg.BURST_WINDOW_HOURS) || RUNTIME_DEFAULTS.BURST_WINDOW_HOURS);
+  if (windowedFree) burstWindowHours = freeWindowHours;
+  const burstLimit = burstLimitRaw > 0 ? burstLimitRaw + (windowedFree ? bonus : 0) : null;
   const monthlyProxy = user && hasNumericValue(user.custom_monthly_limit)
     ? Math.max(0, intOrZero(user.custom_monthly_limit))
     : plan === "FREE" ? intOrZero(cfg && cfg.FREE_MONTHLY_CAP)
       : plan === "PRO" ? intOrZero(cfg && cfg.PRO_MONTHLY_CAP)
         : plan === "AGENCY" ? intOrZero(cfg && cfg.AGENCY_FAIR_USE_CAP) : 0;
   const monthlyCap = monthlyProxy > 0 ? monthlyProxy + bonus : -1;
-  const extras = { monthlyCap, burstLimit, burstWindowHours };
+  const extras = { monthlyCap, burstLimit, burstWindowHours, windowedFree };
   if (plan === "OWNER") {
     return { limit: -1, used: dailyUsed, remaining: -1, dailyUsed, monthlyUsed, ...extras };
   }
@@ -1060,7 +1220,12 @@ async function bumpUsageGuarded(env, plan, user, cfg, unlockedCount, godCount = 
   const n = Math.max(0, intOrZero(unlockedCount));
   const g = Math.max(0, intOrZero(godCount));
   const quota = quotaFor(plan, user, cfg);
-  const dailyLimit = plan === "FREE" ? quota.limit : -1;
+  const dailyLimit = plan === "FREE" && !quota.windowedFree ? quota.limit : -1;
+  if (quota.burstLimit != null && (quota.windowedFree || plan === "PRO")) {
+    const windowStart = new Date(Date.now() - quota.burstWindowHours * 3600000).toISOString();
+    const windowTotals = await ledgerTotals(env, user.id, windowStart);
+    if (windowTotals.available && windowTotals.total + n > quota.burstLimit) return { ok: false, quota };
+  }
   const monthlyLimit = quota.monthlyCap >= 0 ? quota.monthlyCap : plan === "PRO" ? quota.limit : -1;
   const godLimit = g > 0 ? godLimitFor(plan, user, cfg) : -1;
   const result = await env.DB.prepare(
@@ -1144,6 +1309,12 @@ async function usageSnapshot(env, plan, user, cfg) {
       burstUsed = null;
     }
   }
+  let remaining = quota.remaining;
+  if (quota.windowedFree) {
+    const burstRem = quota.burstLimit != null && burstUsed != null ? Math.max(0, quota.burstLimit - burstUsed) : null;
+    const monthRem = quota.monthlyCap >= 0 ? Math.max(0, quota.monthlyCap - quota.monthlyUsed) : -1;
+    if (burstRem != null) remaining = monthRem >= 0 ? Math.min(burstRem, monthRem) : burstRem;
+  }
   const proposal = PLAN_PROPOSAL[plan] || null;
   return {
     plan,
@@ -1154,7 +1325,9 @@ async function usageSnapshot(env, plan, user, cfg) {
     daily_used: quota.dailyUsed,
     monthly_limit: quota.monthlyCap >= 0 ? quota.monthlyCap : plan === "PRO" ? quota.limit : null,
     monthly_used: quota.monthlyUsed,
-    remaining: quota.remaining,
+    remaining,
+    windowed_allowance: quota.windowedFree,
+    allowance_window_hours: quota.burstWindowHours,
     god_limit: godLimitFor(plan, user, cfg),
     god_used: intOrZero(user && user.god_tier_used),
     burst_limit: quota.burstLimit,
@@ -1499,6 +1672,7 @@ async function handleSession(env, ctx, request) {
       enforcement: "server",
     },
     billing_config: billingConfig(env, plan, cfg),
+    providers: (() => { const p = discoveryProviders(env); return { serper: p.serper.configured, serpapi: p.serpapi.configured, duckduckgo: true }; })(),
     devices: {
       bound: deviceLimitFor(user, cfg),
       reset_hint: "Ask support to reset a device slot.",
@@ -1563,6 +1737,166 @@ function paymentRails(env, cfg) {
     rail("Nagad", m.nagad.number, "Send Money, then submit the transaction ID in your upgrade request.", "BDT"),
     rail("USDT", m.usdt.address, "Send on the " + m.usdt.network + " network only.", "USD"),
     rail("Payoneer", m.payoneer.email, "Send the Payoneer payment, then submit the transaction ID in your upgrade request.", "USD"),
+  ];
+}
+
+const FEATURE_STATES = ["live", "hold", "later", "off"];
+const FEATURE_STATE_LABELS = { live: "Live", hold: "Paused", later: "Coming later", off: "Not included" };
+const FEATURE_ROLLOUT_KEY = "feature_rollout_json";
+const FEATURE_CATALOG = [
+  { key: "web_discovery", label: "Web discovery", description: "Find businesses by country, city and niche from Discovery.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "cli_handoff", label: "Send plan to CLI", description: "Hand a Discovery plan to the terminal.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "audits", label: "Website audits", description: "Friction score, findings and re-audits for each lead.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "proof_cards", label: "Proof Cards", description: "Shareable public report for each audited lead.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "social_proof", label: "Social source evidence", description: "Round social icons and the 'How we found it' proof in the lead drawer.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "cli_sync", label: "CLI workspace sync", description: "Sync batches from the terminal into the workspace.", tiers: { FREE: "live", PRO: "live", AGENCY: "live" } },
+  { key: "proof_branding", label: "Proof Card branding", description: "Agency name, contact and booking link on Proof Cards.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
+  { key: "export", label: "CSV / JSON export", description: "Export leads with their findings.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
+  { key: "scheduled_runs", label: "Scheduled discovery runs", description: "Repeat a Discovery plan automatically.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
+  { key: "webhooks", label: "Webhooks", description: "Send new lead events to your own URL.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
+  { key: "hunt_owner", label: "Decision maker lookup", description: "Find public decision maker profiles.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
+  { key: "branches", label: "Agency branches and members", description: "Branch profiles, team seats and booking links.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
+];
+let featureRolloutCache = { db: null, at: 0, value: null };
+
+function defaultFeatureRollout() {
+  const out = {};
+  for (const f of FEATURE_CATALOG) out[f.key] = { ...f.tiers };
+  return out;
+}
+
+async function readFeatureRollout(env) {
+  const db = env && env.DB;
+  const now = Date.now();
+  if (featureRolloutCache.db === db && featureRolloutCache.value && now - featureRolloutCache.at < 2000) return featureRolloutCache.value;
+  const value = defaultFeatureRollout();
+  try {
+    const row = db && typeof db.prepare === "function" ? await db.prepare("SELECT value FROM meta WHERE key = ?").bind(FEATURE_ROLLOUT_KEY).first() : null;
+    const parsed = row && row.value ? JSON.parse(row.value) : null;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const f of FEATURE_CATALOG) {
+        const entry = parsed[f.key];
+        if (!entry || typeof entry !== "object") continue;
+        for (const plan of ["FREE", "PRO", "AGENCY"]) {
+          if (FEATURE_STATES.includes(entry[plan])) value[f.key][plan] = entry[plan];
+        }
+      }
+    }
+  } catch (err) {}
+  featureRolloutCache = { db, at: now, value };
+  return value;
+}
+
+function featureTierState(rollout, key, plan) {
+  if (plan === "OWNER") return "live";
+  const entry = rollout && rollout[key];
+  const state = entry && entry[plan];
+  return FEATURE_STATES.includes(state) ? state : "off";
+}
+
+function featureAllowedFor(user, plan, key, rollout, fallback = false) {
+  const overrides = featureOverridesFor(user);
+  if (Object.prototype.hasOwnProperty.call(overrides, key) && typeof overrides[key] === "boolean") return overrides[key];
+  if (plan === "OWNER") return true;
+  if (!rollout || !rollout[key]) return Boolean(fallback);
+  const state = featureTierState(rollout, key, plan);
+  if (state === "live") return true;
+  if (overrides.tester === true && state !== "off") return true;
+  return false;
+}
+
+function featureStateForUser(user, plan, key, rollout) {
+  const overrides = featureOverridesFor(user);
+  if (Object.prototype.hasOwnProperty.call(overrides, key) && typeof overrides[key] === "boolean") return overrides[key] ? "live" : "off";
+  if (plan === "OWNER") return "live";
+  const state = featureTierState(rollout, key, plan);
+  if (overrides.tester === true && state !== "off") return "live";
+  return state;
+}
+
+function planPriceUsd(label, fallback) {
+  const match = /(\d+(?:\.\d+)?)/.exec(String(label || ""));
+  return match ? Number(match[1]) : fallback;
+}
+
+function planAllowanceFor(id, cfg) {
+  const c = cfg || RUNTIME_DEFAULTS;
+  const money = (n) => Number(n).toLocaleString("en-US");
+  if (id === "FREE") {
+    const cap = Math.max(0, intOrZero(c.FREE_DAILY_CAP));
+    const windowHours = Math.max(1, intOrZero(c.FREE_WINDOW_HOURS) || 24);
+    const runsPerDay = Math.max(1, Math.floor(24 / windowHours));
+    const perMonth = cap * runsPerDay * 30;
+    const unit = windowHours === 24 ? "day" : `${windowHours} hours`;
+    return { amount: cap, window_hours: windowHours, per_day: cap * runsPerDay, per_month: perMonth, unlimited: false, text: `${cap} lead${cap === 1 ? "" : "s"} every ${unit === "day" ? "day" : windowHours + " hours"} (about ${money(perMonth)} a month)`, short: windowHours === 24 ? `${cap}/day` : `${cap}/${windowHours}h` };
+  }
+  if (id === "PRO") {
+    const monthly = Math.max(0, intOrZero(c.PRO_MONTHLY_CAP));
+    const burst = Math.max(0, intOrZero(c.PRO_BURST_LIMIT));
+    const windowHours = Math.max(1, intOrZero(c.BURST_WINDOW_HOURS) || 12);
+    const text = burst > 0 ? `Up to ${money(burst)} leads every ${windowHours} hours and ${money(monthly)} a month` : `${money(monthly)} leads a month`;
+    return { amount: burst > 0 ? burst : monthly, window_hours: burst > 0 ? windowHours : 0, per_day: null, per_month: monthly, unlimited: false, text, short: burst > 0 ? `${money(burst)}/${windowHours}h + ${money(monthly)}/mo` : `${money(monthly)}/mo` };
+  }
+  const fair = Math.max(0, intOrZero(c.AGENCY_FAIR_USE_CAP));
+  if (fair > 0) return { amount: fair, window_hours: 0, per_day: null, per_month: fair, unlimited: false, text: `${money(fair)} leads a month`, short: `${money(fair)}/mo` };
+  return { amount: 0, window_hours: 0, per_day: null, per_month: null, unlimited: true, text: "No lead cap (fair use applies)", short: "No cap" };
+}
+
+function planCatalog(cfg, rollout) {
+  const c = cfg || RUNTIME_DEFAULTS;
+  const roll = rollout || defaultFeatureRollout();
+  const featuresFor = (id) => {
+    const out = {};
+    const states = {};
+    for (const f of FEATURE_CATALOG) {
+      const state = id === "OWNER" ? "live" : featureTierState(roll, f.key, id);
+      out[f.key] = state === "live";
+      states[f.key] = state;
+    }
+    return { out, states };
+  };
+  const proPrice = String(c.PRICE_PRO || "$29/mo");
+  const agencyPrice = String(c.PRICE_AGENCY || "$79/mo");
+  const freeFeatures = featuresFor("FREE");
+  const proFeatures = featuresFor("PRO");
+  const agencyFeatures = featuresFor("AGENCY");
+  return [
+    {
+      id: "FREE",
+      name: "Free",
+      price: "$0",
+      price_usd: 0,
+      interval: "forever",
+      audience: "Try the full workflow on a small allowance.",
+      allowance: planAllowanceFor("FREE", c),
+      limits: { daily_cap: (intOrZero(c.FREE_WINDOW_HOURS) || 24) === 24 ? intOrZero(c.FREE_DAILY_CAP) : 0, window_cap: intOrZero(c.FREE_DAILY_CAP), window_hours: Math.max(1, intOrZero(c.FREE_WINDOW_HOURS) || 24), monthly_cap: intOrZero(c.FREE_MONTHLY_CAP), god_cap: 0 },
+      features: freeFeatures.out,
+      feature_states: freeFeatures.states,
+    },
+    {
+      id: "PRO",
+      name: "Pro",
+      price: proPrice,
+      price_usd: planPriceUsd(proPrice, 29),
+      interval: "month",
+      audience: "For freelancers who send proof-backed outreach every day.",
+      allowance: planAllowanceFor("PRO", c),
+      limits: { daily_cap: 0, monthly_cap: intOrZero(c.PRO_MONTHLY_CAP), god_cap: intOrZero(c.PRO_GOD_CAP), burst_cap: intOrZero(c.PRO_BURST_LIMIT), window_hours: Math.max(1, intOrZero(c.BURST_WINDOW_HOURS) || 12) },
+      features: proFeatures.out,
+      feature_states: proFeatures.states,
+    },
+    {
+      id: "AGENCY",
+      name: "Agency",
+      price: agencyPrice,
+      price_usd: planPriceUsd(agencyPrice, 79),
+      interval: "month",
+      audience: "For agencies that manage branches, clients and more volume.",
+      allowance: planAllowanceFor("AGENCY", c),
+      limits: { daily_cap: 0, monthly_cap: intOrZero(c.AGENCY_FAIR_USE_CAP), god_cap: intOrZero(c.AGENCY_GOD_CAP) },
+      features: agencyFeatures.out,
+      feature_states: agencyFeatures.states,
+    },
   ];
 }
 
@@ -1643,7 +1977,14 @@ async function handleScoreAndFilter(env, ctx, request) {
     unlocked.push(lead);
   }
 
-  const allowedUnlocked = quota.remaining < 0 ? unlocked.length : Math.min(unlocked.length, quota.remaining);
+  let filterRemaining = quota.remaining;
+  if (quota.windowedFree) {
+    const windowTotals = await ledgerTotals(env, user.id, new Date(Date.now() - quota.burstWindowHours * 3600000).toISOString());
+    const burstRem = windowTotals.available && quota.burstLimit != null ? Math.max(0, quota.burstLimit - windowTotals.total) : quota.remaining;
+    const monthRem = quota.monthlyCap >= 0 ? Math.max(0, quota.monthlyCap - quota.monthlyUsed) : -1;
+    filterRemaining = monthRem >= 0 ? Math.min(burstRem, monthRem) : burstRem;
+  }
+  const allowedUnlocked = filterRemaining < 0 ? unlocked.length : Math.min(unlocked.length, filterRemaining);
   const payable = unlocked.slice(0, allowedUnlocked);
   const overflow = unlocked.slice(allowedUnlocked).map((lead) => redactLead(lead));
   // Every payable lead gets a ledger row before the counters move, so monthly and
@@ -1760,7 +2101,8 @@ async function handleLeadsSync(env, ctx, request) {
     return json({ ok: false, code: "SESSION_MISSING", error: "session not found" }, 403);
   }
   if (isAccountOnHold(user)) return accountOnHoldResponse();
-  if (!featureEnabled(user, "cli_sync", true)) {
+  const cliSyncRollout = await readFeatureRollout(env);
+  if (!featureAllowedFor(user, normalPlan(user.plan), "cli_sync", cliSyncRollout, true)) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: "CLI sync is disabled for this account." }, 403);
   }
   const branchId = intOrZero(user.branch_id) || null;
@@ -2297,8 +2639,11 @@ async function handleLeadsExport(env, request) {
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   if (isAccountOnHold(user)) return accountOnHoldResponse();
-  if (!featureEnabled(user, "export", true)) {
-    return json({ ok: false, code: "FEATURE_DISABLED", message: "Export is disabled for this account." }, 403);
+  const exportPlan = previewPlanFor(request, user);
+  const exportAllowedByPlan = exportPlan === "PRO" || exportPlan === "AGENCY" || exportPlan === "OWNER";
+  const exportRollout = await readFeatureRollout(env);
+  if (!featureAllowedFor(user, exportPlan, "export", exportRollout, exportAllowedByPlan)) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: "CSV and JSON export is not enabled for this account. Check Plans or ask the owner." }, 403);
   }
   const format = String(url.searchParams.get("format") || "json").trim().toLowerCase();
   if (!["json", "csv"].includes(format)) {
@@ -4530,6 +4875,10 @@ async function handleAuthVerify(env, request) {
     await env.DB.prepare("UPDATE users SET status = 'active', disabled = 0 WHERE id = ?").bind(user.id).run();
     user = { ...user, status: "active", disabled: 0 };
   }
+  // A configured owner email becomes OWNER after the email is verified. This
+  // is the first-entry path for the owner: sign in with the owner email, open
+  // /hq, then set a password and an authenticator code in Owner HQ settings.
+  user = await promoteOwnerEmail(env, await runtimeConfig(env), user);
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const cookie = await sessionCookieFor(secret, user);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -4687,13 +5036,15 @@ async function handleAuthSignup(env, request) {
     } catch (err) {}
   }
   const defaultDevices = Math.max(1, Math.min(50, intOrZero(cfg.DEFAULT_MAX_DEVICES) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES));
+  const signupPlan = isOwnerEmail(env, cfg, email) ? "OWNER" : "FREE";
+  const signupRole = signupPlan === "OWNER" ? "owner" : "member";
   for (let attempt = 0; attempt < 5 && !user; attempt += 1) {
     try {
       await env.DB.prepare(
-        "INSERT INTO users (email, name, plan, max_devices, token_version, status, license_key, referral_code, referred_by, created_at) " +
-          "VALUES (?, ?, 'FREE', ?, 1, 'pending', ?, ?, ?, ?)"
+        "INSERT INTO users (email, name, plan, role, max_devices, token_version, status, license_key, referral_code, referred_by, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, 1, 'pending', ?, ?, ?, ?)"
       ).bind(
-        email, name, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, nowIso()
+        email, name, signupPlan, signupRole, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, nowIso()
       ).run();
     } catch (err) {}
     user = await findUser(env, email);
@@ -4743,8 +5094,31 @@ async function handleAuthMe(env, request) {
   const quota = quotaFor(plan, user, cfg);
   const godLimit = godLimitFor(plan, user, cfg);
   const usage = await usageSnapshot(env, plan, user, cfg);
+  const rollout = await readFeatureRollout(env);
   const featureOverrides = featureOverridesFor(user);
-  const webhooksEnabled = featureEnabled(user, "webhooks", true);
+  const webhooksEnabled = featureAllowedFor(user, plan, "webhooks", rollout, plan === "AGENCY" || plan === "OWNER");
+  const effectiveQuotaLimit = quota.windowedFree && quota.burstLimit != null ? quota.burstLimit : quota.limit;
+  const effectiveQuotaUsed = quota.windowedFree && quota.burstLimit != null ? Math.max(0, quota.burstLimit - usage.remaining) : (quota.dailyUsed || quota.monthlyUsed || 0);
+  const paidPlans = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
+  const featureMap = {
+    export: featureAllowedFor(user, plan, "export", rollout, paidPlans),
+    webhooks: webhooksEnabled && (plan === "AGENCY" || plan === "OWNER"),
+    hunt_owner: featureAllowedFor(user, plan, "hunt_owner", rollout, plan === "OWNER" || plan === "AGENCY") && (plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env, cfg))),
+    cli_sync: featureAllowedFor(user, plan, "cli_sync", rollout, true),
+    proof_branding: featureAllowedFor(user, plan, "proof_branding", rollout, paidPlans) && paidPlans,
+    web_discovery: featureAllowedFor(user, plan, "web_discovery", rollout, true),
+    cli_handoff: featureAllowedFor(user, plan, "cli_handoff", rollout, true),
+    audits: featureAllowedFor(user, plan, "audits", rollout, true),
+    proof_cards: featureAllowedFor(user, plan, "proof_cards", rollout, true),
+    social_proof: featureAllowedFor(user, plan, "social_proof", rollout, true),
+    scheduled_runs: featureAllowedFor(user, plan, "scheduled_runs", rollout, paidPlans) && paidPlans,
+    branches: featureAllowedFor(user, plan, "branches", rollout, plan === "AGENCY" || plan === "OWNER") && (plan === "AGENCY" || plan === "OWNER"),
+    referrals: true,
+    payments: cfg.PAYMENTS_ENABLED,
+  };
+  const featureStates = {};
+  for (const f of FEATURE_CATALOG) featureStates[f.key] = featureStateForUser(user, plan, f.key, rollout);
+  featureMap.webhooks = webhooksEnabled && featureMap.webhooks;
   let devices = [];
   try {
     const rows = await env.DB.prepare("SELECT device_hash, device_hash AS device_id, device_name, last_seen_at FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).all();
@@ -4794,9 +5168,9 @@ async function handleAuthMe(env, request) {
   const capabilities = {
     plan,
     quotas: {
-      limit: quota.limit,
-      remaining: quota.remaining,
-      daily_used: quota.dailyUsed,
+      limit: effectiveQuotaLimit,
+      remaining: usage.remaining,
+      daily_used: effectiveQuotaUsed,
       monthly_used: quota.monthlyUsed,
       daily_reset_at: today,
       monthly_reset_at: monthUtc(),
@@ -4811,15 +5185,9 @@ async function handleAuthMe(env, request) {
     max_devices: deviceLimitFor(user, cfg),
     branch_management: isManager(user),
     referral_cap: Math.max(0, intOrZero(cfg.REFERRAL_CAP)),
-    features: {
-      export: featureEnabled(user, "export", true),
-      webhooks: featureEnabled(user, "webhooks", true) && (plan === "AGENCY" || plan === "OWNER"),
-      hunt_owner: featureEnabled(user, "hunt_owner", true) && (plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env, cfg))),
-      cli_sync: featureEnabled(user, "cli_sync", true),
-      proof_branding: featureEnabled(user, "proof_branding", true) && (plan === "PRO" || plan === "AGENCY" || plan === "OWNER"),
-      referrals: true,
-      payments: cfg.PAYMENTS_ENABLED,
-    },
+    features: featureMap,
+    feature_states: featureStates,
+    tester: featureOverrides.tester === true,
   };
   return json({
     ok: true,
@@ -4829,9 +5197,11 @@ async function handleAuthMe(env, request) {
     status: String(user.status || "active"),
     branch_id: intOrZero(user.branch_id) || null,
     branch_info: branchInfo,
-    quota_used: quota.dailyUsed || quota.monthlyUsed || 0,
-    quota_limit: quota.limit,
-    quota_reset_at: plan === "PRO" ? monthUtc() : today,
+    quota_used: effectiveQuotaUsed,
+    quota_limit: effectiveQuotaLimit,
+    quota_reset_at: plan === "PRO" || quota.windowedFree ? (plan === "PRO" ? monthUtc() : "rolling") : today,
+    windowed_allowance: Boolean(quota.windowedFree),
+    allowance_window_hours: quota.burstWindowHours,
     god_tier_used: intOrZero(user.god_tier_used),
     god_tier_limit: godLimit,
     daily_stats: dailyStats,
@@ -4852,10 +5222,11 @@ async function handleAuthMe(env, request) {
       HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     },
     preview_tier: plan,
+    owner_auth: plan === "OWNER" ? ownerAuthStatus(user) : undefined,
     territory_stats: territoryStats,
     account: { email: user.email, name: user.name || "", plan, role: user.role || "member", status: user.status || "active" },
     quota: {
-      plan, limit: quota.limit, remaining: quota.remaining, daily_used: quota.dailyUsed, monthly_used: quota.monthlyUsed,
+      plan, limit: effectiveQuotaLimit, remaining: usage.remaining, daily_used: quota.dailyUsed, monthly_used: quota.monthlyUsed,
       monthly_limit: usage.monthly_limit, burst_limit: usage.burst_limit, burst_used: usage.burst_used,
       burst_remaining: usage.burst_remaining, burst_window_hours: usage.burst_window_hours, enforcement: "server",
     },
@@ -4879,15 +5250,56 @@ async function handleDeviceStart(env, request) {
   let payload = {};
   try { payload = await request.json(); } catch (e) { payload = {}; }
   const deviceId = String(payload.device_id || "").trim() || randomHex(8);
-  const userCode = secureUserCode();
+  // A signed-in browser can start pairing too. That code is approved at once
+  // and is claimed from the terminal with `rentasweep pair <code>`.
+  const auth = await sessionUserDetailed(env, request).catch(() => ({}));
+  const webUser = auth && auth.user && !auth.code ? auth.user : null;
+  const userCode = webUser ? "RS-" + randomHex(4).toUpperCase() : secureUserCode();
   const deviceCode = randomHex(16);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const now = nowIso();
   try {
     const deviceName = String(payload.device_name || "").trim().slice(0, 60) || null;
-    await env.DB.prepare("INSERT INTO device_codes (device_code, user_code, device_id, device_name, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(deviceCode, userCode, deviceId, deviceName, expiresAt, now).run();
+    await env.DB.prepare("INSERT INTO device_codes (device_code, user_code, device_id, device_name, approved_user_id, approved_at, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(deviceCode, userCode, deviceId, deviceName, webUser ? webUser.id : null, webUser ? now : null, webUser ? "approved" : "pending", expiresAt, now).run();
   } catch (e) {}
-  return json({ ok: true, device_code: deviceCode, user_code: userCode, device_id: deviceId, expires_at: expiresAt });
+  return json({ ok: true, device_code: webUser ? undefined : deviceCode, user_code: userCode, device_id: deviceId, expires_at: expiresAt, web_started: Boolean(webUser) });
+}
+
+// Claim a browser-started pairing code from the CLI. Only a code that the
+// signed-in website already approved can be claimed, and only once.
+async function handleDeviceClaim(env, request) {
+  if (!rateLimit(request.headers.get("cf-connecting-ip") || "unknown", "device-claim", 20, 60000)) {
+    return json({ ok: false, code: "RATE_LIMITED", message: "Too many pairing attempts. Wait a minute, then retry.", retry_after: 60 }, 429);
+  }
+  let payload = {};
+  try { payload = await request.json(); } catch (e) { payload = {}; }
+  const userCode = String(payload.user_code || payload.code || "").trim().toUpperCase();
+  if (!userCode) return json({ ok: false, code: "INVALID_INPUT", message: "Enter the pairing code shown on the website." }, 400);
+  const row = await env.DB.prepare("SELECT * FROM device_codes WHERE user_code = ? AND status = 'approved' AND approved_user_id IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(userCode).first();
+  if (!row) return json({ ok: false, code: "INVALID_CODE", message: "That pairing code is not active. Create a new code on the website and try again." }, 404);
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    await env.DB.prepare("DELETE FROM device_codes WHERE device_code = ?").bind(row.device_code).run();
+    return json({ ok: false, code: "SESSION_EXPIRED", message: "That pairing code expired. Create a new code on the website and try again." }, 410);
+  }
+  const deviceId = String(payload.device_id || "").trim() || row.device_id;
+  const deviceName = String(payload.device_name || "").trim().slice(0, 60) || row.device_name || "cli";
+  await env.DB.prepare("UPDATE device_codes SET device_id = ?, device_name = ?, status = 'claimed' WHERE device_code = ?").bind(deviceId, deviceName, row.device_code).run();
+  return json({ ok: true, device_code: row.device_code, device_id: deviceId, user_code: row.user_code, expires_at: row.expires_at });
+}
+
+// Browser-side status for a website-started pairing code.
+async function handleDeviceStatus(env, request) {
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user || auth.code) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  const url = new URL(request.url);
+  const userCode = String(url.searchParams.get("user_code") || "").trim().toUpperCase();
+  if (!userCode) return json({ ok: false, code: "INVALID_INPUT", message: "user_code is required" }, 400);
+  const row = await env.DB.prepare("SELECT user_code, approved_user_id, status, expires_at FROM device_codes WHERE user_code = ? ORDER BY created_at DESC LIMIT 1").bind(userCode).first();
+  if (!row) return json({ ok: true, status: "paired", paired: true });
+  if (row.approved_user_id && row.approved_user_id !== auth.user.id) return json({ ok: false, code: "NOT_FOUND", message: "Pairing code not found." }, 404);
+  if (new Date(row.expires_at).getTime() < Date.now()) return json({ ok: true, status: "expired", paired: false, expires_at: row.expires_at });
+  return json({ ok: true, status: row.status === "claimed" ? "claimed" : "approved", paired: false, expires_at: row.expires_at });
 }
 
 async function handleDeviceApprove(env, request) {
@@ -5093,13 +5505,215 @@ async function handleLemonWebhook(env, request) {
   return json({ ok: true, status });
 }
 
+// ---------------------------------------------------------------- scheduled runs and CLI handoff
+
+async function createQueuedDiscoveryJob(env, user, plan) {
+  const now = nowIso();
+  const jobId = Date.now() * 1000 + secureRandomInt(1000);
+  const branchId = intOrZero(user.branch_id) || null;
+  const firstLoc = plan.locations[0] || {};
+  const firstNiche = plan.niches[0] || {};
+  const context = {
+    schema_version: "1.0", plan_version: DISCOVERY_PLAN_VERSION,
+    location: firstLoc.label || "", category: firstNiche.phrase || "",
+    country: plan.countries[0] || "", mode: plan.search.fetch_mode,
+    limit: plan.target.value, query: plan.partitions[0] ? plan.partitions[0].query : "",
+    normalized_plan: plan, target_summary: plan.target_summary,
+  };
+  const queuedResult = {
+    provider_used: null, provider_attempts: [], candidates: [], normalized_plan: plan, target_summary: plan.target_summary,
+    warnings: plan.warnings || [],
+    partitions: plan.partitions.map((p) => Object.assign({}, p, { state: "queued", found: 0, unique: 0, candidates: 0, error: "", provider_attempts: [] })),
+    counts: discoveryEmptyCounts(plan), error_summary: "",
+    checkpoint: { processed_units: 0, total_units: plan.partitions.length, pending_units: plan.partitions.length, retries: 0, updated_at: now },
+  };
+  await env.DB.prepare(
+    "INSERT INTO jobs (id, user_id, branch_id, job_type, payload_json, status, result_json, created_at, updated_at) VALUES (?, ?, ?, 'discovery', ?, 'queued', ?, ?, ?)"
+  ).bind(jobId, user.id, branchId, JSON.stringify(context), JSON.stringify(queuedResult), now, now).run();
+  return { jobId, context, queuedResult };
+}
+
+const SCHEDULE_PLANS = ["PRO", "AGENCY", "OWNER"];
+
+async function lastInsertId(env, result) {
+  const direct = intOrZero(result && result.meta && result.meta.last_row_id);
+  if (direct) return direct;
+  try {
+    const row = await env.DB.prepare("SELECT last_insert_rowid() AS id").first();
+    return intOrZero(row && row.id);
+  } catch (err) {
+    return 0;
+  }
+}
+
+async function handleScheduledJobs(env, request, action, id) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  const planName = normalPlan(user.plan);
+  const scheduleRollout = await readFeatureRollout(env);
+  const eligible = SCHEDULE_PLANS.includes(planName) && featureAllowedFor(user, planName, "scheduled_runs", scheduleRollout, SCHEDULE_PLANS.includes(planName));
+  if (action === "list") {
+    const rows = (await env.DB.prepare("SELECT * FROM scheduled_jobs WHERE user_id = ? ORDER BY id DESC LIMIT 50").bind(user.id).all()).results || [];
+    return json({ ok: true, eligible, plan: planName, schedules: rows.map((row) => ({ id: row.id, name: row.name || "", interval_minutes: row.interval_minutes, status: row.status, next_run_at: row.next_run_at, last_run_at: row.last_run_at, last_job_id: row.last_job_id, last_status: row.last_status || "", last_error: row.last_error || "", runs_count: row.runs_count, created_at: row.created_at })) });
+  }
+  if (action === "create") {
+    if (!eligible) return json({ ok: false, code: "TIER_LOCKED", message: "Scheduled discovery runs are included with Pro, Agency and Owner plans." }, 403);
+    let payload = {};
+    try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+    const normalized = normalizeDiscoveryPlan(payload.plan && typeof payload.plan === "object" ? payload.plan : payload);
+    if (normalized.errors.length) return json({ ok: false, code: normalized.errors[0].code, message: normalized.errors[0].message, errors: normalized.errors }, 400);
+    const packError = await discoveryPackLocationError(env, null, String(user.allowed_countries || ""), normalized.plan.locations);
+    if (packError) return json({ ok: false, code: packError.code, message: packError.message, errors: [packError] }, 400);
+    const interval = Math.max(60, Math.min(43200, intOrZero(payload.interval_minutes) || 1440));
+    const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM scheduled_jobs WHERE user_id = ? AND status != 'deleted'").bind(user.id).first();
+    const cap = planName === "PRO" ? 3 : 10;
+    if (intOrZero(count && count.total) >= cap) return json({ ok: false, code: "LIMIT_REACHED", message: "This plan can keep up to " + cap + " scheduled runs. Delete one first." }, 409);
+    const now = nowIso();
+    const next = new Date(Date.now() + interval * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const name = String(payload.name || normalized.plan.partitions[0] ? payload.name || normalized.plan.partitions[0].query : "Scheduled discovery").trim().slice(0, 120) || "Scheduled discovery";
+    const result = await env.DB.prepare("INSERT INTO scheduled_jobs (user_id, name, plan_json, interval_minutes, status, next_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)").bind(user.id, name, JSON.stringify(normalized.plan), interval, next, now, now).run();
+    const scheduleId = await lastInsertId(env, result);
+    await logAdminEvent(env, "scheduled_job_create", "scheduled run #" + scheduleId + " every " + interval + " min", "scheduled/create", { schedule_id: scheduleId, interval_minutes: interval, partitions: normalized.plan.partitions.length }, user.id, user.email);
+    return json({ ok: true, schedule: { id: scheduleId, name, interval_minutes: interval, status: "active", next_run_at: next, plan: normalized.plan } });
+  }
+  const scheduleId = intOrZero(id);
+  const row = scheduleId ? await env.DB.prepare("SELECT * FROM scheduled_jobs WHERE id = ? AND user_id = ?").bind(scheduleId, user.id).first() : null;
+  if (!row) return json({ ok: false, code: "NOT_FOUND", message: "Scheduled run not found." }, 404);
+  if (action === "pause" || action === "resume") {
+    const next = new Date(Date.now() + Math.max(60, intOrZero(row.interval_minutes)) * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    await env.DB.prepare("UPDATE scheduled_jobs SET status = ?, next_run_at = ?, updated_at = ? WHERE id = ? AND user_id = ?").bind(action === "pause" ? "paused" : "active", next, nowIso(), scheduleId, user.id).run();
+    return json({ ok: true, id: scheduleId, status: action === "pause" ? "paused" : "active", next_run_at: next });
+  }
+  if (action === "delete") {
+    await env.DB.prepare("DELETE FROM scheduled_jobs WHERE id = ? AND user_id = ?").bind(scheduleId, user.id).run();
+    return json({ ok: true, id: scheduleId, deleted: true });
+  }
+  if (action === "run-now") {
+    if (!eligible) return json({ ok: false, code: "TIER_LOCKED", message: "Scheduled discovery runs are included with Pro, Agency and Owner plans." }, 403);
+    let plan;
+    try { plan = normalizeDiscoveryPlan(JSON.parse(row.plan_json || "{}")).plan; } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "Stored schedule plan is invalid." }, 400); }
+    const created = await createQueuedDiscoveryJob(env, user, plan);
+    const cfg = await runtimeConfig(env);
+    const job = await processDiscoveryJob(env, ctxGlobal, user, cfg, created.jobId, { maxUnits: 1000 });
+    const next = new Date(Date.now() + Math.max(60, intOrZero(row.interval_minutes)) * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    await env.DB.prepare("UPDATE scheduled_jobs SET last_run_at = ?, last_job_id = ?, last_status = ?, last_error = '', runs_count = runs_count + 1, next_run_at = ?, updated_at = ? WHERE id = ?").bind(nowIso(), created.jobId, job ? job.status : "failed", next, nowIso(), scheduleId).run();
+    return json({ ok: true, id: scheduleId, job: discoveryJobView(job, true) });
+  }
+  return json({ ok: false, code: "INVALID_INPUT", message: "Unknown scheduled action." }, 400);
+}
+
+// ctxGlobal is a tiny shim so run-now can reuse the same processing helper
+// without a request-scoped waitUntil context.
+const ctxGlobal = { waitUntil() {} };
+
+async function runDueScheduledJobs(env, ctx) {
+  const due = (await env.DB.prepare("SELECT * FROM scheduled_jobs WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at LIMIT 10").bind(nowIso()).all()).results || [];
+  const out = [];
+  for (const schedule of due) {
+    const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(schedule.user_id).first();
+    let status = "skipped";
+    let jobId = null;
+    let error = "";
+    if (!user || isAccountBlocked(user) || !SCHEDULE_PLANS.includes(normalPlan(user.plan))) {
+      error = "Account is not eligible for scheduled runs.";
+    } else {
+      try {
+        if (isAccountOnHold(user)) throw new Error("Account is on hold.");
+        const normalized = normalizeDiscoveryPlan(JSON.parse(schedule.plan_json || "{}"));
+        if (normalized.errors.length || !normalized.plan.partitions.length) throw new Error(normalized.errors[0] ? normalized.errors[0].message : "empty plan");
+        const created = await createQueuedDiscoveryJob(env, user, normalized.plan);
+        const cfg = await runtimeConfig(env);
+        const job = await processDiscoveryJob(env, ctx, user, cfg, created.jobId, { maxUnits: 1000 });
+        jobId = created.jobId;
+        status = job ? job.status : "failed";
+      } catch (err) {
+        status = "failed";
+        error = String(err && err.message ? err.message : err).slice(0, 200);
+      }
+    }
+    const next = new Date(Date.now() + Math.max(60, intOrZero(schedule.interval_minutes)) * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    await env.DB.prepare("UPDATE scheduled_jobs SET last_run_at = ?, last_job_id = ?, last_status = ?, last_error = ?, runs_count = runs_count + 1, next_run_at = ?, updated_at = ? WHERE id = ?")
+      .bind(nowIso(), jobId, status, error, next, nowIso(), schedule.id).run();
+    out.push({ id: schedule.id, user_id: schedule.user_id, job_id: jobId, status, error });
+  }
+  return out;
+}
+
+// Web-to-CLI handoff: the website creates one server job and a pending handoff.
+// The paired CLI fetches the pending handoff with its device receipt, then
+// starts the same server job, so web and CLI never create two independent jobs.
+async function handleCliHandoffCreate(env, request) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+  const normalized = normalizeDiscoveryPlan(payload.plan && typeof payload.plan === "object" ? payload.plan : payload);
+  if (normalized.errors.length) return json({ ok: false, code: normalized.errors[0].code, message: normalized.errors[0].message, errors: normalized.errors }, 400);
+  const packError = await discoveryPackLocationError(env, null, String(user.allowed_countries || ""), normalized.plan.locations);
+  if (packError) return json({ ok: false, code: packError.code, message: packError.message, errors: [packError] }, 400);
+  const devices = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).first();
+  const created = await createQueuedDiscoveryJob(env, user, normalized.plan);
+  const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const result = await env.DB.prepare("INSERT INTO cli_handoffs (user_id, job_id, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)").bind(user.id, created.jobId, nowIso(), expiresAt).run();
+  const handoffId = await lastInsertId(env, result);
+  const row = await env.DB.prepare("SELECT * FROM jobs WHERE id = ?").bind(created.jobId).first();
+  return json({
+    ok: true,
+    handoff: { id: handoffId, job_id: created.jobId, status: "pending", expires_at: expiresAt, cli_connected: intOrZero(devices && devices.total) > 0 },
+    job: discoveryJobView(row),
+    command: "rentasweep handoff run",
+  }, 202);
+}
+
+async function handleCliHandoff(env, request, action, id) {
+  const auth = await deviceAuthUser(env, request);
+  if (!auth) return json({ ok: false, code: "SESSION_MISSING", message: "A paired device receipt is required." }, 401);
+  const user = auth.user;
+  if (isAccountOnHold(user)) return accountOnHoldResponse();
+  if (action === "pending") {
+    const handoff = await env.DB.prepare("SELECT * FROM cli_handoffs WHERE user_id = ? AND status IN ('pending','acknowledged') AND expires_at > ? ORDER BY id ASC LIMIT 1").bind(user.id, nowIso()).first();
+    if (!handoff) return json({ ok: true, handoff: null });
+    const job = await env.DB.prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?").bind(handoff.job_id, user.id).first();
+    if (!job) return json({ ok: true, handoff: null });
+    return json({ ok: true, handoff: { id: handoff.id, job_id: handoff.job_id, status: handoff.status, created_at: handoff.created_at, expires_at: handoff.expires_at }, job: discoveryJobView(job) });
+  }
+  const handoffId = intOrZero(id);
+  const handoff = handoffId ? await env.DB.prepare("SELECT * FROM cli_handoffs WHERE id = ? AND user_id = ?").bind(handoffId, user.id).first() : null;
+  if (!handoff) return json({ ok: false, code: "NOT_FOUND", message: "Handoff not found." }, 404);
+  if (new Date(handoff.expires_at).getTime() < Date.now()) return json({ ok: false, code: "SESSION_EXPIRED", message: "This handoff has expired. Send the plan to CLI again from the website." }, 410);
+  if (action === "ack") {
+    if (handoff.status === "pending") {
+      await env.DB.prepare("UPDATE cli_handoffs SET status = 'acknowledged', device_hash = ?, acknowledged_at = ? WHERE id = ?").bind(auth.device.device_hash, nowIso(), handoffId).run();
+    }
+    return json({ ok: true, handoff: { id: handoffId, job_id: handoff.job_id, status: "acknowledged" } });
+  }
+  if (action === "start") {
+    let payload = {};
+    try { payload = await request.json(); } catch (err) { payload = {}; }
+    const now = nowIso();
+    await env.DB.prepare("UPDATE cli_handoffs SET status = 'started', device_hash = ?, acknowledged_at = COALESCE(acknowledged_at, ?), started_at = COALESCE(started_at, ?) WHERE id = ?").bind(auth.device.device_hash, now, now, handoffId).run();
+    const cfg = await runtimeConfig(env);
+    const job = await processDiscoveryJob(env, ctxGlobal, user, cfg, handoff.job_id, { maxUnits: payload.max_units || 1000 });
+    if (!job) return json({ ok: false, code: "NOT_FOUND", message: "The linked discovery job was not found." }, 404);
+    return json({ ok: true, handoff: { id: handoffId, job_id: handoff.job_id, status: "started" }, job: discoveryJobView(job, true) });
+  }
+  return json({ ok: false, code: "INVALID_INPUT", message: "Unknown handoff action." }, 400);
+}
+
 // ---------------------------------------------------------------- admin
 
+function adminSigningSecret(env) {
+  return String(env.ADMIN_SECRET || "").trim() || cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET) || "";
+}
+
 async function adminGuard(env, request) {
-  const secret = String(env.ADMIN_SECRET || "").trim();
+  const secret = adminSigningSecret(env);
   if (!secret) return "ADMIN_SECRET is not configured";
+  const configured = String(env.ADMIN_SECRET || "").trim();
   const provided = String(request.headers.get("x-admin-secret") || "").trim();
-  if (provided && timingSafeEqual(secret, provided)) return "";
+  if (configured && provided && timingSafeEqual(configured, provided)) return "";
   const adminCookie = cookieValue(request, "rs_admin_session");
   if (adminCookie) {
     const parts = adminCookie.split(".");
@@ -5137,12 +5751,32 @@ async function handleAdminUnlock(env, request) {
   if (normalPlan(auth.user.plan) !== "OWNER") {
     return json({ ok: false, code: "TIER_LOCKED", error: "OWNER session required" }, 403);
   }
-  const secret = String(env.ADMIN_SECRET || "").trim();
+  const secret = adminSigningSecret(env);
   if (!secret) return json({ ok: false, code: "ADMIN_NOT_CONFIGURED", error: "ADMIN_SECRET is not configured" }, 503);
+  const configured = String(env.ADMIN_SECRET || "").trim();
   const provided = String(payload.secret || payload.admin_secret || "").trim();
-  if (!provided || !timingSafeEqual(secret, provided)) {
+  const password = String(payload.password || "").trim();
+  const code = String(payload.code || payload.totp || "").trim();
+  const authStatus = ownerAuthStatus(auth.user);
+  let allowed = false;
+  let method = "";
+  if (configured && provided && timingSafeEqual(configured, provided)) { allowed = true; method = "admin_secret"; }
+  if (!allowed && password && auth.user.owner_password_hash) {
+    if (await verifyOwnerPassword(password, auth.user.owner_password_hash)) { allowed = true; method = "password"; }
+  }
+  if (!allowed && code && authStatus.totp_enabled && auth.user.owner_totp_secret) {
+    const plain = await decryptProviderKey(env, auth.user.owner_totp_secret);
+    const check = plain ? await verifyTotp(plain, code, auth.user.owner_totp_last_step) : { ok: false };
+    if (check.ok) {
+      allowed = true;
+      method = "totp";
+      try { await env.DB.prepare("UPDATE users SET owner_totp_last_step = ? WHERE id = ?").bind(check.step, auth.user.id).run(); } catch (err) {}
+    }
+  }
+  if (!allowed) {
     await recordAdminFailure(env, ip, "unlock");
-    return json({ ok: false, code: "ADMIN_SECRET_REJECTED", error: "admin secret rejected" }, 403);
+    const hint = authStatus.configured ? "Owner password or authenticator code rejected." : "Set an owner password and authenticator in HQ, or use the admin secret.";
+    return json({ ok: false, code: "ADMIN_SECRET_REJECTED", error: hint }, 403);
   }
   adminLockouts.delete(ip);
   const expires = Math.floor(Date.now() / 1000) + 7200;
@@ -5151,8 +5785,96 @@ async function handleAdminUnlock(env, request) {
   adminVaultEpochs.set(auth.user.id, epoch);
   const signature = await hmacHex(secret, "admin:" + auth.user.id + ":" + version + ":" + epoch + ":" + expires);
   const cookie = "rs_admin_session=" + auth.user.id + "." + expires + "." + epoch + "." + signature + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=7200";
-  await logAdminEvent(env, "admin_unlock", "owner vault unlocked", "admin/unlock", {}, auth.user.id, auth.user.email);
-  return json({ ok: true, unlocked: true, expires_in: 7200 }, 200, { "set-cookie": cookie });
+  await logAdminEvent(env, "admin_unlock", "owner vault unlocked via " + method, "admin/unlock", { method }, auth.user.id, auth.user.email);
+  return json({ ok: true, unlocked: true, expires_in: 7200, method }, 200, { "set-cookie": cookie });
+}
+
+async function handleOwnerAuthStatus(env, request) {
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user || auth.code) return json({ ok: false, code: auth.code || "SESSION_MISSING", message: "OWNER session required" }, 401);
+  if (normalPlan(auth.user.plan) !== "OWNER") return json({ ok: false, code: "TIER_LOCKED", message: "OWNER session required" }, 403);
+  return json({ ok: true, owner_auth: ownerAuthStatus(auth.user), owner_emails_active: isOwnerEmail(env, await runtimeConfig(env), auth.user.email) });
+}
+
+async function handleOwnerAuthSetup(env, request) {
+  const auth = await sessionUserDetailed(env, request);
+  if (!auth.user || auth.code) return json({ ok: false, code: auth.code || "SESSION_MISSING", message: "OWNER session required" }, 401);
+  if (normalPlan(auth.user.plan) !== "OWNER") return json({ ok: false, code: "TIER_LOCKED", message: "OWNER session required" }, 403);
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+  const updates = [];
+  const values = [];
+  let generatedSecret = "";
+  let otpauthUrl = "";
+  if (Object.prototype.hasOwnProperty.call(payload, "password")) {
+    const password = String(payload.password || "");
+    if (password.length < 10 || password.length > 200) {
+      return json({ ok: false, code: "INVALID_INPUT", message: "Owner password must be 10 to 200 characters." }, 400);
+    }
+    updates.push("owner_password_hash = ?");
+    values.push(await hashOwnerPassword(password));
+  }
+  if (payload.generate_totp === true || Object.prototype.hasOwnProperty.call(payload, "totp_secret")) {
+    let secretB32 = String(payload.totp_secret || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+    if (!secretB32) secretB32 = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+    if (secretB32.length < 16) return json({ ok: false, code: "INVALID_INPUT", message: "The authenticator secret is too short." }, 400);
+    let cipher = "";
+    try { cipher = await encryptProviderKey(env, secretB32); }
+    catch (err) { return json({ ok: false, code: "FEATURE_DISABLED", message: "Owner authenticator storage needs SESSION_HMAC_SECRET on this server." }, 503); }
+    updates.push("owner_totp_secret = ?", "owner_totp_enabled = 1", "owner_totp_last_step = NULL");
+    values.push(cipher);
+    generatedSecret = secretB32;
+    otpauthUrl = "otpauth://totp/RentaSweep:" + encodeURIComponent(auth.user.email) + "?secret=" + secretB32 + "&issuer=RentaSweep&algorithm=SHA1&digits=6&period=30";
+  }
+  if (payload.disable_totp === true) {
+    updates.push("owner_totp_enabled = 0", "owner_totp_secret = NULL", "owner_totp_last_step = NULL");
+  }
+  if (!updates.length) return json({ ok: false, code: "INVALID_INPUT", message: "Send a password or ask to generate an authenticator secret." }, 400);
+  updates.push("owner_auth_updated_at = ?");
+  values.push(nowIso());
+  await env.DB.prepare("UPDATE users SET " + updates.join(", ") + " WHERE id = ?").bind(...values, auth.user.id).run();
+  await logAdminEvent(env, "owner_auth_setup", "owner auth updated for " + auth.user.email, "owner/auth/setup", { password: Object.prototype.hasOwnProperty.call(payload, "password"), totp: Boolean(generatedSecret) }, auth.user.id, auth.user.email);
+  const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(auth.user.id).first();
+  return json({ ok: true, owner_auth: ownerAuthStatus(fresh), totp_secret: generatedSecret || undefined, otpauth_url: otpauthUrl || undefined });
+}
+
+async function handleAuthOwnerLogin(env, request) {
+  const ip = String(request.headers.get("cf-connecting-ip") || "unknown");
+  if (!rateLimit(ip, "owner-login", 10, 60000)) {
+    return json({ ok: false, code: "RATE_LIMITED", message: "Too many owner sign-in attempts. Wait a minute, then retry.", retry_after: 60 }, 429);
+  }
+  let payload = {};
+  try { payload = await request.json(); } catch (err) { return json({ ok: false, code: "INVALID_INPUT", message: "invalid json" }, 400); }
+  const email = String(payload.email || "").trim().toLowerCase();
+  const password = String(payload.password || "").trim();
+  const code = String(payload.code || payload.totp || "").trim();
+  if (!email || (!password && !code)) return json({ ok: false, code: "INVALID_INPUT", message: "Enter your owner email and password or authenticator code." }, 400);
+  const user = await findUser(env, email);
+  const genericError = () => json({ ok: false, code: "SESSION_MISSING", message: "Owner sign-in failed." }, 403);
+  if (!user || normalPlan(user.plan) !== "OWNER" || isAccountSuspended(user)) return genericError();
+  const status = ownerAuthStatus(user);
+  if (!status.configured) return json({ ok: false, code: "CONFIG_REQUIRED", message: "Owner sign-in is not set up yet. Sign in with the owner email first, then set a password and authenticator in HQ." }, 409);
+  let ok = false;
+  if (password && user.owner_password_hash) ok = await verifyOwnerPassword(password, user.owner_password_hash);
+  if (!ok && code && status.totp_enabled && user.owner_totp_secret) {
+    const plain = await decryptProviderKey(env, user.owner_totp_secret);
+    const check = plain ? await verifyTotp(plain, code, user.owner_totp_last_step) : { ok: false };
+    if (check.ok) {
+      ok = true;
+      try { await env.DB.prepare("UPDATE users SET owner_totp_last_step = ? WHERE id = ?").bind(check.step, user.id).run(); } catch (err) {}
+    }
+  }
+  if (!ok) {
+    await recordAdminFailure(env, ip, "owner-login");
+    return genericError();
+  }
+  adminLockouts.delete(ip);
+  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  const cookie = await sessionCookieFor(secret, user);
+  const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+  const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan) }), { status: 200, headers });
+  response.headers.set("set-cookie", cookie);
+  return response;
 }
 
 async function handleAdminLock(env, request) {
@@ -5498,6 +6220,36 @@ async function handleAdmin(env, request, action) {
     out.note = "Counts come from the database. They are not revenue estimates or growth forecasts.";
     return json(out);
   }
+  if (action === "features" && request.method === "GET") {
+    const rollout = await readFeatureRollout(env);
+    return json({ ok: true, features: FEATURE_CATALOG.map((f) => ({ key: f.key, label: f.label, description: f.description })), rollout, states: FEATURE_STATES, labels: FEATURE_STATE_LABELS });
+  }
+  if (action === "features/update" && request.method === "POST") {
+    const incoming = payload && payload.features && typeof payload.features === "object" && !Array.isArray(payload.features) ? payload.features : payload;
+    if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return json({ ok: false, code: "INVALID_INPUT", error: "features object is required" }, 400);
+    const current = await readFeatureRollout(env);
+    const next = JSON.parse(JSON.stringify(current));
+    const changed = [];
+    for (const f of FEATURE_CATALOG) {
+      const entry = incoming[f.key];
+      if (!entry || typeof entry !== "object") continue;
+      for (const planKey of ["FREE", "PRO", "AGENCY"]) {
+        if (!Object.prototype.hasOwnProperty.call(entry, planKey)) continue;
+        if (!FEATURE_STATES.includes(entry[planKey])) {
+          return json({ ok: false, code: "INVALID_INPUT", error: f.key + "." + planKey + " must be live, hold, later or off" }, 400);
+        }
+        next[f.key][planKey] = entry[planKey];
+        changed.push(f.key + "." + planKey);
+      }
+    }
+    if (!changed.length) return json({ ok: false, code: "INVALID_INPUT", error: "no feature states supplied" }, 400);
+    await env.DB.prepare(
+      "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).bind(FEATURE_ROLLOUT_KEY, JSON.stringify(next), nowIso()).run();
+    featureRolloutCache = { db: null, at: 0, value: null };
+    await logAdminEvent(env, "admin_features", "updated feature rollout", "features/update", { changed }, null, "admin:" + ip);
+    return json({ ok: true, rollout: next, changed });
+  }
   if (action === "config") {
     if (request.method === "GET") {
       const overrides = await readRuntimeOverrides(env);
@@ -5703,8 +6455,12 @@ async function handleAdmin(env, request, action) {
         if (!FEATURE_OVERRIDE_KEYS.includes(key)) {
           return json({ ok: false, code: "INVALID_INPUT", error: "unknown feature override: " + key }, 400);
         }
+        if (value === null) {
+          delete next[key];
+          continue;
+        }
         if (typeof value !== "boolean") {
-          return json({ ok: false, code: "INVALID_INPUT", error: "feature override " + key + " must be boolean" }, 400);
+          return json({ ok: false, code: "INVALID_INPUT", error: "feature override " + key + " must be boolean or null" }, 400);
         }
         next[key] = value;
       }
@@ -5896,6 +6652,40 @@ async function handleAdmin(env, request, action) {
     await logAdminEvent(env, "admin_packs_delete", "permanently deleted pack " + slug, "packs/delete", { slug }, null, "admin:" + ip);
     return json({ ok: true, slug, deleted: intOrZero(result.meta && result.meta.changes) });
   }
+  if (action === "users/cancel-plan" && request.method === "POST") {
+    const targetId = intOrZero(payload.id);
+    const targetEmail = String(payload.email || "").trim().toLowerCase();
+    const target = targetId
+      ? await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(targetId).first()
+      : targetEmail ? await findUser(env, targetEmail) : null;
+    if (!target) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
+    if (normalPlan(target.plan) === "OWNER") return json({ ok: false, code: "OWNER_PROTECTED", error: "The owner account plan cannot be changed from here." }, 403);
+    await env.DB.prepare("UPDATE users SET plan = 'FREE' WHERE id = ?").bind(target.id).run();
+    await logAdminEvent(env, "admin_users_cancel_plan", "moved " + target.email + " to FREE", "users/cancel-plan", { from: normalPlan(target.plan) }, target.id, "admin:" + ip);
+    await notifyDiscord(env, "Plan cancelled from HQ: " + target.email + " -> FREE");
+    return json({ ok: true, id: target.id, email: target.email, plan: "FREE" });
+  }
+  if (action === "users/provision-test-accounts" && request.method === "POST") {
+    let ownerRow = null;
+    try { ownerRow = await env.DB.prepare("SELECT email FROM users WHERE plan = 'OWNER' ORDER BY id LIMIT 1").first(); } catch (err) {}
+    const targetEmail = String(payload.email || (ownerRow && ownerRow.email) || "owner@rentasweep.app").trim().toLowerCase();
+    const local = targetEmail.split("@")[0] || "owner";
+    const domain = (targetEmail.split("@")[1] || "rentasweep.test").replace(/[^a-z0-9.-]/gi, "") || "rentasweep.test";
+    const accounts = [];
+    for (const [planId, label] of [["FREE", "free"], ["PRO", "pro"], ["AGENCY", "agency"]]) {
+      const email = label + "+" + local + "@" + domain;
+      const result = await provisionUser(env, email, planId, 0, cfg);
+      if (result.error) { accounts.push({ email, plan: planId, error: result.error }); continue; }
+      accounts.push({ email, plan: planId, role: planId === "FREE" ? "tester" : "tester", user_id: result.user_id, otp_code: result.otp_code, magic_url: result.magic_url });
+      await logAdminEvent(env, "admin_test_account", "provisioned test account " + email + " on " + planId, "users/provision-test-accounts", { plan: planId }, result.user_id, "admin:" + ip);
+    }
+    return json({ ok: true, accounts, note: "Use each one-time code or magic link once. Change the password after first sign-in." });
+  }
+  if (action === "scheduled/run-due" && request.method === "POST") {
+    const ran = await runDueScheduledJobs(env, ctxGlobal);
+    await logAdminEvent(env, "admin_scheduled_run_due", "processed " + ran.length + " due scheduled runs", "scheduled/run-due", { count: ran.length }, null, "admin:" + ip);
+    return json({ ok: true, processed: ran });
+  }
   if (action === "users/provision") {
     const email = String(payload.email || "").trim().toLowerCase();
     const plan = normalPlan(payload.plan || "FREE");
@@ -5920,6 +6710,9 @@ async function handleAdmin(env, request, action) {
     const note = String(payload.admin_note || "").slice(0, 500);
     await env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(normalPlan(req.requested_plan || req.plan), user.id).run();
     await env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id).run();
+    if (req.transaction_id) {
+      await env.DB.prepare("UPDATE payments SET status = 'APPROVED', reviewed_at = ?, note = ? WHERE user_id = ? AND transaction_id = ? AND status = 'PENDING'").bind(nowIso(), note, user.id, String(req.transaction_id)).run();
+    }
     await logAdminEvent(env, "admin_upgrade_approve", "approved upgrade " + id, "upgrade-requests/approve", { id, admin_note: note }, user.id, "admin:" + ip);
     return json({ ok: true, email: user.email, plan: normalPlan(req.requested_plan || req.plan), admin_note: note });
   }
@@ -5967,6 +6760,9 @@ async function handleAdmin(env, request, action) {
     )
       .bind(nowIso(), note, id)
       .run();
+    if (payment.transaction_id) {
+      await env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE user_id = ? AND transaction_id = ? AND status = 'PENDING'").bind(nowIso(), note, user.id, String(payment.transaction_id)).run();
+    }
     await notifyDiscord(env, "Manual payment approved: " + user.email + " -> " + plan);
     await logAdminEvent(env, "admin_payment_approve", "approved payment " + id, "payments/approve", { id, plan, admin_note: note }, user.id, "admin:" + ip);
     return json({ ok: true, plan, license_key: key, email: user.email, admin_note: note });
@@ -6890,7 +7686,7 @@ async function handleAgencyProfile(env, request) {
 
 // ---------------------------------------------------------------- proof card
 
-const PROOF_CSS = "*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#EEF1F6;color:#09090B;font:400 15px/1.6 'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}.wrap{max-width:680px;margin:0 auto;padding:24px 18px 32px}.sheet{background:#FFFFFF;border:1px solid #D8DFE9;border-radius:10px;padding:24px;box-shadow:0 1px 2px rgba(9,9,11,.05),0 8px 24px rgba(15,23,42,.06)}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #D8DFE9}.brandmark{display:inline-flex;align-items:center;gap:9px;color:#09090B;text-decoration:none;font:700 16px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.brandmark img{display:block;width:28px;height:28px;border-radius:6px;object-fit:contain;flex:none}.brieftag{font:600 10px/1.35 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280;text-align:right}.biz{margin:18px 0 0;font:700 26px/1.15 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.03em;color:#09090B;overflow-wrap:anywhere}.bizmeta{margin:6px 0 0;font:500 12px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;color:#6B7280;overflow-wrap:anywhere}.scoreblock{margin-top:20px;padding:16px;background:#F7F9FC;border:1px solid #D8DFE9;border-radius:8px}.scoretop{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.score{font:700 44px/0.95 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:#09090B}.score small{font:500 15px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:0;color:#6B7280}.scorelabel{font:600 10px/1.25 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280;text-align:right;padding-bottom:5px}.bar{height:6px;margin-top:14px;background:#E3E7EF;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:#E62E88;border-radius:99px}.k{margin:22px 0 0;font:600 10.5px/1.2 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6B7280}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}.tag{display:inline-flex;align-items:center;min-height:26px;padding:0 8px;border-radius:4px;border:1px solid #D8DFE9;background:#F7F9FC;color:#4B5563;font:600 11px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.tag-ice{background:rgba(2,132,199,.08);border-color:rgba(2,132,199,.26);color:#0284C7}.tag-pink{background:rgba(230,46,136,.08);border-color:rgba(230,46,136,.28);color:#E62E88}.leaklist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:0}.leaklist li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #E3E7EF;font-size:14px;line-height:1.55;color:#09090B}.leaklist li:last-child{border-bottom:0}.leaknum{font:700 11px/1.9 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.06em;color:#0284C7}.leak{margin:12px 0 0;font-size:14.5px;line-height:1.6;color:#4B5563}.bench{margin:12px 0 0;padding:10px 12px;background:#F7F9FC;border:1px solid #D8DFE9;border-radius:6px;color:#4B5563;font-size:12.5px;line-height:1.5}.notice{margin:12px 0 0;padding:10px 12px;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:6px;color:#B45309;font-size:13px}.ctarow{display:flex;margin-top:20px}.cta{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 20px;border-radius:6px;background:#E62E88;color:#FFFFFF;text-decoration:none;font:600 15px/1 'Inter',system-ui,sans-serif;border:1px solid #E62E88;box-shadow:inset 0 1px 0 0 rgba(255,255,255,.28)}.cta-dark{background:#09090B;color:#FFFFFF;border-color:#09090B;box-shadow:none}.prepared{margin:14px 0 0;color:#4B5563;font-size:13px}.footer{margin-top:18px;padding-top:14px;border-top:1px solid #D8DFE9;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.viral{display:inline-flex;align-items:center;gap:7px;color:#4B5563;text-decoration:none;font:600 11.5px/1.2 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.viral img{display:block;width:18px;height:18px;border-radius:4px}.footnote{color:#6B7280;font:500 10.5px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace}.missing{max-width:440px;margin:64px auto;padding:24px;background:#FFFFFF;border:1px solid #D8DFE9;border-radius:10px;text-align:center;color:#09090B}.missing img{width:32px;height:32px;border-radius:7px}.missing p{margin:10px 0 0;color:#4B5563;font-size:14px}@media(max-width:420px){.wrap{padding:18px 12px 28px}.sheet{padding:18px}.biz{font-size:22px}.score{font-size:44px}}\nhtml[data-theme=\"dark\"] body{background:#09090B;color:#F6F7FA}\nhtml[data-theme=\"dark\"] .sheet,html[data-theme=\"dark\"] .missing{background:#15161D;border-color:#2A2D3B;color:#F6F7FA;box-shadow:inset 0 1px 0 0 rgba(255,255,255,.08),0 8px 24px rgba(0,0,0,.35)}\nhtml[data-theme=\"dark\"] .brandbar{border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .brandmark,html[data-theme=\"dark\"] .biz,html[data-theme=\"dark\"] .score,html[data-theme=\"dark\"] .leaklist li{color:#F6F7FA}\nhtml[data-theme=\"dark\"] .bizmeta,html[data-theme=\"dark\"] .score small,html[data-theme=\"dark\"] .scorelabel,html[data-theme=\"dark\"] .k,html[data-theme=\"dark\"] .brieftag,html[data-theme=\"dark\"] .footnote{color:#9CA3AF}\nhtml[data-theme=\"dark\"] .scoreblock,html[data-theme=\"dark\"] .tag,html[data-theme=\"dark\"] .bench{background:#1D1F29;border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .tag,html[data-theme=\"dark\"] .bench,html[data-theme=\"dark\"] .leak,html[data-theme=\"dark\"] .prepared,html[data-theme=\"dark\"] .missing p,html[data-theme=\"dark\"] .viral{color:#C9CEDA}\nhtml[data-theme=\"dark\"] .tag-ice{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.34);color:#38BDF8}\nhtml[data-theme=\"dark\"] .bar{background:#222430}\nhtml[data-theme=\"dark\"] .bar i,html[data-theme=\"dark\"] .cta{background:#FF3B9A;border-color:#FF3B9A}\nhtml[data-theme=\"dark\"] .cta-dark{background:#F6F7FA;border-color:#F6F7FA;color:#09090B}\nhtml[data-theme=\"dark\"] .leaklist li,html[data-theme=\"dark\"] .footer{border-color:#2A2D3B}\nhtml[data-theme=\"dark\"] .leaknum{color:#38BDF8}";
+const PROOF_CSS = "*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#F4F1EE;background-image:radial-gradient(900px 420px at 85% -10%,rgba(226,84,128,.14),transparent 60%),radial-gradient(700px 380px at -10% 30%,rgba(59,130,246,.07),transparent 60%);background-attachment:fixed;color:#141317;font:400 15px/1.6 'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}.wrap{max-width:760px;margin:0 auto;padding:28px 18px 40px}.sheet{background:#fff;border:1px solid #ECE5E1;border-radius:22px;overflow:hidden;box-shadow:0 1px 2px rgba(9,9,11,.04),0 24px 60px rgba(70,30,45,.12)}.sheet::before{content:'';display:block;height:5px;background:linear-gradient(90deg,#E25480,#F19AB4 60%,#F6D5DF)}.hero{padding:26px 32px 28px;border-bottom:1px solid #F0EAE7}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:12px}.brandmark{display:inline-flex;align-items:center;gap:10px;color:#141317;text-decoration:none;font:700 16px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.mark{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#E25480,#B9355F);color:#fff;font:700 15px/1 'Space Grotesk',system-ui,sans-serif;box-shadow:0 4px 12px rgba(226,84,128,.35)}.brieftag{font:600 10px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#8A7F84;text-align:right}.biz{margin:22px 0 0;font:700 32px/1.1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.035em;color:#141317;overflow-wrap:anywhere}.bizmeta{margin:8px 0 0;font:500 12px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;color:#8A7F84;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}.tag{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;background:#F6F2F0;border:1px solid #EAE1DD;font-size:12px;font-weight:500;color:#5E5559;line-height:1.2}.tag-ice{background:#F3F6FC;border-color:#DCE5F5;color:#3E5680}.scorecard{display:flex;align-items:center;gap:22px;margin-top:22px;padding:20px 22px;background:linear-gradient(135deg,#FDF7F9,#FAF6F4);border:1px solid #F0E2E6;border-radius:16px}.gauge{--v:0;flex:none;width:108px;height:108px;border-radius:50%;background:conic-gradient(#E25480 calc(var(--v)*1%),#F1E4E8 0);display:flex;align-items:center;justify-content:center}.gauge-in{width:82px;height:82px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #F2E6EA}.gauge-in strong{font:700 32px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.gauge-in span{font:500 11px/1 'JetBrains Mono',ui-monospace,monospace;color:#8A7F84;margin-top:3px}.scoreinfo{display:flex;flex-direction:column;gap:5px;min-width:0}.eyebrow{font:600 10px/1.3 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#A08690}.verdict{font:700 22px/1.2 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.scorenote{font-size:12.5px;color:#7C7276;line-height:1.45}.body{padding:26px 32px 30px}.k{margin:0 0 14px;font:700 12px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#8A7F84}.leaklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.leaklist li{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;background:#FAF8F7;border:1px solid #EFE9E6;border-radius:13px;font-size:14.5px;line-height:1.55;color:#2A2528}.leaknum{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#E25480,#B9355F);color:#fff;font:700 11px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.02em}.leak{margin:12px 0 0;font-size:14.5px;line-height:1.6;color:#4A4346}.bench{margin:16px 0 0;padding:11px 16px;border-left:3px solid #E25480;background:#FBF4F6;border-radius:0 10px 10px 0;font-size:13.5px;color:#5E4E54;line-height:1.55}.notice{margin:16px 0 0;padding:11px 14px;border-radius:10px;background:#FEF2F2;border:1px solid #FAD8D8;color:#9B2C2C;font-size:13.5px}.prepared{margin:22px 0 0;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#8A7F84;font-weight:600}.ctarow{margin-top:22px}.cta{display:flex;align-items:center;justify-content:center;width:100%;padding:16px 20px;border-radius:13px;background:linear-gradient(135deg,#E25480,#C23D6B);color:#fff;font:600 15.5px/1 'Inter',system-ui,sans-serif;text-decoration:none;box-shadow:0 10px 24px rgba(226,84,128,.3);transition:transform .12s,box-shadow .12s}.cta:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(226,84,128,.36)}.cta-dark{background:linear-gradient(135deg,#2A2327,#141317);box-shadow:0 10px 24px rgba(20,19,23,.22)}.cardfoot{padding:18px 32px 22px;border-top:1px solid #F0EAE7;background:#FCFBFA}.footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}.viral{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#141317;text-decoration:none}.viral .mark{width:20px;height:20px;border-radius:6px;font-size:11px;box-shadow:none}.footnote{margin:0;font-size:11.5px;line-height:1.55;color:#93888C}.removal .footnote{max-width:60ch}.removal a{color:#B9355F;font-weight:600;text-decoration:underline;text-underline-offset:2px}.missing{max-width:440px;margin:70px auto;padding:36px 30px;background:#fff;border:1px solid #ECE5E1;border-radius:20px;box-shadow:0 20px 50px rgba(70,30,45,.1);text-align:center;color:#141317;font:400 15px/1.6 'Inter',system-ui,sans-serif}.missing .mark{margin:0 auto 14px}.missing p{margin:0 0 10px}.missing a{color:#B9355F;font-weight:600}.missing input{width:100%;padding:11px 12px;border:1px solid #DDD3D0;border-radius:10px;font:inherit}.missing .btn{display:inline-flex;align-items:center;justify-content:center;padding:12px 16px;border:0;border-radius:11px;background:linear-gradient(135deg,#E25480,#C23D6B);color:#fff;font:600 14px/1 'Inter',system-ui,sans-serif;cursor:pointer}@media (max-width:560px){.wrap{padding:14px 10px 28px}.sheet{border-radius:18px}.hero{padding:20px 20px 22px}.biz{font-size:26px}.scorecard{padding:16px;gap:16px;flex-wrap:wrap}.gauge{width:92px;height:92px}.gauge-in{width:70px;height:70px}.gauge-in strong{font-size:26px}.body{padding:22px 20px 24px}.cardfoot{padding:16px 20px 20px}.cta{padding:15px 16px}}@media print{body{background:#fff;background-image:none}.wrap{padding:0;max-width:none}.sheet{border:0;box-shadow:none;border-radius:0}.cta{box-shadow:none}}";
 
 function escapeHtml(value) {
   return String(value == null ? "" : value)
@@ -6932,11 +7728,11 @@ async function handleProofCard(env, ctx, request, proofId) {
       } catch (err) {}
     })());
   }
-  const cacheKey = new Request("https://rentasweep.internal/proof/" + encodeURIComponent(brand) + "/" + encodeURIComponent(planOverride || "auto") + "/" + encodeURIComponent(proofId), { method: "GET" });
-  const cached = await cacheMatch(cacheKey);
-  if (cached) return cached;
+  // Proof Cards are read straight from D1 and never edge-cached, so a deleted,
+  // revoked or suspended card cannot stay visible from a stale cache entry.
   let lead = await env.DB.prepare("SELECT * FROM leads WHERE proof_id = ?").bind(proofId).first();
-  const demoProof = !lead && proofId === "seedpf78014";
+  const demoEnabled = String(env.DEMO_PROOF_CARD_ENABLED || "").trim().toLowerCase() === "true";
+  const demoProof = !lead && demoEnabled && proofId === "seedpf78014";
   if (demoProof) {
     // Built in sample so a fresh D1 database still serves the demo proof card.
     lead = {
@@ -6955,14 +7751,23 @@ async function handleProofCard(env, ctx, request, proofId) {
     };
   }
   if (!lead) {
-    const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><img src='/logo.png' width='32' height='32' alt=''><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
+    const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
     return new Response(missingHtml, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
+  }
+  const removedAt = lead.proof_removed_at || "";
+  const expiresAt = lead.proof_expires_at || "";
+  const expired = Boolean(expiresAt) && new Date(expiresAt).getTime() < Date.now();
+  if (removedAt || expired) {
+    const reason = removedAt ? "This report was removed at the request of the business or the account owner." : "This report link has expired.";
+    const goneHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report unavailable - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>" + escapeHtml(reason) + "</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p></div></body></html>";
+    return new Response(goneHtml, { status: 410, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
   }
   const owner = demoProof
     ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com", feature_overrides_json: "{}" }
     : await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email, feature_overrides_json FROM users WHERE id = ?").bind(lead.user_id).first();
   const plan = planOverride || normalPlan(owner && owner.plan);
-  const paid = (plan === "PRO" || plan === "AGENCY" || plan === "OWNER") && featureEnabled(owner, "proof_branding", true);
+  const proofRollout = await readFeatureRollout(env);
+  const paid = (plan === "PRO" || plan === "AGENCY" || plan === "OWNER") && featureAllowedFor(owner, plan, "proof_branding", proofRollout, true);
   const suspended = String((owner && owner.status) || "active") !== "active";
   let flags = [];
   try { flags = JSON.parse(lead.defect_flags_json || "[]"); } catch (e) { flags = []; }
@@ -6971,8 +7776,11 @@ async function handleProofCard(env, ctx, request, proofId) {
   const moneyLeak = String(lead.money_leak_summary || "").trim() || impacts.join(" ") || "No verifiable conversion problem found in the audited page.";
   const benchmark = paid ? String(lead.benchmark_line || "").trim() : "";
   const booking = /^https?:\/\//i.test(String((owner && owner.booking_url) || "")) ? String(owner.booking_url) : "";
-  const bookingMail = "mailto:" + String((owner && owner.email) || "support@rentasweep.com") + "?subject=" + encodeURIComponent("Website audit follow-up");
+  // Never use the account owner's sign-in email as a public call to action.
+  const supportAddress = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
+  const bookingMail = "mailto:" + supportAddress + "?subject=" + encodeURIComponent("Website audit follow-up");
   const score = Math.max(0, Math.min(100, intOrZero(lead.friction_score)));
+  const verdict = score >= 70 ? "High friction" : score >= 40 ? "Some friction" : "Low friction";
   const primaryChannel = String(lead.primary_channel || "").trim();
   const techStack = String(lead.tech_stack || "").trim();
   const chipItems = [];
@@ -7000,26 +7808,81 @@ async function handleProofCard(env, ctx, request, proofId) {
     : "<div class='ctarow'><a class='cta cta-dark' href='/'>Audit your own website</a></div>";
   const viral = paid
     ? ""
-    : "<div class='footer'><a class='viral' href='/'><img src='/logo.png' width='18' height='18' alt=''>Audited with " + escapeHtml(brand) + "</a><span class='footnote'>Public proof card</span></div>";
+    : "<div class='footer'><a class='viral' href='/'><span class='mark'>R</span>Audited with " + escapeHtml(brand) + "</a><span class='footnote'>Public proof card</span></div>";
   const notice = suspended ? "<p class='notice'>This report is unavailable while the account is suspended.</p>" : "";
+  const removeHref = "/p/" + encodeURIComponent(proofId) + "/remove";
+  const removal = "<div class='removal'><p class='footnote'>This report uses public website data. Business owner or privacy request? <a href='" + removeHref + "'>Request removal of this report</a>.</p></div>";
   const metaLine = [lead.niche, lead.zone, lead.country].map((v) => String(v || "").trim()).filter(Boolean).join(" | ");
   const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><script>(function(){try{var t=localStorage.getItem('rs_theme')||localStorage.getItem('rs_theme_base');if(t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><link rel='preconnect' href='https://fonts.googleapis.com'><link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap'><style>" + PROOF_CSS + "</style></head><body>" +
     "<div class='wrap'><main class='sheet'>" +
-    "<div class='brandbar'><a class='brandmark' href='/'><img src='/logo.png' width='28' height='28' alt=''><span>" + escapeHtml(brand) + "</span></a><div class='brieftag'>Executive forensic<br>audit brief</div></div>" +
+    "<header class='hero'>" +
+    "<div class='brandbar'><a class='brandmark' href='/'><span class='mark'>R</span><span>" + escapeHtml(brand) + "</span></a><div class='brieftag'>Website audit<br>brief</div></div>" +
     "<h1 class='biz'>" + escapeHtml(lead.business_name || "Business") + "</h1>" +
     (metaLine ? "<p class='bizmeta'>" + escapeHtml(metaLine) + "</p>" : "") +
-    "<section class='scoreblock'><div class='scoretop'><div class='score'>" + score + "<small> / 100</small></div><div class='scorelabel'>Friction score<br>lower is better</div></div><div class='bar'><i style='width:" + score + "%'></i></div></section>" +
     (chipItems.length ? "<div class='chips'>" + chipItems.join("") + "</div>" : "") +
-    "<h2 class='k'>What this costs</h2>" + leakItems + leakPara +
+    "<div class='scorecard'><div class='gauge' style='--v:" + score + "'><div class='gauge-in'><strong>" + score + "</strong><span>/ 100</span></div></div><div class='scoreinfo'><span class='eyebrow'>Friction score</span><strong class='verdict'>" + verdict + "</strong><span class='scorenote'>Lower is better. Based on a public page audit.</span></div></div>" +
+    "</header>" +
+    "<section class='body'><h2 class='k'>What this costs</h2>" + leakItems + leakPara +
     (benchmark ? "<p class='bench'>" + escapeHtml(benchmark) + "</p>" : "") +
     notice + prepared + cta +
-    viral +
+    "</section>" +
+    "<footer class='cardfoot'>" + viral + removal + "</footer>" +
     "</main></div></body></html>";
-  const response = new Response(html, { status: suspended ? 403 : 200, headers: htmlSecurityHeaders({ "cache-control": "public, max-age=60", "x-app-brand": brand, "x-preview-tier": plan }) });
-  if (ctx && ctx.waitUntil && !suspended) {
-    ctx.waitUntil(cachePut(cacheKey, response.clone()));
+  return new Response(html, { status: suspended ? 403 : 200, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand, "x-preview-tier": plan }) });
+}
+
+// Public removal page and request handler. Any visitor with the card link, or
+// the business in the card, can ask for the card to be taken down. Removal is
+// immediate in D1 and is recorded as an event for the owner audit trail.
+async function handleProofRemovePage(env, request, proofId) {
+  const brand = brandName(env);
+  const lead = await env.DB.prepare("SELECT business_name, proof_id, proof_removed_at FROM leads WHERE proof_id = ?").bind(proofId).first();
+  const business = lead && lead.business_name ? escapeHtml(lead.business_name) : "this business";
+  const already = lead && lead.proof_removed_at;
+  const body = already
+    ? "<p>This report has already been removed.</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p>"
+    : "<p>Remove the public report for <strong>" + business + "</strong> from " + escapeHtml(brand) + "?</p><form method='post' action='/api/proof/remove' style='display:grid;gap:10px;max-width:360px'><input type='hidden' name='proof_id' value='" + escapeHtml(proofId) + "'><label for='reason'>Reason (optional)</label><input class='input' id='reason' name='reason' maxlength='200' placeholder='Example: business owner request'><button class='btn btn-primary' type='submit'>Remove this report</button></form><p style='font-size:12px;opacity:.75'>Removal takes effect immediately. A new audit can be created again later if needed.</p>";
+  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Remove report - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span>" + body + "</div></body></html>";
+  return new Response(html, { status: lead ? 200 : 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
+}
+
+async function handleProofRemove(env, request) {
+  const ip = String(request.headers.get("cf-connecting-ip") || "unknown");
+  if (!rateLimit(ip, "proof-remove", 10, 60000)) {
+    return json({ ok: false, code: "RATE_LIMITED", message: "Too many removal requests. Wait a minute, then retry." }, 429);
   }
-  return response;
+  let proofId = "";
+  let reason = "";
+  let wantsJson = false;
+  const contentType = String(request.headers.get("content-type") || "").toLowerCase();
+  try {
+    if (contentType.includes("application/json")) {
+      const payload = await request.json();
+      proofId = String(payload.proof_id || payload.proofId || "").trim();
+      reason = String(payload.reason || "").trim().slice(0, 200);
+      wantsJson = true;
+    } else {
+      const form = await request.formData();
+      proofId = String(form.get("proof_id") || "").trim();
+      reason = String(form.get("reason") || "").trim().slice(0, 200);
+    }
+  } catch (err) {
+    return json({ ok: false, code: "INVALID_INPUT", message: "invalid request" }, 400);
+  }
+  if (!proofId) return json({ ok: false, code: "INVALID_INPUT", message: "proof_id is required" }, 400);
+  const lead = await env.DB.prepare("SELECT id, user_id, business_name, proof_removed_at FROM leads WHERE proof_id = ?").bind(proofId).first();
+  if (!lead) return json({ ok: false, code: "NOT_FOUND", message: "Report not found." }, 404);
+  if (!lead.proof_removed_at) {
+    await env.DB.prepare("UPDATE leads SET proof_removed_at = ? WHERE proof_id = ? AND proof_removed_at IS NULL").bind(nowIso(), proofId).run();
+    try {
+      await env.DB.prepare("INSERT INTO events (user_id, kind, detail, actor, action, meta_json, created_at) VALUES (?, 'proof_removed', ?, ?, 'proof.remove', ?, ?)")
+        .bind(lead.user_id || null, "report removed: " + proofId + (reason ? " - " + reason : ""), "public", JSON.stringify({ proof_id: proofId, reason }), nowIso()).run();
+    } catch (err) {}
+  }
+  if (wantsJson) return json({ ok: true, proof_id: proofId, removed: true });
+  const brand = brandName(env);
+  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report removed - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>This report has been removed.</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p></div></body></html>";
+  return new Response(html, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
 }
 
 // ---------------------------------------------------------------- upgrades
@@ -7156,7 +8019,8 @@ async function handleHuntOwner(env, ctx, request) {
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   const cfg = await runtimeConfig(env);
   const plan = previewPlanFor(request, user);
-  if (!featureEnabled(user, "hunt_owner", true)) {
+  const huntRollout = await readFeatureRollout(env);
+  if (!featureAllowedFor(user, plan, "hunt_owner", huntRollout, true)) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: "Owner hunter is disabled for this account." }, 403);
   }
   const allowed = plan === "OWNER" || (plan === "AGENCY" && huntOwnerAgencyEnabled(env, cfg));
@@ -7223,10 +8087,11 @@ async function handleHuntOwner(env, ctx, request) {
 async function handlePushWebhook(env, ctx, request) {
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
-  if (!featureEnabled(user, "webhooks", true)) {
+  const plan = previewPlanFor(request, user);
+  const webhookRollout = await readFeatureRollout(env);
+  if (!featureAllowedFor(user, plan, "webhooks", webhookRollout, plan === "AGENCY" || plan === "OWNER")) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
   }
-  const plan = previewPlanFor(request, user);
   if (plan !== "AGENCY" && plan !== "OWNER") {
     return json({ ok: false, code: "TIER_LOCKED", message: "webhook push requires AGENCY or OWNER" }, 403);
   }
@@ -7528,10 +8393,11 @@ async function handleTestWebhook(env, request) {
   }
   const user = await sessionUser(env, request);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
-  if (!featureEnabled(user, "webhooks", true)) {
+  const plan = previewPlanFor(request, user);
+  const webhookTestRollout = await readFeatureRollout(env);
+  if (!featureAllowedFor(user, plan, "webhooks", webhookTestRollout, plan === "AGENCY" || plan === "OWNER")) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: "Webhooks are disabled for this account." }, 403);
   }
-  const plan = previewPlanFor(request, user);
   if (plan !== "AGENCY" && plan !== "OWNER") {
     return json({ ok: false, code: "TIER_LOCKED", message: "webhook test requires AGENCY or OWNER" }, 403);
   }
@@ -7686,6 +8552,7 @@ async function handleApi(env, ctx, request) {
       EMAIL_AUTH_ENABLED: Boolean(cfg.EMAIL_AUTH_ENABLED),
       HUNT_OWNER_AGENCY_ENABLED: huntOwnerAgencyEnabled(env, cfg),
     };
+    const configRollout = await readFeatureRollout(env);
     return json({
       ok: true,
       brand: brandName(env),
@@ -7708,6 +8575,9 @@ async function handleApi(env, ctx, request) {
       // The v2 portal reads uppercase plan keys through RS.priceOf(). Lowercase
       // keys stay for older clients and billing config parity.
       prices: { FREE: "$0", PRO: proPrice, AGENCY: agencyPrice, pro: proPrice, agency: agencyPrice },
+      plans: planCatalog(cfg, configRollout),
+      features: FEATURE_CATALOG.map((f) => ({ key: f.key, label: f.label, description: f.description, tiers: configRollout[f.key] })),
+      feature_labels: FEATURE_STATE_LABELS,
       feature_flags: flags,
       flags: {
         payments_enabled: flags.PAYMENTS_ENABLED,
@@ -7986,11 +8856,16 @@ async function handleApi(env, ctx, request) {
       tags,
     });
   }
-  if (request.method === "POST" && path === "/api/discovery/plan") {
-    return handleDiscoveryPlan(env, ctx, request);
-  }
-  if (request.method === "POST" && path === "/api/discovery/jobs") {
-    return handleDiscoveryCreate(env, ctx, request);
+  if (request.method === "POST" && (path === "/api/discovery/plan" || path === "/api/discovery/jobs")) {
+    const discoveryUser = await sessionUser(env, request);
+    if (discoveryUser) {
+      const discoveryPlan = previewPlanFor(request, discoveryUser);
+      const discoveryRollout = await readFeatureRollout(env);
+      if (!featureAllowedFor(discoveryUser, discoveryPlan, "web_discovery", discoveryRollout, true)) {
+        return json({ ok: false, code: "FEATURE_DISABLED", message: "Web discovery is not enabled for this account right now." }, 403);
+      }
+    }
+    return path === "/api/discovery/plan" ? handleDiscoveryPlan(env, ctx, request) : handleDiscoveryCreate(env, ctx, request);
   }
   if (request.method === "GET" && path === "/api/usage") {
     const usageUser = await sessionUser(env, request);
@@ -8057,11 +8932,51 @@ async function handleApi(env, ctx, request) {
   if (request.method === "GET" && path === "/api/auth/me") {
     return handleAuthMe(env, request);
   }
+  if (request.method === "GET" && path === "/api/scheduled-jobs") {
+    return handleScheduledJobs(env, request, "list", 0);
+  }
+  if (request.method === "POST" && path === "/api/scheduled-jobs") {
+    return handleScheduledJobs(env, request, "create", 0);
+  }
+  if (request.method === "POST" && /^\/api\/scheduled-jobs\/\d+\/(pause|resume|delete|run-now)$/.test(path)) {
+    const parts = path.split("/");
+    return handleScheduledJobs(env, request, parts[4], parts[3]);
+  }
+  if (request.method === "POST" && path === "/api/cli/handoff") {
+    const handoffUser = await sessionUser(env, request);
+    if (handoffUser) {
+      const handoffPlan = previewPlanFor(request, handoffUser);
+      const handoffRollout = await readFeatureRollout(env);
+      if (!featureAllowedFor(handoffUser, handoffPlan, "cli_handoff", handoffRollout, true)) {
+        return json({ ok: false, code: "FEATURE_DISABLED", message: "Send to CLI is not enabled for this account right now." }, 403);
+      }
+    }
+    return handleCliHandoffCreate(env, request);
+  }
+  if (request.method === "GET" && path === "/api/cli/providers") {
+    const device = await deviceAuthUser(env, request);
+    if (!device) return json({ ok: false, code: "SESSION_MISSING", message: "A paired device receipt is required." }, 401);
+    const p = discoveryProviders(env);
+    return json({ ok: true, email: device.user.email, plan: normalPlan(device.user.plan), providers: { serper: p.serper.configured, serpapi: p.serpapi.configured, duckduckgo: true } });
+  }
+  if (request.method === "GET" && path === "/api/cli/handoff/pending") {
+    return handleCliHandoff(env, request, "pending", 0);
+  }
+  if (request.method === "POST" && /^\/api\/cli\/handoff\/\d+\/(ack|start)$/.test(path)) {
+    const parts = path.split("/");
+    return handleCliHandoff(env, request, parts[5], parts[4]);
+  }
   if (request.method === "POST" && path === "/api/auth/device/start") {
     return handleDeviceStart(env, request);
   }
   if (request.method === "POST" && path === "/api/auth/device/approve") {
     return handleDeviceApprove(env, request);
+  }
+  if (request.method === "POST" && path === "/api/auth/device/claim") {
+    return handleDeviceClaim(env, request);
+  }
+  if (request.method === "GET" && path === "/api/auth/device/status") {
+    return handleDeviceStatus(env, request);
   }
   if (request.method === "POST" && path === "/api/auth/device/poll") {
     return handleDevicePoll(env, request);
@@ -8071,6 +8986,18 @@ async function handleApi(env, ctx, request) {
   }
   if (request.method === "POST" && path === "/api/auth/profile") {
     return handleAuthProfile(env, request);
+  }
+  if (request.method === "POST" && path === "/api/auth/owner-login") {
+    return handleAuthOwnerLogin(env, request);
+  }
+  if (request.method === "GET" && path === "/api/owner/auth/status") {
+    return handleOwnerAuthStatus(env, request);
+  }
+  if (request.method === "POST" && path === "/api/owner/auth/setup") {
+    return handleOwnerAuthSetup(env, request);
+  }
+  if (request.method === "POST" && path === "/api/proof/remove") {
+    return handleProofRemove(env, request);
   }
   if (request.method === "POST" && path === "/api/payments/submit") {
     return handlePaymentSubmit(env, request);
@@ -8136,10 +9063,10 @@ let schemaReadyPromise = null;
 let schemaReadyDb = null;
 
 const SCHEMA_STATEMENTS = [
-  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', owner_password_hash TEXT, owner_totp_secret TEXT, owner_totp_enabled INTEGER NOT NULL DEFAULT 0, owner_totp_last_step INTEGER, owner_auth_updated_at TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, revoked_at TEXT)",
-  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', tags_json TEXT DEFAULT '[]', audit_history_json TEXT DEFAULT '[]', synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
+  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', tags_json TEXT DEFAULT '[]', audit_history_json TEXT DEFAULT '[]', proof_removed_at TEXT, proof_expires_at TEXT, synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
   "CREATE TABLE IF NOT EXISTS dnc_list (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, normalized_domain TEXT, phone TEXT, reason TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, job_type TEXT NOT NULL, payload_json TEXT, status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS country_packs (slug TEXT PRIMARY KEY, name TEXT, currency TEXT, dial_code TEXT, pack_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -8170,6 +9097,11 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS taxonomy_items (id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT NOT NULL UNIQUE, label TEXT NOT NULL, keywords_json TEXT DEFAULT '[]', status TEXT NOT NULL DEFAULT 'approved', version INTEGER NOT NULL DEFAULT 1, approved_version INTEGER, updated_by TEXT DEFAULT '', updated_at TEXT NOT NULL, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS taxonomy_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, item_key TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, snapshot_json TEXT NOT NULL, action TEXT NOT NULL, actor TEXT DEFAULT '', note TEXT DEFAULT '', created_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_taxonomy_revisions_key ON taxonomy_revisions(item_key, version DESC)",
+  "CREATE TABLE IF NOT EXISTS scheduled_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT, plan_json TEXT NOT NULL, interval_minutes INTEGER NOT NULL DEFAULT 1440, status TEXT NOT NULL DEFAULT 'active', next_run_at TEXT NOT NULL, last_run_at TEXT, last_job_id INTEGER, last_status TEXT DEFAULT '', last_error TEXT DEFAULT '', runs_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_due ON scheduled_jobs(status, next_run_at)",
+  "CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_user ON scheduled_jobs(user_id, created_at)",
+  "CREATE TABLE IF NOT EXISTS cli_handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, job_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', device_hash TEXT, created_at TEXT NOT NULL, acknowledged_at TEXT, started_at TEXT, expires_at TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_cli_handoffs_user ON cli_handoffs(user_id, status, created_at)",
 ];
 
 // Columns added after the first release. ALTERs are best effort: a fresh D1 gets
@@ -8265,6 +9197,13 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE country_packs ADD COLUMN archived_at TEXT",
   "ALTER TABLE country_packs ADD COLUMN archived_by TEXT",
   "ALTER TABLE country_packs ADD COLUMN archive_reason TEXT DEFAULT ''",
+  "ALTER TABLE users ADD COLUMN owner_password_hash TEXT",
+  "ALTER TABLE users ADD COLUMN owner_totp_secret TEXT",
+  "ALTER TABLE users ADD COLUMN owner_totp_enabled INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN owner_totp_last_step INTEGER",
+  "ALTER TABLE users ADD COLUMN owner_auth_updated_at TEXT",
+  "ALTER TABLE leads ADD COLUMN proof_removed_at TEXT",
+  "ALTER TABLE leads ADD COLUMN proof_expires_at TEXT",
 ];
 
 async function ensureSchema(env) {
@@ -8347,6 +9286,14 @@ export default {
       return json({ ok: false, error: "INTERNAL_ERROR" }, 500);
     }
   },
+  async scheduled(event, env, ctx) {
+    try {
+      await ensureSchema(env);
+      await runDueScheduledJobs(env, ctx);
+    } catch (err) {
+      console.error("[worker:scheduled]", err && err.stack ? err.stack : err);
+    }
+  },
 };
 
 async function handleFetch(request, env, ctx) {
@@ -8370,6 +9317,9 @@ async function handleFetch(request, env, ctx) {
       }
     }
 
+    if (request.method === "GET" && /^\/p\/[^/]+\/remove$/.test(path)) {
+      return handleProofRemovePage(env, request, decodeURIComponent(path.slice(3, -7)));
+    }
     if (request.method === "GET" && path.startsWith("/p/")) {
       return handleProofCard(env, ctx, request, decodeURIComponent(path.slice(3)));
     }

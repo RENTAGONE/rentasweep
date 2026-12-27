@@ -27,7 +27,7 @@ function bandOf(lead: Lead): string {
 }
 
 export function Audits() {
-  const { readOnly, readOnlyReason } = useSession();
+  const { readOnly, readOnlyReason, caps } = useSession();
   const toast = useToast();
   const leads = useLoad((signal) => listLeads({ ...EMPTY_QUERY, sort: "", pageSize: 100 }, { signal }), []);
   const rules = useLoad(() => getAuditRules(), []);
@@ -70,6 +70,7 @@ export function Audits() {
         Website audits for your leads. A higher Conversion Friction Score means more friction. Re-running an audit uses the same public-page rules as discovery and does not use an allowance unlock.
       </PageHead>
 
+      {!caps.audits ? <Banner tone="info" title="Audits are paused">Website audits are not enabled for your account right now.</Banner> : null}
       <Banner tone="info" title="How to read a score">
         {SCORE_POLARITY_NOTE} Critical is 70 and above, Amber is 40 to 69, and Green is below 40. Findings are automated checks of public HTML. They are not a revenue estimate and not a complete accessibility or security certification.
       </Banner>

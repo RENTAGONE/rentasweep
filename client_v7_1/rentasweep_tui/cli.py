@@ -71,6 +71,7 @@ class App:
         self.packs = []
         self.prefill = {}
         self.last_command = ""
+        self.newly_paired = False
         self.sleep = time.sleep
 
     @property
@@ -129,6 +130,13 @@ def build_parser():
                        ("logout", "forget this device"), ("packs", "list packs unlocked for this account"),
                        ("version", "print the client version"), ("diagnostics", "check the whole chain")):
         _common(sub.add_parser(name, help=text), True)
+    pr = sub.add_parser("pair", help="pair with a one-time code created on the website")
+    _common(pr, True)
+    pr.add_argument("code", nargs="?", help="code from the website CLI page, for example RS-1A2B3C4D")
+    hf = sub.add_parser("handoff", help="run a plan sent from the website Discovery page")
+    _common(hf, True)
+    hf.add_argument("action", nargs="?", choices=["run", "pending"], default="run", help="run the pending handoff or only show it")
+    hf.add_argument("--max-units", dest="max_units", type=int, help="process at most this many units")
     sw = sub.add_parser("sweep", help="scan an area for a niche")
     _common(sw, True)
     _add_sweep_args(sw)
@@ -250,12 +258,17 @@ def connect(app):
     return None
 
 
-def pair(app):
-    """Show the RS code, poll until approved, store the device receipt."""
+def pair(app, code=None):
+    """Pair this device. Without a code, show an RS code for the website to approve.
+    With a code from the website CLI page, claim it and finish sign-in."""
     ui = app.ui
     app.device_id = demo_device(app) if app.demo else settings.ensure_device_id(app.config_path, app.account)
-    started = session.start_pairing(app.api, app.device_id)
-    ui.pairing_box(started["user_code"], session.approval_url(app.base_url, started["user_code"]))
+    if code and not app.demo:
+        started = session.claim_pairing(app.api, code, app.device_id)
+        ui.good("Claimed website code %s" % started["user_code"])
+    else:
+        started = session.start_pairing(app.api, app.device_id)
+        ui.pairing_box(started["user_code"], session.approval_url(app.base_url, started["user_code"]))
     interval = 0.5 if app.demo else session.POLL_INTERVAL
     t0 = time.time()
     with ui.spinner("Waiting for approval") as update:
@@ -268,6 +281,7 @@ def pair(app):
         settings.save_account(app.account_path, app.email, app.plan, app.device_id,
                               approved.get("device_token", ""), app.base_url)
         app.account = settings.load_account(app.account_path)
+    app.newly_paired = True
     ui.good("Paired as %s (%s)" % (app.email, app.plan))
     return approved
 
@@ -341,13 +355,51 @@ def ensure_ready(app, need_session=True):
 
 
 # ---------------------------------------------------------------- commands
+def choose_search_provider(app):
+    """After login, show which server providers are ready and save the user's choice."""
+    if app.demo or not app.ui.can_prompt or app.auto or not app.account:
+        return
+    token = app.account.get("device_token") or ""
+    device_id = app.account.get("device_id") or app.device_id
+    if not token or not device_id:
+        return
+    try:
+        info = session.device_request(app.api, "GET", "/api/cli/providers", device_id, token)
+    except (ApiError, OSError):
+        return
+    providers = info.get("providers") or {}
+    names = []
+    if providers.get("serper"):
+        names.append("Serper")
+    if providers.get("serpapi"):
+        names.append("SerpApi")
+    app.ui.info("Server search providers ready: %s." % (", ".join(names) if names else "none (free search only)"))
+    options = [Option("Free search (DuckDuckGo, no API key)", "free", "1")]
+    if names:
+        options.append(Option("API search (use my own Serper or SerpApi key)", "serp", "2"))
+    options.append(Option("Ask me each time I run a sweep", "auto", "3"))
+    choice = app.ui.menu("Which search mode should be the default?", options, default=0)
+    if choice and choice.value in ("free", "serp", "auto"):
+        cfg = settings.read_json(app.config_path)
+        cfg["search_mode"] = choice.value
+        cfg.setdefault("schema_version", 8)
+        settings.atomic_write_json(app.config_path, cfg, 0o600)
+        app.ui.good("Default search mode saved: %s" % choice.value)
+
+
 def provider_for(app):
     if app.demo:
         return demo.DemoProvider(delay=0.02 if app.auto else 0.12)
     mode = "free" if getattr(app.args, "free", False) else str(getattr(app.args, "mode", "auto") or "auto")
     key = (getattr(app.args, "serp_key", None) or app.env.get("RENTASWEEP_SERP_KEY") or app.env.get("SERPAPI_KEY") or "")
     if mode == "auto":
-        mode = "serp" if key else "free"
+        saved = str(app.config.get("search_mode") or "auto").lower()
+        if saved == "free":
+            mode = "free"
+        elif saved == "serp":
+            mode = "serp"
+        else:
+            mode = "serp" if key else "free"
     if mode == "free":
         app.ui.info("Free Mode uses DuckDuckGo and needs no key.")
         return FreeProvider(timeout=15, max_results=int(app.config.get("page_limit", 20) or 20))
@@ -751,9 +803,78 @@ def cmd_login(app):
     if app.account and not app.demo:
         if not getattr(app.args, "json", False):
             app.ui.good("Already paired as %s (%s). Run logout first to pair again." % (app.email, app.plan))
+    choose_search_provider(app)
     if getattr(app.args, "json", False):
         emit(app, {"ok": True, "email": app.email, "plan": app.plan, "device_id": app.device_id})
     return 0
+
+
+def cmd_pair(app):
+    problem = connect(app)
+    if problem:
+        return fail(app, problem)
+    if app.demo:
+        return fail(app, "Pairing needs a real server, not demo mode.")
+    code = (getattr(app.args, "code", None) or "").strip().upper()
+    try:
+        pair(app, code or None)
+    except ApiError as err:
+        return fail(app, err)
+    if not code:
+        choose_search_provider(app)
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": True, "email": app.email, "plan": app.plan, "device_id": app.device_id})
+    return 0
+
+
+def cmd_handoff(app):
+    problem = connect(app)
+    if problem:
+        return fail(app, problem)
+    if app.demo:
+        return fail(app, "Handoff needs a real paired account.")
+    if not app.account:
+        return fail(app, "Pair this device first with rentasweep login or rentasweep pair CODE.")
+    device_id = app.account.get("device_id") or ""
+    token = app.account.get("device_token") or ""
+    if not device_id or not token:
+        return fail(app, "This device has no receipt. Run rentasweep login again.")
+    action = getattr(app.args, "action", None) or "run"
+    try:
+        pending = session.device_request(app.api, "GET", "/api/cli/handoff/pending", device_id, token)
+        handoff = pending.get("handoff")
+        if action == "pending":
+            if getattr(app.args, "json", False):
+                emit(app, pending)
+            elif not handoff:
+                app.ui.info("No plan is waiting. Use Send to CLI on the Discovery page first.")
+            else:
+                app.ui.good("Waiting handoff #%s for job #%s (%s)." % (handoff.get("id"), handoff.get("job_id"), handoff.get("status")))
+            return 0
+        if not handoff:
+            if getattr(app.args, "json", False):
+                emit(app, {"ok": True, "handoff": None})
+            else:
+                app.ui.info("No plan is waiting. Use Send to CLI on the Discovery page first.")
+            return 0
+        hid = handoff.get("id")
+        session.device_request(app.api, "POST", "/api/cli/handoff/%s/ack" % hid, device_id, token, {})
+        if not getattr(app.args, "json", False):
+            app.ui.info("Running handoff job #%s from the website plan..." % handoff.get("job_id"))
+        body = {"max_units": getattr(app.args, "max_units", None) or 1000}
+        result = session.device_request(app.api, "POST", "/api/cli/handoff/%s/start" % hid, device_id, token, body, timeout=120)
+        job = result.get("job") or {}
+        if getattr(app.args, "json", False):
+            emit(app, result)
+        else:
+            counts = job.get("counts") or {}
+            app.ui.good("Job #%s finished with state %s: %s found, %s unique, %s candidates." % (
+                job.get("id"), job.get("status"), counts.get("found", 0), counts.get("unique", 0), len(job.get("candidates") or [])))
+            if job.get("error_summary"):
+                app.ui.warn(job.get("error_summary"))
+        return 0
+    except ApiError as err:
+        return fail(app, err)
 
 
 def cmd_version(app):
@@ -1264,7 +1385,7 @@ def home(app):
             return 0
 
 
-COMMANDS = {"login": cmd_login, "status": cmd_status, "sweep": cmd_sweep, "discover": cmd_sweep, "plan": cmd_plan, "sync": cmd_sync,
+COMMANDS = {"login": cmd_login, "pair": cmd_pair, "handoff": cmd_handoff, "status": cmd_status, "sweep": cmd_sweep, "discover": cmd_sweep, "plan": cmd_plan, "sync": cmd_sync,
             "leads": cmd_leads, "dnc": cmd_dnc, "export": cmd_export, "logout": cmd_logout, "packs": cmd_packs,
             "config": cmd_config, "jobs": cmd_jobs, "audits": cmd_audits, "diagnostics": cmd_doctor,
             "version": cmd_version}

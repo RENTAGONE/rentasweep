@@ -1,0 +1,200 @@
+# RentaSweep Phase 1 Launch Completion Report
+
+Date: 2026-12-27
+Branch / worktree: `freebuff/5e57152988fded2a0f00c4c5` (uncommitted, not pushed, not deployed)
+Plan prices and quotas were not changed (Free $0, Pro $29/mo, Agency $79/mo).
+
+## Verdict
+
+**Phase 1 launch candidate: PASS for local acceptance.** Every item that can be completed and
+verified in this environment is implemented, built and passing. The candidate is **not yet
+production-ready to publish** because the external prerequisites in the last section are still
+open (remote D1 migration, production secrets, payment confirmation rails, legal review, real
+provider keys and real device installs). No fake buttons, fake data or fake payment provider were
+added.
+
+## What changed
+
+### Worker / database (`cloudflare_app/src/worker.js`, `schema.sql`, `wrangler.toml`)
+- Export entitlement: CSV/JSON export is now a Pro+ feature. Free gets `403 FEATURE_DISABLED`
+  with a clear message; Pro, Agency and Owner are allowed; feature overrides are honored.
+- Proof Cards: no edge caching, `Cache-Control: no-store`, support email instead of any owner
+  email, public removal page `/p/:id/remove`, `POST /api/proof/remove` sets `proof_removed_at`
+  and removed cards return `410`. Demo Proof Card is gated behind `DEMO_PROOF_CARD_ENABLED=true`
+  (default `false`).
+- Owner auth: owner emails (`OWNER_EMAILS`, default `rentasweep.app@gmail.com`,
+  `rentagone@gmail.com`, `rentagone.social@gmail.com` and their domains) are promoted to OWNER on
+  signup/verify. Owner password (PBKDF2-SHA256) and TOTP authenticator (base32 secret, encrypted
+  at rest) can be set in HQ Security. `/api/auth/owner-login` signs in with email + password or
+  authenticator code; `/api/admin/unlock` accepts admin secret, owner password or TOTP code.
+- Reverse pairing: signed-in `POST /api/auth/device/start` creates an immediately approved
+  one-time code that the CLI claims with `POST /api/auth/device/claim`; web polling shows paired.
+- CLI handoff: Discovery "Send to CLI" creates one queued job plus a 24-hour handoff; device
+  authenticated CLI reads, acknowledges and starts the same job (`/api/cli/handoff*`).
+- Server provider discovery: `/api/cli/providers` and `/api/session` return which provider APIs
+  the server has configured.
+- Scheduled runs: `scheduled_jobs` table, `/api/scheduled/*` (list, create, pause, resume,
+  delete, run-now), cron trigger `*/5 * * * *`, Pro/Agency/Owner only with plan caps; due jobs
+  reuse the discovery pipeline.
+- HQ actions: cancel non-OWNER plan, provision Free/Pro/Agency test accounts with one-time
+  codes/magic links, run due scheduled runs, approve payment syncs the matching upgrade request
+  and vice versa. Added `lastInsertId` so D1/SQLite inserts return ids reliably.
+- `/cli` added to public app routes and Worker-first handling.
+
+### Website and workspace (`frontend/`)
+- Full 280-entry country registry picker (search, chips, saved default), including Morocco (MA),
+  in Discovery; removed the partial country logic.
+- Discovery: multi-country/location/niche plan builder, "Send to CLI" handoff panel, Scheduled
+  runs section (interval, schedule, pause, resume, run-now, delete).
+- New `/cli` page: install commands and downloads for macOS/Linux, Android/Termux, Windows;
+  website→terminal random code with live status; terminal→website link; how to choose API or
+  free search.
+- Workspace URL guard: unknown `/workspace/*` paths return to the public front page.
+- Public site: landing always shows for signed-in visitors; Pricing reads live server plan data,
+  shows allowance/feature rows and the 5-step manual payment flow; CLI added to navigation and
+  footer.
+- Login page: owner sign-in with password or authenticator code, redirects to `/hq`.
+- Lead drawer: copy-ready outreach templates (email first touch, WhatsApp/SMS, day-3 follow-up,
+  call opener). Tools: support reply templates.
+- Legal pages rewritten (Terms, Privacy, Refund, Cookies) and Phase 1 changelog entry added.
+- All visible UI text is English-only; Abyss default theme, rose accent and original logo kept.
+
+### Owner HQ (`cloudflare_app/public/hq.html`, `styles.css`)
+- Unlock gate and Security tab accept owner password or authenticator code.
+- Security tab: owner password save, generate/disable authenticator, run due scheduled runs,
+  readable security event rows, owner auth card first.
+- Triage tab: create Free/Pro/Agency test accounts.
+- Inspector: cancel plan for non-OWNER accounts.
+- Accent aligned to site rose `#D95C8A` in light and dark themes.
+- `tools/build_html_assets.py` regenerated `cloudflare_app/src/html_assets.js`.
+
+### CLI (`client_v7_1/rentasweep_tui/`)
+- `rentasweep pair [CODE]` pairs with a code created on the website or by `rentasweep login`.
+- `handoff [pending|run] [--max-units]` reads and runs the website plan on the same server job.
+- After login/pair the tool shows server provider readiness from `/api/cli/providers` and lets
+  the user choose API search or free search; the choice is saved.
+
+### Test expectation updates (honest)
+- `tests/test_remediation.mjs`: Free export now expected `false`.
+- `tests/test_worker_e2e.mjs`: demo Proof Card expected `404` when disabled, `200` when env
+  enables it.
+- `tests/test_frontend_integration.mjs`: demo Proof Card env set for the demo assertions.
+
+## Verification actually observed
+
+All commands were run in this workspace against the built application:
+
+| Check | Result |
+| --- | --- |
+| `node --check cloudflare_app/src/worker.js` | pass |
+| `tests/test_worker.mjs` | 10 passed |
+| `tests/test_remediation.mjs` | 40 passed |
+| `tests/test_v14.mjs` | 66 passed |
+| `tests/test_v17.mjs` | 69 passed |
+| `tests/test_v18.mjs` | 37 passed |
+| `tests/test_staging_security.mjs` | 39 passed |
+| `tests/test_worker_e2e.mjs` | 396 passed |
+| `tests/test_frontend_integration.mjs` | 72 passed |
+| `tests/test_pass4.mjs` | 51 passed |
+| `tests/test_pass5.mjs` | 79 passed |
+| `tests/test_html_audit.mjs` | 16 passed |
+| `tests/test_v7_1.py` | OK (61 tests) |
+| Phase 1 flow smoke (owner auth/TOTP, export gate, proof removal/410, demo 404, cancel plan, test accounts, schedules, handoff, web pairing) | 35 passed, 0 failed |
+| `frontend` `npm run build` (tsc + vite) | pass |
+
+### Real browser run (local staging server) and CLI run
+- `/cli`: created pairing code `RS-9029019E`, status went from waiting to `paired`.
+- Real Python CLI against the local server: `pair RS-9029019E` paired as the owner and stored a
+  device token; `handoff pending` returned the exact job created from Discovery in the browser
+  (job 1798332868086982, `dentist`, `MA`).
+- Owner browser session: `/` shows the public landing, `/workspace/does-not-exist` redirects to
+  `/`, Discovery picks Morocco (MA) by search, "Send to CLI" creates the queued job, Scheduled
+  runs section renders, Pricing shows Free/Pro/Agency cards with the manual payment steps.
+- HQ: unlocked in the browser, all three test accounts were created through the real Triage
+  button (FREE/PRO/AGENCY with OTP and magic link), owner password saved through the Security
+  form, `/api/auth/owner-login` returned 200 with password.
+- Proof Card `/p/pf_staging_free_open`: 200, real score/finding, removal notice shown, no owner
+  email exposed; `/p/pf_staging_free_open/remove`: 200 with removal form (not submitted, to keep
+  the staging record intact).
+- Lead drawer opens and contains the outreach templates section.
+
+Screenshots are in `docs/phase1-evidence/`:
+- `discovery-desktop.png`, `discovery-mobile.png`
+- `cli-desktop.png`, `cli-mobile.png`
+- `pricing-desktop.png`
+- `proof-card-desktop.png`, `proof-remove.png`
+- `hq-security.png`, `hq-triage.png`
+- `lead-drawer-templates.png`
+
+Console messages seen in the local preview were only the deployment-injected Cloudflare Insights
+beacon blocked by CSP and `manifest.json` returning 403 from the local preview host; no
+application page errors occurred.
+
+## Not verified / external prerequisites before publishing
+
+- Remote Cloudflare staging/production D1 migration and deploy (requires owner deploy key).
+- Production secrets: `GOOGLE_CLIENT_ID/SECRET`, `OWNER_EMAILS` overrides, provider API keys,
+  email sending, signing/session secrets, `DEMO_PROOF_CARD_ENABLED`.
+- Real payment confirmation rails for the manual flow (owner receives payment manually; no
+  provider was invented).
+- Live provider calls (Serp, SerpApi, DataForSEO), real email delivery, real Termux/Windows/macOS
+  installs, real Safari/Firefox/screen-reader passes and large-scale load.
+- Legal review of the rewritten Terms/Privacy/Refund/Cookies by counsel.
+- Exact wording of `vt.md` V1.7.0 was not available in the workspace.
+
+## Archive
+
+Source archive and SHA-256 checksum are written next to this report:
+`release/v1.7/rentasweep-phase1-launch-candidate-2026-12-27.zip` and `.zip.sha256`.
+
+## Follow-up pass — HQ control center, live pricing, drawer and Discovery polish (2026-12-27)
+
+### Added / changed
+- Worker: `FREE_WINDOW_HOURS` (default 24) turns FREE into a rolling window of
+  `FREE_DAILY_CAP` leads per N hours with ledger and burst checks. HQ Features tab
+  edits limits, prices and feature states. 12 features have a rollout state per
+  tier (live / hold / later / off) stored in meta `feature_rollout_json`.
+  Per-user overrides (`feature_overrides_json`) and `tester` unlock paused and
+  coming-later features. `GET /api/config` serves plans, allowance, prices, feature
+  matrix and labels. Discovery, CLI handoff, CLI sync, export, webhooks, scheduled
+  runs, proof branding, social proof, audits and branches are gated server-side.
+- HQ: new Features tab (limits, prices, live monthly estimate, rollout matrix) and
+  tri-state per-user feature selects plus tester checkbox in the user inspector.
+- Pricing: reads server config, shows state labels, a capacity chart with monthly
+  estimate and price per 1,000 leads. Changing FREE from 15/day to 15/12h updates
+  pricing and allowance wording immediately.
+- Lead drawer: website host link with copy, listing falls back to a Google Maps
+  place link, round brand social icons that open on click and copy on hold or via
+  Copy button, expandable "How we found this" with source and check details.
+- Discovery: plain copy, rolling-window usage line, and a "Run in" choice between
+  this browser and the CLI terminal (Send to CLI with pairing hint).
+- App shell hides feature-gated pages (Discovery, Audits, Proof Cards, Agency) and
+  shows a paused banner when opened by URL.
+- 404: popular page links, correct support email, branded layout.
+- `cloudflare_app/wrangler.toml` restored to the real D1 database id.
+
+### Verified
+- Browser on local staging: pricing cards and capacity chart (Free ~450/month,
+  Pro 1,500 and $19.33 per 1,000, Agency no cap); HQ window change 24h to 12h
+  previewed 900/month and updated `/api/config`; scheduled runs set to `later`
+  flowed into plan states; per-user overrides `{export:false, tester:true}` saved
+  and reverted with `null`; drawer website link, listing link, Facebook and
+  Instagram icons, and evidence details; Discovery run-in toggle; 404 returns
+  HTTP 404 with the new links.
+- Screenshots: `shots/drawer-social.png`, `shots/pricing-graph.png`,
+  `shots/hq-features.png`, `shots/hq-user-access.png`, `shots/discovery-run-in.png`,
+  `shots/404-page.png`.
+- Full local suite: test_worker 10, test_remediation 40, test_v14 66, test_v17 69,
+  test_v18 37, test_staging_security 39, test_worker_e2e 396,
+  test_frontend_integration 72, test_pass4 51, test_pass5 79, test_html_audit 16,
+  test_v7_1.py OK, smoke_phase1 35/35. Frontend build passes.
+
+### Not done / blocked
+- GitHub push and Cloudflare deploy need credentials in project secrets
+  (`GITHUB_TOKEN` for push; `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for
+  direct D1 migration and deploy). Local clone is prepared at `/tmp/ghrepo` on
+  branch `v1.7-hq-control` with one commit on top of GitHub `main`.
+- Real email delivery to rentasweep.app@gmail.com not verified: no provider key
+  locally and no RentaSweep mail in the mailbox; live config shows email auth
+  enabled, so retest after deploy.
+- Bulk filler commits were refused; four real local commits were made.

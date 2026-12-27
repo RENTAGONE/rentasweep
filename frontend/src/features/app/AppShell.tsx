@@ -88,14 +88,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const items: NavItem[] = [
     { to: "/overview", label: "Overview", short: "Overview", icon: "dashboard", show: true },
-    { to: "/discovery", label: "Discovery", short: "Discover", icon: "search", show: true },
+    { to: "/discovery", label: "Discovery", short: "Discover", icon: "search", show: caps.webDiscovery },
     { to: "/leads", label: "Leads", short: "Leads", icon: "users", show: true },
-    { to: "/audits", label: "Audits", short: "Audits", icon: "scan", show: true },
-    { to: "/proof-cards", label: "Proof Cards", short: "Proofs", icon: "proof", show: true },
+    { to: "/audits", label: "Audits", short: "Audits", icon: "scan", show: caps.audits },
+    { to: "/proof-cards", label: "Proof Cards", short: "Proofs", icon: "proof", show: caps.proofCards },
     { to: "/tools", label: "Tools", short: "Tools", icon: "tools", show: true },
     { to: "/connections", label: "Connections", short: "Connect", icon: "webhook", show: true },
     // Agency is shown only when the server says branch management is available.
-    { to: "/agency", label: "Agency", short: "Agency", icon: "building", show: caps.manageBranches },
+    { to: "/agency", label: "Agency", short: "Agency", icon: "building", show: caps.manageBranches && caps.branchesFeature },
     { to: "/billing", label: "Billing", short: "Billing", icon: "card", show: true },
     { to: "/account", label: "Account", short: "Account", icon: "user", show: true },
     { to: "/settings", label: "Settings", short: "Settings", icon: "settings", show: true },

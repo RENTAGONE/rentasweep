@@ -195,7 +195,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   check("owner HQ page keeps admin controls and no client secret", hqHtml.includes("feature_overrides") && hqHtml.includes("/api/admin/unlock") && !hqHtml.includes("x-admin-secret"));
   check("owner HQ page has Jobs, Rules and Diagnostics tabs with the brand mark", ["Jobs", "Rules", "Diagnostics", "function jobs", "function rules", "function diag", "/logo-mark.svg"].every((m) => hqHtml.includes(m)));
 
-  const proof = await request(env, "/p/seedpf78014");
+  const proof = await request({ ...env, DEMO_PROOF_CARD_ENABLED: "true" }, "/p/seedpf78014");
   const proofBody = await proof.text();
   const proofCsp = String(proof.headers.get("content-security-policy") || "");
   check("Worker-rendered Proof Card still works", proof.status === 200 && proofBody.includes("Apex Commercial HVAC") && proof.headers.get("x-app-brand") === "RentaSweep", String(proof.status));
