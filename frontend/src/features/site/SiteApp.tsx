@@ -6,6 +6,8 @@ import { ToastProvider } from "../../state/toast.tsx";
 import { getHealth } from "../../api/endpoints.ts";
 import { CliPage } from "./Cli.tsx";
 import { Banner, Button, ErrorBanner } from "../../ui/kit.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import type { IconName } from "../../ui/Icon.tsx";
 import { SiteShell } from "./SiteShell.tsx";
 import { Landing } from "./Landing.tsx";
 import { HowItWorks, Pricing, Product } from "./Pages.tsx";
@@ -190,13 +192,23 @@ function Status() {
   );
 }
 
-function Simple({ title, children }: { title: string; children: React.ReactNode }) {
+function ErrorScreen({ code, icon, title, children, actions, support }: { code: string; icon: IconName; title: string; children: React.ReactNode; actions: React.ReactNode; support?: string }) {
   return (
-    <div className="pub-main">
-      <article className="doc">
-        <h1>{title}</h1>
-        {children}
-      </article>
+    <div className="pub-main err-wrap">
+      <section className="err-page" role="alert" aria-labelledby="err-title">
+        <div className="err-art" aria-hidden="true"><Icon name={icon} /></div>
+        <span className="err-eyebrow">{code}</span>
+        <h1 id="err-title">{title}</h1>
+        <p className="lede">{children}</p>
+        <div className="err-actions">{actions}</div>
+        <nav className="err-links" aria-label="Helpful pages">
+          <Link to="/">Home</Link>
+          <Link to="/status">System status</Link>
+          <Link to="/docs">Docs</Link>
+          <Link to="/pricing">Pricing</Link>
+          {support ? <a href={`mailto:${support}`}>{support}</a> : null}
+        </nav>
+      </section>
     </div>
   );
 }
@@ -227,20 +239,40 @@ function Routes() {
     case "/refund": return <Legal doc={REFUND} />;
     case "/cookies": return <Legal doc={COOKIES} />;
     case "/offline":
-      return <Simple title="You are offline"><p>Reconnect, then reload this page.</p></Simple>;
+      return (
+        <ErrorScreen
+          code="No connection"
+          icon="globe"
+          title="You are offline"
+          actions={<Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Try again</Button>}
+          support={support}
+        >
+          Your device has no network right now. Reconnect, then reload this page. Pages you opened before may still work.
+        </ErrorScreen>
+      );
     case "/500":
       return (
-        <Simple title="500: something broke on our side">
-          <p>Reload in a moment. If it keeps happening, email <a href={`mailto:${support}`}>{support}</a>.</p>
-          <div><Link to="/status" className="btn">Check status</Link></div>
-        </Simple>
+        <ErrorScreen
+          code="Server error"
+          icon="warn"
+          title="Something broke on our side"
+          actions={<><Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Reload this page</Button><Link to="/status" className="btn">Check status</Link></>}
+          support={support}
+        >
+          This page could not load. Reload in a moment. If it keeps happening, email {support}.
+        </ErrorScreen>
       );
     default:
       return (
-        <Simple title="404: page not found">
-          <p>This address does not match any RentaSweep page. Check the link, or go back to the home page.</p>
-          <div className="row"><Link to="/" className="btn btn-primary">Home</Link><Link to="/login" className="btn">Log in</Link></div>
-        </Simple>
+        <ErrorScreen
+          code="404: not found"
+          icon="search"
+          title="This page does not exist"
+          actions={<><Link to="/" className="btn btn-primary">Go to home</Link><Link to="/login" className="btn">Log in</Link></>}
+          support={support}
+        >
+          This address does not match any RentaSweep page. Check the link, or start again from the home page.
+        </ErrorScreen>
       );
   }
 }

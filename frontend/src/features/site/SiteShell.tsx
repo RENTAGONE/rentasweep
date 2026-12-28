@@ -14,6 +14,10 @@ export function Brand({ to }: { to?: string }) {
   return to ? <Link to={to} className="brand" aria-label="RentaSweep home">{inner}</Link> : <span className="brand">{inner}</span>;
 }
 
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+};
+
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   const timer = useRef<number | null>(null);
@@ -28,19 +32,44 @@ export function ThemeToggle() {
     };
   }, []);
   const next: Theme = theme === "dark" ? "light" : "dark";
+  const swap = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const root = document.documentElement;
+    const apply = () => {
+      saveTheme(next);
+      setTheme(next);
+      window.dispatchEvent(new CustomEvent("rs-theme-change"));
+    };
+    const doc = document as ViewTransitionDoc;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!doc.startViewTransition || reduce) {
+      // Fallback: short colour cross-fade on every surface.
+      root.classList.add("theme-swap");
+      apply();
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => root.classList.remove("theme-swap"), 460);
+      return;
+    }
+    // View Transitions: the new theme opens in a circle from the button.
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX || rect.left + rect.width / 2;
+    const y = e.clientY || rect.top + rect.height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const transition = doc.startViewTransition(apply);
+    transition.ready
+      .then(() => {
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" }
+        );
+      })
+      .catch(() => { /* transition skipped: the theme already applied */ });
+  };
   return (
     <IconButton
       icon={theme === "dark" ? "sun" : "moon"}
       label={theme === "dark" ? "Switch to light theme (Pearl)" : "Switch to dark theme (Abyss)"}
-      onClick={() => {
-        const root = document.documentElement;
-        root.classList.add("theme-swap");
-        saveTheme(next);
-        setTheme(next);
-        window.dispatchEvent(new CustomEvent("rs-theme-change"));
-        if (timer.current !== null) window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => root.classList.remove("theme-swap"), 460);
-      }}
+      className="theme-toggle"
+      onClick={swap}
     />
   );
 }

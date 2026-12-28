@@ -3,7 +3,7 @@ import { Link, useRouter } from "../../router.tsx";
 import { addManualLead, bulkLeads, deleteLeads, exportLeads, getLead, listLeads, pushWebhook } from "../../api/endpoints.ts";
 import type { AddManualResponse, Lead } from "../../api/types.ts";
 import { ApiError } from "../../lib/errors.ts";
-import { CHANNEL_FILTERS, PAGE_SIZES, SNIPER_FILTERS, SORT_OPTIONS, STATUS_FILTERS, activeFilterCount, clearFilters, pageCount, queryFromParams, queryToParams, withFilter } from "../../lib/filters.ts";
+import { ALL_SORT_OPTIONS, CHANNEL_FILTERS, PAGE_SIZES, RECEPTION_FILTERS, SNIPER_FILTERS, SORT_OPTIONS, STATUS_FILTERS, WEBSITE_FILTERS, WHATSAPP_FILTERS, activeFilterCount, clearFilters, pageCount, queryFromParams, queryToParams, stripGatedFilters, withFilter } from "../../lib/filters.ts";
 import type { LeadQuery } from "../../lib/filters.ts";
 import { formatDate, hostOf, quotaView } from "../../lib/format.ts";
 import { normaliseWebsiteInput } from "../../lib/safeUrl.ts";
@@ -30,7 +30,7 @@ function useSelection(ids: number[]) {
   return { sel, toggle, all, some, setAll, clear: () => setSel(new Set()) };
 }
 
-function FiltersBar({ query, onChange, views, onApplyView, onSaveView }: { query: LeadQuery; onChange: (q: LeadQuery) => void; views: SavedView[]; onApplyView: (v: SavedView) => void; onSaveView: () => void }) {
+function FiltersBar({ query, onChange, views, onApplyView, onSaveView, canFilters, canSort }: { query: LeadQuery; onChange: (q: LeadQuery) => void; views: SavedView[]; onApplyView: (v: SavedView) => void; onSaveView: () => void; canFilters: boolean; canSort: boolean }) {
   const [text, setText] = useState(query.q);
   const [open, setOpen] = useState(false);
   const wide = useMedia("(min-width: 900px)");
@@ -54,8 +54,21 @@ function FiltersBar({ query, onChange, views, onApplyView, onSaveView }: { query
           <div className="row" style={{ alignItems: "flex-end" }}>
             <Select label="Status" value={query.status} options={[{ value: "", label: "All statuses" }, ...STATUS_FILTERS.map((s) => ({ value: s, label: s }))]} onChange={(v) => onChange(withFilter(query, { status: v }))} />
             <Select label="Channel" value={query.channel} options={[{ value: "", label: "All channels" }, ...CHANNEL_FILTERS]} onChange={(v) => onChange(withFilter(query, { channel: v }))} />
-            <Select label="Sort" value={query.sort} options={SORT_OPTIONS} onChange={(v) => onChange(withFilter(query, { sort: v }))} />
+            <Select label="Sort" value={query.sort} options={canSort ? ALL_SORT_OPTIONS : SORT_OPTIONS} onChange={(v) => onChange(withFilter(query, { sort: v }))} />
           </div>
+          <div className="smart-filters" role="group" aria-label="Smart filters">
+            {canFilters ? (
+              <>
+                <Select label="Website" value={query.website} options={WEBSITE_FILTERS} onChange={(v) => onChange(withFilter(query, { website: v }))} />
+                <Select label="WhatsApp" value={query.whatsapp} options={WHATSAPP_FILTERS} onChange={(v) => onChange(withFilter(query, { whatsapp: v }))} />
+                <Select label="Reception" value={query.reception} options={RECEPTION_FILTERS} onChange={(v) => onChange(withFilter(query, { reception: v }))} />
+                <TextField className="smart-reviews" hideOptional label="Min reviews" value={query.minReviews} onChange={(v) => onChange(withFilter(query, { minReviews: v.replace(/[^0-9]/g, "").slice(0, 6) }))} inputMode="numeric" placeholder="Any" maxLength={6} />
+              </>
+            ) : (
+              <p className="smart-lock"><Icon name="lock" size={16} /> <span>Website gap, review count, WhatsApp and reception filters are on Pro and Agency.</span> <Link to="/billing">See plans</Link></p>
+            )}
+          </div>
+          {!canSort ? <p className="small muted smart-sort-note">Sort by most reviews, highest rating or lowest friction first on Pro and Agency. <Link to="/billing">See plans</Link></p> : null}
           <div className="chips" role="group" aria-label="Quick filters">
             {SNIPER_FILTERS.map((f) => (
               <button key={f.value} type="button" className="chip" aria-pressed={query.sniper === f.value} onClick={() => onChange(withFilter(query, { sniper: query.sniper === f.value ? "" : f.value }))}>{f.label}</button>
@@ -169,7 +182,9 @@ export function Leads() {
   const { caps, me, readOnly, readOnlyReason } = useSession();
   const toast = useToast();
   const wide = useMedia("(min-width: 900px)");
-  const query = useMemo(() => queryFromParams(loc.search), [loc.search]);
+  const canFilters = caps.leadFilters;
+  const canSort = caps.leadSort;
+  const query = useMemo(() => stripGatedFilters(queryFromParams(loc.search), canFilters, canSort), [loc.search, canFilters, canSort]);
   const pathLeadId = Number((loc.path.match(/^\/leads\/(\d+)$/) || [])[1]) || 0;
   const openId = Number(loc.search.get("lead")) || pathLeadId || 0;
   const key = queryToParams(query).toString();
@@ -305,7 +320,7 @@ export function Leads() {
         {outcome ? <Banner tone={outcome.tone} title={outcome.title} actions={<Button onClick={() => setOutcome(null)}>Dismiss</Button>}>{outcome.text}</Banner> : null}
         {actionError ? <ErrorBanner error={actionError} /> : null}
 
-        <FiltersBar query={query} onChange={setQuery} views={views} onApplyView={applyView} onSaveView={() => { setViewError(""); setSaveDialog(true); }} />
+        <FiltersBar query={query} onChange={setQuery} views={views} onApplyView={applyView} onSaveView={() => { setViewError(""); setSaveDialog(true); }} canFilters={canFilters} canSort={canSort} />
 
         {chosen.length > 0 ? (
           <div className="panel row-between" role="region" aria-label="Bulk actions">
@@ -359,7 +374,7 @@ export function Leads() {
                             {l.locked ? <RowLocked lead={l} /> : (
                               <>
                                 <button type="button" className="lead-name truncate" onClick={() => open(l.id)} aria-label={`Open ${rowName(l)}`}>{rowName(l)}</button>
-                                <div className="small muted truncate">{[hostOf(l.website), l.zone].filter(Boolean).join(" \u00b7 ")}</div>
+                                <div className="small muted truncate">{[hostOf(l.website), l.zone, typeof l.reviews_count === "number" && l.reviews_count > 0 ? `${l.reviews_count} reviews` : ""].filter(Boolean).join(" \u00b7 ")}</div>
                               </>
                             )}
                           </td>
@@ -382,7 +397,7 @@ export function Leads() {
                             <button type="button" className="lead-name wrap-any" onClick={() => open(l.id)}>{rowName(l)}</button>
                             <label className="check" style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}><input type="checkbox" checked={selection.sel.has(l.id)} onChange={() => selection.toggle(l.id)} aria-label={`Select ${rowName(l)}`} /></label>
                           </div>
-                          <div className="small muted wrap-any">{[hostOf(l.website), l.zone].filter(Boolean).join(" \u00b7 ")}</div>
+                          <div className="small muted wrap-any">{[hostOf(l.website), l.zone, typeof l.reviews_count === "number" && l.reviews_count > 0 ? `${l.reviews_count} reviews` : ""].filter(Boolean).join(" \u00b7 ")}</div>
                           <ScoreBadge raw={l.friction_score} />
                           <ContactLabel lead={l} />
                           <div className="row"><span className="badge">{l.pipeline_status || "New"}</span>{l.followup_due ? <span className="badge badge-amber">Follow-up due</span> : null}</div>

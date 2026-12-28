@@ -139,7 +139,7 @@ const RUNTIME_STRING_KEYS = [
 const RUNTIME_ALL_KEYS = [
   ...RUNTIME_BOOL_KEYS, ...RUNTIME_INT_KEYS, ...RUNTIME_STRING_KEYS,
 ];
-const FEATURE_OVERRIDE_KEYS = ["hunt_owner", "webhooks", "export", "cli_sync", "proof_branding", "web_discovery", "cli_handoff", "audits", "proof_cards", "social_proof", "scheduled_runs", "branches", "tester"];
+const FEATURE_OVERRIDE_KEYS = ["hunt_owner", "webhooks", "export", "cli_sync", "proof_branding", "web_discovery", "cli_handoff", "audits", "proof_cards", "social_proof", "scheduled_runs", "branches", "lead_filters", "lead_sort", "tester"];
 let runtimeCache = { db: null, fingerprint: "", at: 0, overrides: {}, value: null };
 const adminLockouts = new Map();
 const adminVaultEpochs = new Map();
@@ -1811,6 +1811,8 @@ const FEATURE_CATALOG = [
   { key: "webhooks", label: "Webhooks", description: "Send new lead events to your own URL.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
   { key: "hunt_owner", label: "Decision maker lookup", description: "Find public decision maker profiles.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
   { key: "branches", label: "Agency branches and members", description: "Branch profiles, team seats and booking links.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
+  { key: "lead_filters", label: "Advanced lead filters", description: "Filter leads by website gap (has or has no website), minimum review count, WhatsApp verified and reception or landline.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
+  { key: "lead_sort", label: "Advanced lead sorting", description: "Sort leads by most reviews, highest rating or lowest friction first.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
 ];
 let featureRolloutCache = { db: null, at: 0, value: null };
 
@@ -2377,11 +2379,34 @@ const LEAD_SELECT_COLUMNS =
   "outreach_url, money_leak_summary, hot_view, next_followup_at, followup_step, owner_name, owner_title, " +
   "owner_confidence, owner_profiles_json, place_id, payload_json, tags_json, audit_history_json, synced_at";
 
+const ADVANCED_LEAD_SORTS = ["reviews_desc", "rating_desc", "friction_asc"];
+
+// Advanced lead filters and sorts are plan features. The rollout lives in HQ
+// under Features, so the owner decides which plans get them.
+async function leadQueryGate(env, url, user, plan) {
+  const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
+  const wantsFilters = ["website", "whatsapp", "reception", "min_reviews"].some((key) => String(url.searchParams.get(key) || "").trim() !== "");
+  const sort = String(url.searchParams.get("sort") || "").trim().toLowerCase();
+  const wantsSort = ADVANCED_LEAD_SORTS.includes(sort);
+  if (!wantsFilters && !wantsSort) return "";
+  const rollout = await readFeatureRollout(env);
+  if (wantsFilters && !featureAllowedFor(user, plan, "lead_filters", rollout, paid)) {
+    return "Advanced lead filters (website gap, review count, WhatsApp and reception) are not included in your plan.";
+  }
+  if (wantsSort && !featureAllowedFor(user, plan, "lead_sort", rollout, paid)) {
+    return "Advanced lead sorting is not included in your plan.";
+  }
+  return "";
+}
+
 function leadOrderBy(sort) {
   const key = String(sort || "").trim().toLowerCase();
   if (key === "newest") return "synced_at DESC, id DESC";
   if (key === "views_desc") return "proof_views DESC, last_viewed_at DESC, id DESC";
   if (key === "followup") return "CASE WHEN next_followup_at IS NULL THEN 1 ELSE 0 END ASC, next_followup_at ASC, pitched_at ASC, id DESC";
+  if (key === "reviews_desc") return "COALESCE(reviews_count, 0) DESC, COALESCE(rating, 0) DESC, friction_score DESC, id DESC";
+  if (key === "rating_desc") return "COALESCE(rating, 0) DESC, COALESCE(reviews_count, 0) DESC, friction_score DESC, id DESC";
+  if (key === "friction_asc") return "friction_score IS NULL ASC, friction_score ASC, synced_at DESC";
   return "friction_score DESC, synced_at DESC";
 }
 
@@ -2439,7 +2464,32 @@ function leadFilterFor(url, user) {
     } else if (sniper === "RECEPTION") {
       clauses.push("((reception_number IS NOT NULL AND TRIM(reception_number) <> '') OR LOWER(COALESCE(primary_channel, '')) = 'call' OR " + flagsLike + " OR " + payloadLike + ")");
       binds.push("%RECEPTION%", "%RECEPTION%");
+    } else if (sniper === "WHATSAPP_VERIFIED") {
+      clauses.push("(COALESCE(json_extract(payload_json, '$.whatsapp_verified'), 0) = 1 OR " + flagsLike + ")");
+      binds.push("%WHATSAPP_VERIFIED%");
     }
+  }
+  // Smart lead filters: website gap, review count, WhatsApp and reception.
+  const websiteFilter = String(url.searchParams.get("website") || "").trim().toLowerCase();
+  if (websiteFilter === "yes") {
+    clauses.push("(website IS NOT NULL AND TRIM(website) <> '' AND LOWER(TRIM(website)) <> 'none')");
+  } else if (websiteFilter === "no") {
+    clauses.push("(website IS NULL OR TRIM(website) = '' OR LOWER(TRIM(website)) = 'none')");
+  }
+  const minReviews = intOrZero(url.searchParams.get("min_reviews"));
+  if (minReviews > 0) {
+    clauses.push("COALESCE(reviews_count, 0) >= ?");
+    binds.push(minReviews);
+  }
+  const whatsappFilter = String(url.searchParams.get("whatsapp") || "").trim().toLowerCase();
+  if (whatsappFilter === "yes" || whatsappFilter === "no") {
+    const waExpr = "(COALESCE(json_extract(payload_json, '$.whatsapp_verified'), 0) = 1 OR UPPER(COALESCE(defect_flags_json, '')) LIKE '%WHATSAPP_VERIFIED%')";
+    clauses.push(whatsappFilter === "yes" ? "(" + waExpr + ")" : "NOT (" + waExpr + ")");
+  }
+  const receptionFilter = String(url.searchParams.get("reception") || "").trim().toLowerCase();
+  if (receptionFilter === "yes" || receptionFilter === "no") {
+    const recExpr = "((reception_number IS NOT NULL AND TRIM(reception_number) <> '') OR LOWER(COALESCE(primary_channel, '')) = 'call' OR UPPER(COALESCE(defect_flags_json, '')) LIKE '%RECEPTION%')";
+    clauses.push(receptionFilter === "yes" ? "(" + recExpr + ")" : "NOT (" + recExpr + ")");
   }
   const followupDue = String(url.searchParams.get("followup_due") || "").trim().toLowerCase();
   if (followupDue === "1" || followupDue === "true") {
@@ -2558,6 +2608,9 @@ async function handleLeadsList(env, request) {
     return json({ ok: false, error: "session not found" }, 403);
   }
   const cfg = await runtimeConfig(env);
+  const plan = previewPlanFor(request, user);
+  const leadGate = await leadQueryGate(env, url, user, plan);
+  if (leadGate) return json({ ok: false, code: "FEATURE_DISABLED", message: leadGate }, 403);
   const { clauses, binds } = leadFilterFor(url, user);
   const where = clauses.join(" AND ");
   const limit = Math.max(1, Math.min(200, intOrZero(url.searchParams.get("limit")) || 50));
@@ -2570,7 +2623,6 @@ async function handleLeadsList(env, request) {
   )
     .bind(...binds, limit, offset)
     .all();
-  const plan = previewPlanFor(request, user);
   const quota = quotaFor(plan, user, cfg);
   const godLimit = godLimitFor(plan, user, cfg);
   const leads = shapeLeadRows(rows.results || [], plan, quota, godLimit);
@@ -2700,6 +2752,8 @@ async function handleLeadsExport(env, request) {
   if (!featureAllowedFor(user, exportPlan, "export", exportRollout, exportAllowedByPlan)) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: "CSV and JSON export is not enabled for this account. Check Plans or ask the owner." }, 403);
   }
+  const exportGate = await leadQueryGate(env, url, user, exportPlan);
+  if (exportGate) return json({ ok: false, code: "FEATURE_DISABLED", message: exportGate }, 403);
   const format = String(url.searchParams.get("format") || "json").trim().toLowerCase();
   if (!["json", "csv"].includes(format)) {
     return json({ ok: false, code: "INVALID_INPUT", message: "format must be csv or json" }, 400);
@@ -5168,6 +5222,8 @@ async function handleAuthMe(env, request) {
     social_proof: featureAllowedFor(user, plan, "social_proof", rollout, true),
     scheduled_runs: featureAllowedFor(user, plan, "scheduled_runs", rollout, paidPlans) && paidPlans,
     branches: featureAllowedFor(user, plan, "branches", rollout, plan === "AGENCY" || plan === "OWNER") && (plan === "AGENCY" || plan === "OWNER"),
+    lead_filters: featureAllowedFor(user, plan, "lead_filters", rollout, paidPlans),
+    lead_sort: featureAllowedFor(user, plan, "lead_sort", rollout, paidPlans),
     referrals: true,
     payments: cfg.PAYMENTS_ENABLED,
   };

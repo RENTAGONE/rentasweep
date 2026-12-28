@@ -1,7 +1,7 @@
 // Shared primitives (RS-05). Semantic HTML first; every control has a visible
 // focus state, an accessible name and a truthful loading/disabled distinction.
 import { useEffect, useId, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, MouseEventHandler, ReactNode } from "react";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { scoreView } from "../lib/score.ts";
@@ -52,7 +52,7 @@ export function Button({
   );
 }
 
-export function IconButton({ icon, label, onClick, className, pressed, disabled }: { icon: IconName; label: string; onClick?: () => void; className?: string; pressed?: boolean; disabled?: boolean }) {
+export function IconButton({ icon, label, onClick, className, pressed, disabled }: { icon: IconName; label: string; onClick?: MouseEventHandler<HTMLButtonElement>; className?: string; pressed?: boolean; disabled?: boolean }) {
   return (
     <button type="button" className={`btn btn-ghost btn-icon ${className || ""}`} aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
       <Icon name={icon} />

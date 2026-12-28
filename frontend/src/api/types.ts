@@ -147,6 +147,8 @@ export interface MeCapabilities {
     social_proof?: boolean;
     scheduled_runs?: boolean;
     branches?: boolean;
+    lead_filters?: boolean;
+    lead_sort?: boolean;
     referrals?: boolean;
     payments?: boolean;
   };

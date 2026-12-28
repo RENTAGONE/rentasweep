@@ -22,6 +22,8 @@ export interface Capabilities {
   socialProof: boolean;
   scheduledRuns: boolean;
   branchesFeature: boolean;
+  leadFilters: boolean;
+  leadSort: boolean;
   referrals: boolean;
   payments: boolean;
   /** Basic agency/branch surface (summary, mint, agency profile). */
@@ -47,6 +49,8 @@ export const UNKNOWN_CAPABILITIES: Capabilities = {
   socialProof: false,
   scheduledRuns: false,
   branchesFeature: false,
+  leadFilters: false,
+  leadSort: false,
   referrals: false,
   payments: false,
   manageBranches: false,
@@ -77,6 +81,8 @@ export function resolveCapabilities(me: Me | null, config: PublicConfig | null):
     socialProof: f?.social_proof === true,
     scheduledRuns: f?.scheduled_runs === true,
     branchesFeature: f?.branches === true,
+    leadFilters: f?.lead_filters === true,
+    leadSort: f?.lead_sort === true,
     referrals: f?.referrals === true,
     payments: paymentsOn,
     manageBranches: caps?.branch_management === true,

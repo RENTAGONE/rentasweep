@@ -269,3 +269,65 @@ Source archive and SHA-256 checksum are written next to this report:
 - A full CLI pairing round trip in a terminal (device code, signed sweep, sync) was not
   run by hand; only the reachability checks and the automated CLI tests were run.
 - Lead page and drawer were checked with the single staging lead only.
+
+## V1.9 smart lead filters, Owner HQ 3.0, error pages and Pearl light theme (2026-12-28)
+
+### Added / changed
+- Lead smart filters (Pro and Agency, HQ gated): Website (has / no website), WhatsApp
+  verified, Reception line, and minimum review count. New worker params
+  `website=yes|no`, `whatsapp=yes|no`, `reception=yes|no`, `min_reviews=N` are
+  applied in SQL on list and export. `sniper=WHATSAPP_VERIFIED` added.
+- Lead sorts (Pro and Agency, HQ gated): Most reviews (`reviews_desc`), Highest
+  rating (`rating_desc`), Lowest friction (`friction_asc`).
+- HQ feature catalog: `lead_filters` and `lead_sort`, default rollout Free off,
+  Pro live, Agency live. `/api/auth/me` exposes both; the worker returns
+  `403 FEATURE_DISABLED` for the gated params on plans without the feature; the
+  Leads page hides those controls behind a plan note and strips gated params
+  from its query for locked plans.
+- Owner HQ 3.0: sidebar console with grouped navigation and icons, page heads,
+  flat cards and stat tiles, one-line audit kinds, primary buttons restored to
+  the rose accent, readable singular/plural counts. Lag removed by scoping
+  heavy effects off under `body.hq` (no overlays, noise, backdrop filters,
+  animations, scramble or pointer spotlight). HQ now opens in Abyss dark by
+  default like the rest of the product, with stored Light kept.
+- `/offline`, `/500` and the client 404 use the new `ErrorScreen` (icon, eyebrow
+  code, clear next steps, helpful links); service worker cache bumped to
+  `rs-1.9.0`.
+- PEARL light theme: warm canvas `#F8F5F7`, white panels, ink `#221B24`,
+  secondary `#756B75`, muted rose `#DA779F` / `#B4527C`, soft blue `#8BA4B8`,
+  borders `#E7DFE5`, recessed `#F1ECF0`, own elevation and hovers, scoped per
+  shell (`.app`, `.site`, `body.hq`, legal/404). Abyss dark tokens unchanged.
+- Theme toggle on the public site and workspace runs a circular View Transition
+  clip reveal from the button position (dark <-> light), with the old fade as
+  fallback.
+- New test `tests/test_v19.mjs` (32 checks): catalog defaults, capabilities per
+  plan, 403 gate per plan on filters and sorts, every smart filter, combined
+  filters, the three sorts, HQ rollout switch (lead filters released to Free,
+  lead sort still locked, bad state rejected, restored), per-user override,
+  export filter and export gate.
+
+### Verified
+- `frontend` `npm run build` (tsc --noEmit + vite) passes.
+- Test suites: test_worker 10, test_worker_e2e 397, test_frontend_integration 74,
+  test_html_audit 16, test_v14 66, test_v17 69, test_v18 37,
+  test_remediation 40, test_staging_security 39, test_pass4 51, test_pass5 79,
+  test_v7_1.py OK (61), test_v19 32, frontend unit tests OK.
+- Headless Chromium run against the local staging server: Leads with smart
+  filters in dark and Pearl (filter applied: Website = No website, min reviews
+  50); sort list shows the new options; `/offline` in Pearl and dark shows the
+  new error screen; 404 in dark and Pearl; Landing and Pricing in Pearl; theme
+  reveal mid-transition (circle from the toggle); HQ unlocked: Overview,
+  Features (Advanced lead filters and Advanced lead sorting listed, rollout
+  note shown), Users in dark and Pearl; HQ theme toggle and dark default.
+  Screenshots: `shots/leads-dark.png`, `shots/leads-light.png`,
+  `shots/leads-dark-filtered.png`, `shots/reveal-mid-leads.png`,
+  `shots/offline-light.png`, `shots/offline-dark.png`, `shots/404-light.png`,
+  `shots/landing-light-full.png`, `shots/pricing-light-full.png`,
+  `shots/reveal-mid-landing.png`, `shots/hq-overview-dark.png`,
+  `shots/hq-overview-light.png`, `shots/hq-features-dark.png`,
+  `shots/hq-features-light.png`, `shots/hq-users-dark.png`,
+  `shots/hq-users-light.png`.
+
+### Not done / notes
+- Email delivery, live provider calls, legal review and owner payment
+  confirmation rails remain open from earlier passes.
