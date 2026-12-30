@@ -162,6 +162,7 @@ function PairBlock() {
 }
 
 const STEPS: [string, string][] = [
+  ["Open the numbered menu", "Run rentasweep with no command to get a short menu: 1 Guided scan, 2 Sync queued leads, 3 Account status, 4 Pair again, 5 Quit. Flags below are optional shortcuts for the same actions."],
   ["Choose the search provider", "After login the tool shows which server API providers are configured, then asks you to choose API search or free search. Pick free and nothing extra is needed. Pick API and add your Serper or SerpApi key when asked."],
   ["Run a sweep", "rentasweep sweep --country MA --niche \"dentist\" --limit 10 --mode auto --yes"],
   ["Send a plan from the website", "On Discovery, select countries, locations and niches, then choose Send to CLI. In the terminal run the command below. Both sides work on the same server job."],

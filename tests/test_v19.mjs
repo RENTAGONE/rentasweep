@@ -176,5 +176,27 @@ addLead(pro, { hash: "l4", name: "V19 No Site Top Reviews", website: "none", rat
   check("FREE export is blocked by the filter gate", freeExp.status === 403, String(freeExp.status));
 }
 
+// ---------------------------------------------------------------- admin queues, suggestions, offline and proof theme
+{
+  const pay = await request("/api/admin/payments", { headers: adminHeaders });
+  const payBody = await pay.json();
+  check("HQ payments queue answers for Triage instead of unknown admin action", pay.status === 200 && payBody.ok === true && Array.isArray(payBody.payments), pay.status + " " + JSON.stringify(payBody).slice(0, 80));
+  const allReq = await request("/api/admin/upgrade-requests?status=all", { headers: adminHeaders });
+  const allBody = await allReq.json();
+  check("HQ upgrade requests can list every status", allReq.status === 200 && allBody.ok === true && Array.isArray(allBody.requests));
+
+  const nicheSug = await (await request("/api/suggest?kind=niche&q=den", { headers: { cookie: proCookie } })).json();
+  check("niche suggestions return curated matches for a partial word", nicheSug.ok === true && nicheSug.suggestions.some((s) => /dent/i.test(s.value)), JSON.stringify(nicheSug).slice(0, 120));
+  db.prepare("INSERT OR REPLACE INTO country_packs (slug, name, currency, dial_code, pack_json, updated_at, status, archived_at, archived_by, archive_reason) VALUES ('dhaka_bd', 'Dhaka, Bangladesh', 'BDT', '+880', ?, ?, 'active', NULL, NULL, '')").run(JSON.stringify({ slug: "dhaka_bd", country_code: "BD", zones: [{ name: "Banani", tier: "Tier-1" }] }), stamp());
+  const placeSug = await (await request("/api/suggest?kind=place&q=ban&country=BD", { headers: { cookie: proCookie } })).json();
+  check("location suggestions resolve zones from active country packs", placeSug.ok === true && placeSug.suggestions.some((s) => s.value === "Banani"), JSON.stringify(placeSug).slice(0, 120));
+
+  const offlineRes = await request("/offline");
+  const offlineBody = await offlineRes.text();
+  check("offline page is self-contained and carries no support email", offlineRes.status === 200 && offlineBody.includes("You are offline") && !offlineBody.includes("/assets/") && !offlineBody.includes("support@rentasweep"));
+  const cfg = await (await request("/api/config")).json();
+  check("public config does not expose a support email", cfg.support_email === "", JSON.stringify(cfg.support_email));
+}
+
 console.log("v19 tests passed: " + passed);
 if (process.exitCode) process.exit(process.exitCode);

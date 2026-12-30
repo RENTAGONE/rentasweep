@@ -19,12 +19,13 @@
 set -eu
 
 VERSION="${RENTASWEEP_VERSION:-1.0.0}"
-BASE="${RENTASWEEP_BASE:-https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download}"
+BASE="${RENTASWEEP_BASE:-https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz}"
 APP_DIR="${RENTASWEEP_HOME:-$HOME/.rentasweep}"
 VENV="$APP_DIR/venv"
 SRC_DIR="$APP_DIR/src"
 BIN_DIR="${RENTASWEEP_BIN_DIR:-$HOME/.local/bin}"
 ASSET="rentasweep-client.tar.gz"
+UNPACK="$APP_DIR/unpack"
 
 os="$(uname -s)"
 arch="$(uname -m)"
@@ -86,15 +87,23 @@ if [ -n "${RENTASWEEP_SOURCE_DIR:-}" ] && [ -f "$RENTASWEEP_SOURCE_DIR/client_v7
   echo "Using local source: $SRC_DIR"
 else
   archive="$APP_DIR/$ASSET"
-  rm -rf "$SRC_DIR"
-  mkdir -p "$SRC_DIR"
-  echo "Downloading $BASE/$ASSET"
-  download "$BASE/$ASSET" "$archive"
-  if ! tar -xzf "$archive" -C "$SRC_DIR"; then
-    echo "Could not unpack $ASSET." >&2
+  rm -rf "$SRC_DIR" "$UNPACK"
+  mkdir -p "$SRC_DIR" "$UNPACK"
+  echo "Downloading $BASE"
+  download "$BASE" "$archive"
+  if ! tar -xzf "$archive" -C "$UNPACK"; then
+    echo "Could not unpack the download." >&2
     exit 1
   fi
   rm -f "$archive"
+  # The archive may have a top-level folder. Keep only client_v7_1.
+  found="$(find "$UNPACK" -maxdepth 4 -type f -path '*/client_v7_1/rentasweep_cli.py' | head -n 1 || true)"
+  if [ -z "$found" ]; then
+    echo "The download does not contain client_v7_1/rentasweep_cli.py." >&2
+    exit 1
+  fi
+  mv "$(dirname "$found")" "$SRC_DIR/client_v7_1"
+  rm -rf "$UNPACK"
 fi
 
 CLI="$SRC_DIR/client_v7_1/rentasweep_cli.py"
@@ -145,5 +154,7 @@ fi
 echo ""
 echo "Installed to $launcher"
 echo "Commands: rentasweep (alias: rentagone)"
-echo "Next: rentasweep login"
+# Show the installed version so a stale or broken download is visible at once.
+"$VENV/bin/python" "$CLI" version 2>/dev/null || echo "Warning: the CLI did not start. Run: rentasweep --doctor"
+echo "Next: rentasweep login (or run rentasweep for the numbered menu)"
 echo "Then check the setup: rentasweep --doctor"

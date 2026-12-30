@@ -15,11 +15,13 @@ SRC = os.path.join("cloudflare_app", "src")
 NAMED = [("hq.html", "hqHtml"), ("404.html", "notFoundHtml")]
 STATIC = {
     "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
+    "/offline.html": ("offline.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/logo-mark.svg": ("logo-mark.svg", "image/svg+xml"),
     "/logo-lockup.svg": ("logo-lockup.svg", "image/svg+xml"),
     "/og-card.svg": ("og-card.svg", "image/svg+xml"),
     "/og-card.png": ("og-card.png", "image/png"),
@@ -28,7 +30,7 @@ STATIC = {
     "/logo.png": ("logo.png", "image/png"),
 }
 BINARY = {".png"}
-BASE = "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download"
+BASE = "https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz"
 
 
 def read(path):

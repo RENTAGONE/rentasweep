@@ -15,13 +15,12 @@ import { Device, Login, Logout, Signup, Verify } from "./Auth.tsx";
 import { CHANGELOG, COOKIES, PRIVACY, REFUND, TERMS } from "./content.ts";
 import type { Block, Part } from "./content.ts";
 
-function Parts({ parts, support }: { parts: Part[]; support: string }) {
+function Parts({ parts }: { parts: Part[] }) {
   return (
     <>
       {parts.map((p, i) => {
         if (typeof p === "string") return <span key={i}>{p}</span>;
-        const address = p.mail === "support@rentasweep.com" ? support : p.mail;
-        return <a key={i} href={`mailto:${address}`}>{address}</a>;
+        return <Link key={i} to="/workspace/account">your workspace Account page</Link>;
       })}
     </>
   );
@@ -32,21 +31,19 @@ function slug(text: string): string {
 }
 
 function Legal({ doc }: { doc: { title: string; blocks: Block[] } }) {
-  const { config } = useSession();
-  const support = config?.support_email || "support@rentasweep.com";
   return (
     <div className="pub-main">
       <header className="legal-hero">
         <span className="eyebrow">Legal</span>
         <h1>{doc.title}</h1>
-        <p className="lede">Plain-language {doc.title.toLowerCase()} for RentaSweep, operated by RENTAGONE. Questions go to <a href={`mailto:${support}`}>{support}</a>.</p>
+        <p className="lede">Plain-language {doc.title.toLowerCase()} for RentaSweep, operated by RENTAGONE. Send account, payment and privacy requests from your workspace.</p>
       </header>
       <div className="doc-layout">
         <article className="doc prose">
           {doc.blocks.map((b) => (
             <section key={b.h} id={slug(b.h)}>
               <h2>{b.h}</h2>
-              <p><Parts parts={b.p} support={support} /></p>
+              <p><Parts parts={b.p} /></p>
             </section>
           ))}
         </article>
@@ -57,7 +54,7 @@ function Legal({ doc }: { doc: { title: string; blocks: Block[] } }) {
           </nav>
           <div className="doc-help">
             <strong>Need help?</strong>
-            <span className="small secondary">Email <a href={`mailto:${support}`}>{support}</a>. We reply to account, payment and privacy requests.</span>
+            <span className="small secondary">Open your workspace Account page to send an account, payment or privacy request.</span>
           </div>
         </aside>
       </div>
@@ -114,7 +111,7 @@ function Docs() {
         <h2 id="update">Update</h2>
         <p>Run the install command again. It replaces the program in <code>~/.rentasweep</code>. Your account file and settings stay where you run the tool, so an update does not erase them.</p>
         <h2 id="troubleshooting">Troubleshooting</h2>
-        <p>If a signed request fails, check that the HMAC secret matches the one given with your account and that your clock is correct. If pairing fails, run <code>rentasweep logout</code> and pair again. For account help, use the support email shown on the legal pages.</p>
+        <p>If a signed request fails, check that the HMAC secret matches the one given with your account and that your clock is correct. If pairing fails, run <code>rentasweep logout</code> and pair again. For account help, open the Account page in your workspace.</p>
         </article>
         <aside className="doc-toc" aria-label="On this page">
           <span className="eyebrow">On this page</span>
@@ -192,7 +189,7 @@ function Status() {
   );
 }
 
-function ErrorScreen({ code, icon, title, children, actions, support }: { code: string; icon: IconName; title: string; children: React.ReactNode; actions: React.ReactNode; support?: string }) {
+function ErrorScreen({ code, icon, title, children, actions }: { code: string; icon: IconName; title: string; children: React.ReactNode; actions: React.ReactNode }) {
   return (
     <div className="pub-main err-wrap">
       <section className="err-page" role="alert" aria-labelledby="err-title">
@@ -206,7 +203,6 @@ function ErrorScreen({ code, icon, title, children, actions, support }: { code: 
           <Link to="/status">System status</Link>
           <Link to="/docs">Docs</Link>
           <Link to="/pricing">Pricing</Link>
-          {support ? <a href={`mailto:${support}`}>{support}</a> : null}
         </nav>
       </section>
     </div>
@@ -215,8 +211,6 @@ function ErrorScreen({ code, icon, title, children, actions, support }: { code: 
 
 function Routes() {
   const { loc } = useRouter();
-  const { config } = useSession();
-  const support = config?.support_email || "support@rentasweep.com";
   // Changing the address to a public page always shows that public page, even
   // when signed in. No forced redirect back into the workspace.
   switch (loc.path) {
@@ -245,7 +239,6 @@ function Routes() {
           icon="globe"
           title="You are offline"
           actions={<Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Try again</Button>}
-          support={support}
         >
           Your device has no network right now. Reconnect, then reload this page. Pages you opened before may still work.
         </ErrorScreen>
@@ -257,9 +250,8 @@ function Routes() {
           icon="warn"
           title="Something broke on our side"
           actions={<><Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Reload this page</Button><Link to="/status" className="btn">Check status</Link></>}
-          support={support}
         >
-          This page could not load. Reload in a moment. If it keeps happening, email {support}.
+          This page could not load. Reload in a moment. If it keeps happening, open the status page.
         </ErrorScreen>
       );
     default:
@@ -269,7 +261,6 @@ function Routes() {
           icon="search"
           title="This page does not exist"
           actions={<><Link to="/" className="btn btn-primary">Go to home</Link><Link to="/login" className="btn">Log in</Link></>}
-          support={support}
         >
           This address does not match any RentaSweep page. Check the link, or start again from the home page.
         </ErrorScreen>

@@ -5,8 +5,10 @@ import {
   createCliHandoff,
   createScheduledJob,
   discoveryJobAction,
+  getAuditRules,
   getDiscoveryJob,
   getProviders,
+  getSuggestions,
   getUsage,
   listDiscoveryJobs,
   listScheduledJobs,
@@ -87,6 +89,51 @@ function initialCountries(): string[] {
   } catch {
     return [];
   }
+}
+
+function NicheRules({ query }: { query: string }) {
+  const rules = useLoad(() => getAuditRules(), []);
+  if (rules.error) return null;
+  const nicheRules = (rules.data?.rules ?? []).filter((r) => r.family === "niche");
+  const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+  const matched = tokens.length
+    ? nicheRules.filter((r) => tokens.some((t) => `${r.niche} ${r.name} ${r.id} ${r.evidence || ""}`.toLowerCase().includes(t)))
+    : nicheRules;
+  return (
+    <details className="stack-sm" style={{ marginTop: 8 }}>
+      <summary className="small secondary" style={{ cursor: "pointer" }}>Niche audit checks {rules.data ? `(${matched.length})` : ""}</summary>
+      {rules.loading && !rules.data ? <Skeleton h={28} /> : matched.length ? (
+        <ul className="small secondary" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+          {matched.map((r) => <li key={r.id}><strong>{r.name}</strong> <span className="muted">({r.niche}, {r.severity})</span></li>)}
+        </ul>
+      ) : (
+        <p className="small muted" style={{ marginTop: 6 }}>No niche-specific rule matches that text. Generic page checks (HTTPS, mobile, call to action, schema, speed) still run.</p>
+      )}
+    </details>
+  );
+}
+
+function Suggestions({ kind, query, country, onPick }: { kind: "niche" | "place"; query: string; country?: string; onPick: (v: string) => void }) {
+  const [items, setItems] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      getSuggestions(kind, query, country)
+        .then((r) => { if (live) setItems(r.suggestions || []); })
+        .catch(() => { if (live) setItems([]); });
+    }, 160);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [kind, query, country]);
+  if (!items.length) return null;
+  return (
+    <div className="chips" style={{ marginTop: 6 }} aria-label={kind === "niche" ? "Suggested niches" : "Suggested locations"}>
+      {items.map((s) => (
+        <button key={s.value} type="button" className="chip" style={{ cursor: "pointer" }} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(s.value)}>
+          {s.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function CountryPicker({ selected, onChange }: { selected: string[]; onChange: (codes: string[]) => void }) {
@@ -582,10 +629,28 @@ export function Discovery() {
 
         <div className="form-grid two">
           <CountryPicker selected={countries} onChange={updateCountries} />
-          <TextField className="span-2" label="Niches or categories" required value={nicheText} onChange={(v) => { setNicheText(v); clearPreview(); }} placeholder="dentist, dental clinic" maxLength={300} help="Separate several niches with commas." />
+          <div className="span-2">
+            <TextField label="Niches or categories" required value={nicheText} onChange={(v) => { setNicheText(v); clearPreview(); }} placeholder="dentist, dental clinic" maxLength={300} help="Separate several niches with commas. Pick a suggestion or type your own." />
+            <Suggestions kind="niche" query={(nicheText.split(",").pop() || "").trim()} onPick={(v) => {
+              const parts = nicheText.split(",").map((p) => p.trim()).filter(Boolean);
+              if (!nicheText.trim() || nicheText.trim().endsWith(",")) parts.push(v);
+              else { parts.pop(); if (!parts.some((p) => p.toLowerCase() === v.toLowerCase())) parts.push(v); }
+              setNicheText(parts.join(", "));
+              clearPreview();
+            }} />
+            <NicheRules query={nicheText} />
+          </div>
           <div className="span-2">
             <label className="label" htmlFor="disc-locations">Locations (optional)</label>
             <textarea id="disc-locations" className="input" rows={2} value={locationText} onChange={(e) => { setLocationText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
+            <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(locationText.split("\n").pop() || "").trim()} onPick={(v) => {
+              const lines = locationText.split("\n").map((l) => l.trim()).filter(Boolean);
+              const typed = (locationText.split("\n").pop() || "").trim();
+              if (typed && lines.length) lines.pop();
+              if (!lines.some((l) => l.toLowerCase() === v.toLowerCase())) lines.push(v);
+              setLocationText(lines.join("\n"));
+              clearPreview();
+            }} />
             <p className="small muted">One place per line. Leave empty to search each selected country as a whole. With several countries, write each line as "Place, CC" (for example "London, GB").</p>
           </div>
           <Select label="Search mode" value={searchMode} options={SEARCH_MODE_OPTIONS} onChange={(v) => { setSearchMode(v); clearPreview(); }} />

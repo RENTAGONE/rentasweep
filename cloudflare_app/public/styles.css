@@ -290,3 +290,23 @@ body.hq .rs-foot .label { font: 700 10.5px/1.4 var(--font-mono); letter-spacing:
   body.hq .hq-gate { padding: 22px 18px; }
   body.hq .rs-foot { padding: 18px 14px; }
 }
+
+@media (max-width: 640px) {
+  body.hq .rs-head { gap: 6px; padding: 0 10px; height: 54px; }
+  body.hq .hq-brand-text { display: none; }
+  body.hq .hq-brand-tag { margin-left: 0; }
+  body.hq #pill { display: none; }
+  body.hq .rs-head .btn { min-height: 34px; height: 34px; padding: 0 9px; font-size: 12px; }
+  body.hq .hq-body { padding: 14px 12px 42px; }
+  body.hq .hq-pagehead { flex-direction: column; align-items: stretch; gap: 8px; }
+  body.hq .hq-pagehead .row { flex-wrap: wrap; }
+  body.hq .hq-toolbar { align-items: stretch; }
+  body.hq .hq-toolbar .input { min-width: 0; flex: 1 1 100%; }
+  body.hq .card { padding: 14px; }
+  body.hq .hq-row { padding: 10px; }
+  body.hq .hq-row .row { flex-wrap: wrap; }
+  body.hq .drawer { width: 100%; max-width: 100%; }
+  body.hq .rs-foot { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 18px 14px; }
+  body.hq .rs-foot div:first-child { grid-column: 1 / -1; }
+  body.hq .toast { left: 12px; right: 12px; bottom: 12px; }
+}

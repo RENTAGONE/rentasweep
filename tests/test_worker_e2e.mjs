@@ -565,7 +565,7 @@ async function score(leads) {
   const shell = await request(env, "/install.sh");
   const shellBody = await shell.text();
   check("install.sh served", shell.status === 200 && shellBody.includes("RentaSweep"));
-  check("install.sh points at rentasweep-releases", shellBody.includes("RENTAGONE/rentasweep-releases") && !shellBody.toLowerCase().includes("renta" + "scout"));
+  check("install.sh points at the public main source archive", shellBody.includes("RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz") && !shellBody.toLowerCase().includes("renta" + "scout"));
   check("install.sh handles macOS with an isolated venv", shellBody.includes("Darwin") && shellBody.includes("python3") && shellBody.includes(".rentasweep/venv") && shellBody.includes(".local/bin/rentasweep"));
   check("install.sh avoids Linux package managers and uses pbcopy/open cleanly", !shellBody.includes("apt-get") && !shellBody.includes(" pkg ") && shellBody.includes("pbcopy") && shellBody.includes("open "));
   check("install.sh mentions the version", shellBody.includes("1.0.0"));
@@ -573,7 +573,7 @@ async function score(leads) {
   const ps1 = await request(env, "/install.ps1");
   const ps1Body = await ps1.text();
   check("install.ps1 served", ps1.status === 200 && ps1Body.includes("rentasweep-client.tar.gz") && ps1Body.includes("rentasweep.cmd"));
-  check("install.ps1 points at rentasweep-releases", ps1Body.includes("RENTAGONE/rentasweep-releases") && !ps1Body.toLowerCase().includes("renta" + "scout"));
+  check("install.ps1 points at the public main source archive", ps1Body.includes("RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz") && !ps1Body.toLowerCase().includes("renta" + "scout"));
 
   const health = await request(env, "/api/health");
   const healthBody = await health.json();
@@ -1159,7 +1159,7 @@ async function cookieFor(email) {
   check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
   check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
   const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
-  check("empty payment rails never show a support email inside the number field", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && String(r.note).includes("Live number via rentasweep.app@gmail.com")), JSON.stringify(emptyRails));
+  check("empty payment rails never show an email and say they are not configured", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && r.note === "Not configured yet."), JSON.stringify(emptyRails));
   const railEnv = { ...env, PAY_BKASH_NUMBER: "", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
   const railRes = await request(railEnv, "/api/config");
   const railData = await railRes.json();
@@ -1264,7 +1264,7 @@ async function cookieFor(email) {
   check("sandbox rate limit answers 429 with RATE_LIMITED code", limited);
 
   // Legal copy carries a real support email and explicit refund terms.
-  check("React privacy route carries the support email and account deletion copy", reactBundleJs.includes("support@rentasweep.com") && reactBundleJs.includes("delete your account"));
+  check("React public bundle carries account deletion copy and no support email", !reactBundleJs.includes("support@rentasweep.com") && reactBundleJs.includes("delete your account"));
   check("React terms route carries the support email and explicit refund policy", reactBundleJs.includes("Refund policy") && reactBundleJs.includes("14 days") && reactBundleJs.includes("7 days") && reactBundleJs.includes("10 business days"));
 
   // Source hygiene checks need the v2 frontend files. They run in the full
@@ -2227,8 +2227,8 @@ async function cookieFor(email) {
   check("admin config accepts live string keys for support and socials", setSocial.status === 200 && setSocialData.config.SUPPORT_EMAIL === "help@example.org" && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
   const cfgRes = await request(env, "/api/config");
   const cfgData = await cfgRes.json();
-  check("GET /api/config exposes live support_email and valid https socials only",
-    cfgData.support_email === "help@example.org" && cfgData.payment_instructions === "Pay, then send the transaction ID." &&
+  check("GET /api/config hides support_email and keeps valid https socials only",
+    cfgData.support_email === "" && cfgData.payment_instructions === "Pay, then send the transaction ID." &&
     cfgData.socials.ig === "https://instagram.com/rentasweep" && cfgData.socials.x === "" && cfgData.socials.tt === "" && cfgData.socials.yt === "https://youtube.com/@rentasweep",
     JSON.stringify({ support: cfgData.support_email, socials: cfgData.socials }));
   const restoreSocial = await request(env, "/api/admin/config", {
@@ -2280,12 +2280,12 @@ async function cookieFor(email) {
   const manifestRes = await request(env, "/manifest.json");
   check("worker serves /sw.js and /manifest.json", swRes.status === 200 && manifestRes.status === 200 && String(manifestRes.headers.get("content-type")).includes("manifest"), String(swRes.status) + "/" + String(manifestRes.status));
   check("legacy_frontend directory is removed from the delivered product", !existsSync(join(here, "..", "legacy_frontend")));
-  check("active public HTML is only the React shells, owner console and branded 404", JSON.stringify(readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort()) === JSON.stringify(["404.html", "hq.html", "index.html"]) && !existsSync(join(publicDir, "lists.js")), readdirSync(publicDir).filter((f) => f.endsWith(".html")).join(","));
+  check("active public HTML is only the React shells, owner console, branded 404 and offline fallback", JSON.stringify(readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort()) === JSON.stringify(["404.html", "hq.html", "index.html", "offline.html"]) && !existsSync(join(publicDir, "lists.js")), readdirSync(publicDir).filter((f) => f.endsWith(".html")).join(","));
   check("hq.html uses user detail field names and admin branch summary", hqHtml.includes("feature_overrides") && hqHtml.includes("device_hash") && hqHtml.includes("/api/branches/summary") && hqHtml.includes("/api/admin/unlock") && hqHtml.includes("/api/admin/lock") && !hqHtml.includes("x-admin-secret") && !hqHtml.includes("localStorage.setItem"));
-  check("owner HQ page keeps header, footer and support parity", hqHtml.includes('class="rs-head"') && hqHtml.includes('id="theme"') && hqHtml.includes('class="rs-foot"') && hqHtml.includes("support@rentasweep.com") && hqHtml.includes("/ui.js"));
+  check("owner HQ page keeps header, footer and theme parity with no public support email", hqHtml.includes('class="rs-head"') && hqHtml.includes('id="theme"') && hqHtml.includes('class="rs-foot"') && !hqHtml.includes("support@rentasweep.com") && hqHtml.includes("/ui.js"));
   // Canonical React copy checks: docs, legal and auth flows live in the built bundle.
   const reactJs = readdirSync(join(publicDir, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
-  check("React public bundle carries docs, legal and auth flow copy", ["install.sh", "install.ps1", "rentasweep login", "Refund policy", "14 days", "support@rentasweep.com", "/api/auth/verify", "/api/auth/device/approve", "/api/upgrades/request", "magic"].every((m) => reactJs.includes(m)));
+  check("React public bundle carries docs, legal and auth flow copy", ["install.sh", "install.ps1", "rentasweep login", "Refund policy", "14 days", "/api/auth/verify", "/api/auth/device/approve", "/api/upgrades/request", "magic"].every((m) => reactJs.includes(m)) && !reactJs.includes("support@rentasweep.com"));
   check("React public bundle carries changelog and legal content", ["Dual-Polarity Design System", "Proof Cards", "Worldwide Phone Waterfall", "v1.0.0 | Initial Public Release", "delete your account", "10 business days", "rentasweep sweep --place", "rentasweep status"].every((m) => reactJs.includes(m)));
 }
 

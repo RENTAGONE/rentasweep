@@ -36,6 +36,8 @@ import { queryToApiParams } from "../lib/filters.ts";
 import type { LeadQuery } from "../lib/filters.ts";
 
 export const getConfig = (o?: RequestOptions) => api.get<PublicConfig>("/api/config", o);
+export const getSuggestions = (kind: "niche" | "place", q: string, country?: string) =>
+  api.get<{ ok: boolean; kind: string; suggestions: { value: string; label: string; country?: string }[] }>("/api/suggest", { query: { kind, q, country: country || "" } });
 export const getHealth = (o?: RequestOptions) => api.get<HealthResponse>("/api/health", o);
 export const getMe = (o?: RequestOptions) => api.get<Me>("/api/auth/me", o);
 

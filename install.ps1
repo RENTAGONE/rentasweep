@@ -12,7 +12,7 @@
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:RENTASWEEP_VERSION) { $env:RENTASWEEP_VERSION } else { "1.0.0" }
-$Base = if ($env:RENTASWEEP_BASE) { $env:RENTASWEEP_BASE } else { "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download" }
+$Base = if ($env:RENTASWEEP_BASE) { $env:RENTASWEEP_BASE } else { "https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz" }
 $AppDir = if ($env:RENTASWEEP_HOME) { $env:RENTASWEEP_HOME } else { Join-Path $env:LOCALAPPDATA "RentaSweep" }
 $Venv = Join-Path $AppDir "venv"
 $SrcDir = Join-Path $AppDir "src"
@@ -43,21 +43,30 @@ New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 New-Item -ItemType Directory -Force -Path $SrcDir | Out-Null
 
 $Archive = Join-Path $AppDir $Asset
-Write-Host "Downloading $Base/$Asset"
-Invoke-WebRequest -Uri "$Base/$Asset" -OutFile $Archive -UseBasicParsing
+$Unpack = Join-Path $AppDir "unpack"
+Write-Host "Downloading $Base"
+Invoke-WebRequest -Uri "$Base" -OutFile $Archive -UseBasicParsing
 
 $Tar = Get-Command tar -ErrorAction SilentlyContinue
 if (-not $Tar) {
   Write-Host "tar is required to unpack the download. Windows 10 and newer include it." -ForegroundColor Red
   exit 1
 }
-Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path $SrcDir | Out-Null
-& $Tar.Source -xzf $Archive -C $SrcDir
+Remove-Item -Recurse -Force $SrcDir, $Unpack -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $SrcDir, $Unpack | Out-Null
+& $Tar.Source -xzf $Archive -C $Unpack
 if ($LASTEXITCODE -ne 0) {
-  Write-Host "Could not unpack $Asset." -ForegroundColor Red
+  Write-Host "Could not unpack the download." -ForegroundColor Red
   exit 1
 }
+Remove-Item -Force $Archive -ErrorAction SilentlyContinue
+$Found = Get-ChildItem -Path $Unpack -Recurse -Filter "rentasweep_cli.py" -File | Where-Object { $_.Directory.Name -eq "client_v7_1" } | Select-Object -First 1
+if (-not $Found) {
+  Write-Host "The download does not contain client_v7_1/rentasweep_cli.py." -ForegroundColor Red
+  exit 1
+}
+Move-Item -Path $Found.Directory.FullName -Destination (Join-Path $SrcDir "client_v7_1")
+Remove-Item -Recurse -Force $Unpack -ErrorAction SilentlyContinue
 Remove-Item -Force $Archive -ErrorAction SilentlyContinue
 
 $Cli = Join-Path $SrcDir "client_v7_1\rentasweep_cli.py"

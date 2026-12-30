@@ -43,7 +43,7 @@
 </div>
 </div>
 </main>
-<footer class="rs-foot"><div><strong>RentaSweep</strong><a href="mailto:support@rentasweep.com">support@rentasweep.com</a></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
+<footer class="rs-foot"><div><strong>RentaSweep</strong><span class="small muted">Owner operations console.</span></div><div><span class="label">Product</span><a href="/">Live audit</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="/status">Status</a></div><div><span class="label">Legal</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></footer>
 <aside class="drawer" id="sheet" aria-label="User inspector"></aside>
 <script src="/ui.js"></script>
 <script>(function(){var $=RS.qs;
@@ -132,6 +132,7 @@ FK.forEach(function(f){var row=n(s,'div',null,'row-between');n(row,'span',f[1],'
 act(s,'Save user','users/update',function(){patch.role=role.value;patch.payout_hold=hold.checked?1:0;patch.admin_notes=notes.value;Object.keys(nums).forEach(function(k){var v=nums[k];if(v[0].value!==v[1]&&v[0].value!=='')patch[k]=+v[0].value});var o={};FK.forEach(function(f){var v=fs[f[0]].value;o[f[0]]=v==='true'?true:v==='false'?false:null});o.tester=tester.checked?true:null;['export','webhooks','cli_sync','hunt_owner','proof_branding'].forEach(function(k){if(!Object.prototype.hasOwnProperty.call(o,k))o[k]=fo[k]});patch.feature_overrides=o;return patch},again);
 var out=n(null,'div',null,'stack');act(s,'Mint OTP / magic link','users/provision',{email:u.email,plan:u.plan},function(m){out.textContent='';[m.otp_code,m.magic_url].forEach(function(v){B(out,'Copy '+v,function(b){RS.copyText(v,b)})})});s.appendChild(out);
 act(s,'Rotate sessions','users/rotate-sessions',em,null,1);act(s,'Reset devices','devices/reset',em,again,1);
+if(u.plan!=='OWNER')B(s,'Delete account permanently',function(b){RS.confirmDialog({title:'Delete '+u.email+'?',body:'This removes the account and its leads, DNC, jobs, ledger, devices and tokens from the live database. It cannot be undone.'}).then(function(y){if(!y)return;RS.confirmDialog({title:'Confirm permanent delete',body:'Cloud backups are not deleted here. Delete now?',action:'Delete now'}).then(function(y2){if(y2)RS.busy(b,A('data-ops/delete-user',{email:u.email,confirm_email:u.email,reason:'Deleted from the HQ Users panel'}).then(function(){RS.toast('Deleted '+u.email);s.classList.remove('is-open')},fail))})})},'btn-danger');
 d.devices.forEach(function(v){act(s,'Kick '+(v.device_name||'device'),'users/kick-device',{device_hash:v.device_hash},again,1)});
 var hist=d.upgrade_requests.concat(d.payments);if(hist.length){n(s,'h3','Payment history','section-title');hist.forEach(function(v){n(s,'p',[v.status,v.requested_plan||v.plan||v.plan_requested,v.transaction_id||v.trx_id,v.created_at].filter(Boolean).join(' | '),'small muted')})}
 s.classList.add('is-open')},fail)}
@@ -449,10 +450,10 @@ function billing(){
     var rails=n(top,'div',null,'row');d.payment_rails.forEach(function(x){bg(rails,x.name+' '+(x.configured?'configured':'not configured'),x.configured?'ok':'warn')});
     var pay=card(r,'Payments');
     if(!d.payments.length)n(pay,'p','No payment records.','small muted');
-    d.payments.forEach(function(x){var row=n(pay,'div',null,'hq-row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));n(row,'span',[x.provider,x.trx_id,x.amount,x.plan_requested,x.created_at].filter(Boolean).join(' | '),'small muted');bg(row,x.status,x.status==='PAID'||x.status==='APPROVED'?'ok':'warn')});
+    d.payments.forEach(function(x){var box=n(pay,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));bg(row,x.status,x.status==='PAID'||x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.provider,x.trx_id,x.amount,x.plan_requested,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'){var acts=n(box,'div',null,'row');['approve','reject'].forEach(function(a){act(acts,a,'payments/'+a,function(){return{id:x.id}},billing,1)})}});
     var req=card(r,'Upgrade requests');
     if(!d.requests.length)n(req,'p','No upgrade requests.','small muted');
-    d.requests.forEach(function(x){var row=n(req,'div',null,'hq-row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));n(row,'span',[x.requested_plan||x.plan,x.method,x.transaction_id,x.created_at].filter(Boolean).join(' | '),'small muted');bg(row,x.status,x.status==='APPROVED'?'ok':'warn')});
+    d.requests.forEach(function(x){var box=n(req,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));bg(row,x.status,x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.requested_plan||x.plan,x.method,x.transaction_id,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'||x.status==='REJECTED'){var acts=n(box,'div',null,'row');if(x.status==='PENDING')act(acts,'reject','upgrade-requests/reject',function(){return{id:x.id}},billing,1);act(acts,x.status==='REJECTED'?'Approve after reject':'approve','upgrade-requests/approve',function(){return{id:x.id}},billing,1)}});
   },fail);
 }
 

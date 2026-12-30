@@ -5,10 +5,12 @@
 @keyframes auditPulse { from { opacity: .5; } to { opacity: 1; } }
 
 /* ---------------- Theme change transition ---------------- */
-html.theme-swap,
-html.theme-swap *,
-html.theme-swap *::before,
-html.theme-swap *::after {
+html.theme-swap body,
+html.theme-swap .site,
+html.theme-swap .app,
+html.theme-swap .main-col,
+html.theme-swap .panel,
+html.theme-swap .card {
   transition: background-color .38s ease, color .38s ease, border-color .38s ease, box-shadow .38s ease, fill .38s ease, stroke .38s ease !important;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -111,7 +113,9 @@ html.theme-swap *::after {
 .app .input:focus-visible, .app .textarea:focus-visible, .app .select-btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 .app .input, .app .textarea, .app .select-btn { border-radius: 10px; }
 .app .badge { border-radius: 999px; padding: 3px 10px; }
-.app .chip { border-radius: 999px; min-height: 32px; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.app .chip { border-radius: 999px; min-height: 32px; font: inherit; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.app button.chip { cursor: pointer; }
+.app button.chip:hover { border-color: var(--accent); color: var(--t-primary); }
 .app .chip:hover { border-color: var(--b-strong); background: var(--c-hover); }
 .app .empty { padding: 56px 24px; border: 1px dashed var(--b-default); border-radius: 16px; background: color-mix(in srgb, var(--c-panel) 55%, transparent); }
 .app .empty .icon { width: 38px; height: 38px; }

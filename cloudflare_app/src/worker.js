@@ -1773,8 +1773,7 @@ function paymentMethods(env, cfg) {
 // user to contact support, so an email never shows up in a payment field.
 function paymentRails(env, cfg) {
   const m = paymentMethods(env, cfg);
-  const support = cfgString(env, cfg, "SUPPORT_EMAIL", "rentasweep.app@gmail.com") || "rentasweep.app@gmail.com";
-  const contactNote = "Live number via " + support;
+  const contactNote = "Not configured yet.";
   const rail = (name, account, configuredNote, currency) => {
     const value = String(account || "").trim();
     return {
@@ -1794,6 +1793,20 @@ function paymentRails(env, cfg) {
     rail("Payoneer", m.payoneer.email, "Send the Payoneer payment, then submit the transaction ID in your upgrade request.", "USD"),
   ];
 }
+
+// Curated niche labels for Discovery suggestions. They are a starting list, not
+// a claim about search volume or popularity.
+const NICHE_SUGGESTIONS = [
+  "Dentist", "Dental clinic", "Orthodontist", "Dermatologist", "Skin clinic", "Physiotherapy clinic", "Medical clinic",
+  "Veterinary clinic", "Hair salon", "Barber shop", "Nail salon", "Spa", "Massage therapy", "Gym", "Yoga studio",
+  "Pilates studio", "Restaurant", "Cafe", "Coffee shop", "Bakery", "Pizza restaurant", "Catering service", "Law firm",
+  "Accounting firm", "Real estate agency", "Architecture firm", "Interior design studio", "Marketing agency", "Photographer",
+  "Wedding photographer", "Auto repair shop", "Car detailing", "Driving school", "Tutoring center", "Language school",
+  "Childcare center", "Plumber", "Electrician", "HVAC service", "Roofing contractor", "Landscaping service",
+  "Cleaning service", "Moving company", "Travel agency", "Hotel", "Guest house", "Tailor", "Jewelry store",
+  "Furniture store", "Electronics store", "Pet grooming", "Florist", "Event planner", "Insurance broker",
+  "Financial advisor", "Tax consultant",
+];
 
 const FEATURE_STATES = ["live", "hold", "later", "off"];
 const FEATURE_STATE_LABELS = { live: "Live", hold: "Paused", later: "Coming later", off: "Not included" };
@@ -6809,8 +6822,13 @@ async function handleAdmin(env, request, action) {
     return json({ ok: true, ...result });
   }
   if (action === "upgrade-requests") {
-    const rows = await env.DB.prepare("SELECT ur.id, ur.plan, ur.requested_plan, ur.contact_handle, ur.note, ur.transaction_id, ur.method, ur.status, ur.created_at, u.email FROM upgrade_requests ur LEFT JOIN users u ON u.id = ur.user_id WHERE ur.status = 'PENDING' ORDER BY ur.created_at LIMIT 50").all();
+    const all = ["all", "1", "true"].includes(String(url.searchParams.get("status") || "").toLowerCase()) || url.searchParams.get("all") === "1";
+    const rows = await env.DB.prepare("SELECT ur.id, ur.plan, ur.requested_plan, ur.contact_handle, ur.note, ur.transaction_id, ur.method, ur.status, ur.created_at, u.email FROM upgrade_requests ur LEFT JOIN users u ON u.id = ur.user_id " + (all ? "" : "WHERE ur.status = 'PENDING' ") + "ORDER BY ur.created_at DESC LIMIT 100").all();
     return json({ ok: true, requests: rows.results || [] });
+  }
+  if (action === "payments" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT p.id, p.provider, p.trx_id, p.amount, p.plan_requested, p.status, p.created_at, p.user_id, u.email FROM payments p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 100").all();
+    return json({ ok: true, payments: rows.results || [] });
   }
   if (action === "upgrade-requests/approve") {
     const id = intOrZero(payload.id);
@@ -7320,12 +7338,12 @@ async function handleAdmin(env, request, action) {
 // ---------------------------------------------------------------- installer
 
 function installerScript(env) {
-  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download").replace(/\/$/, "");
+  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz").replace(/\/$/, "");
   return installerShAsset.split("__DOWNLOAD_BASE__").join(base);
 }
 
 function installerPs1(env) {
-  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download").replace(/\/$/, "");
+  const base = String(env.DOWNLOAD_BASE || "https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz").replace(/\/$/, "");
   return installerPs1Asset.split("__DOWNLOAD_BASE__").join(base);
 }
 
@@ -7797,6 +7815,7 @@ async function handleAgencyProfile(env, request) {
 
 // ---------------------------------------------------------------- proof card
 
+const PROOF_THEME_CSS = ".brandbar-right{display:flex;align-items:center;gap:10px}.themetog{display:inline-flex;flex:none;align-items:center;justify-content:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #E7DFE5;background:rgba(255,255,255,.88);color:#4A4346;font:600 12px/1 'Inter',system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(8px)}.themetog:hover{border-color:#DA779F;color:#B4527C}[data-theme='dark'] body{background:#0B0D12;background-image:radial-gradient(900px 420px at 85% -10%,rgba(218,119,159,.16),transparent 60%),radial-gradient(700px 380px at -10% 30%,rgba(139,164,184,.09),transparent 60%);color:#F3F0F6}[data-theme='dark'] .sheet{background:#12141B;border-color:#242835;box-shadow:0 1px 2px rgba(0,0,0,.4),0 30px 70px rgba(0,0,0,.45)}[data-theme='dark'] .hero{border-bottom-color:#20242F}[data-theme='dark'] .brandmark{color:#F3F0F6}[data-theme='dark'] .brieftag,[data-theme='dark'] .bizmeta,[data-theme='dark'] .k,[data-theme='dark'] .eyebrow,[data-theme='dark'] .footnote,[data-theme='dark'] .prepared{color:#9A93A3}[data-theme='dark'] .biz{color:#F6F3F9}[data-theme='dark'] .tag{background:#1A1E28;border-color:#2A2F3D;color:#B9B3C1}[data-theme='dark'] .tag-ice{background:#161D2A;border-color:#243247;color:#9DB8D4}[data-theme='dark'] .scorecard{background:linear-gradient(135deg,#1A1620,#141720);border-color:#2A2531}[data-theme='dark'] .gauge{background:conic-gradient(#E4789F calc(var(--v)*1%),#262A36 0)}[data-theme='dark'] .gauge-in{background:#12141B;box-shadow:inset 0 0 0 1px #2A2F3D;color:#F3F0F6}[data-theme='dark'] .gauge-in span,[data-theme='dark'] .scorenote{color:#A29BAA}[data-theme='dark'] .verdict{color:#F6F3F9}[data-theme='dark'] .leaklist li{background:#171A22;border-color:#242835;color:#E1DCE6}[data-theme='dark'] .leak{color:#C9C3D1}[data-theme='dark'] .bench{background:#1B1620;border-left-color:#E4789F;color:#D9C9D1}[data-theme='dark'] .notice{background:#2A1618;border-color:#4A2529;color:#F2A8A8}[data-theme='dark'] .cardfoot{background:#0F1117;border-top-color:#20242F}[data-theme='dark'] .viral{color:#F3F0F6}[data-theme='dark'] .removal a{color:#E4789F}[data-theme='dark'] .cta-dark{background:linear-gradient(135deg,#F3F0F6,#D8D2E0);color:#12141B;box-shadow:0 10px 24px rgba(0,0,0,.35)}[data-theme='dark'] .missing{background:#12141B;border-color:#242835;color:#F3F0F6}[data-theme='dark'] .missing a{color:#E4789F}[data-theme='dark'] .missing input{background:#171A22;border-color:#2A2F3D;color:#F3F0F6}[data-theme='dark'] .themetog{background:rgba(18,20,27,.86);border-color:#2A2F3D;color:#CFC9D7}[data-theme='dark'] .themetog:hover{border-color:#DA779F;color:#F0A0BE}";
 const PROOF_CSS = "*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0}body{background:#F4F1EE;background-image:radial-gradient(900px 420px at 85% -10%,rgba(226,84,128,.14),transparent 60%),radial-gradient(700px 380px at -10% 30%,rgba(59,130,246,.07),transparent 60%);background-attachment:fixed;color:#141317;font:400 15px/1.6 'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}.wrap{max-width:760px;margin:0 auto;padding:28px 18px 40px}.sheet{background:#fff;border:1px solid #ECE5E1;border-radius:22px;overflow:hidden;box-shadow:0 1px 2px rgba(9,9,11,.04),0 24px 60px rgba(70,30,45,.12)}.sheet::before{content:'';display:block;height:5px;background:linear-gradient(90deg,#E25480,#F19AB4 60%,#F6D5DF)}.hero{padding:26px 32px 28px;border-bottom:1px solid #F0EAE7}.brandbar{display:flex;align-items:center;justify-content:space-between;gap:12px}.brandmark{display:inline-flex;align-items:center;gap:10px;color:#141317;text-decoration:none;font:700 16px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.mark{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#E25480,#B9355F);color:#fff;font:700 15px/1 'Space Grotesk',system-ui,sans-serif;box-shadow:0 4px 12px rgba(226,84,128,.35)}.brieftag{font:600 10px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#8A7F84;text-align:right}.biz{margin:22px 0 0;font:700 32px/1.1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.035em;color:#141317;overflow-wrap:anywhere}.bizmeta{margin:8px 0 0;font:500 12px/1.4 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;color:#8A7F84;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}.tag{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;background:#F6F2F0;border:1px solid #EAE1DD;font-size:12px;font-weight:500;color:#5E5559;line-height:1.2}.tag-ice{background:#F3F6FC;border-color:#DCE5F5;color:#3E5680}.scorecard{display:flex;align-items:center;gap:22px;margin-top:22px;padding:20px 22px;background:linear-gradient(135deg,#FDF7F9,#FAF6F4);border:1px solid #F0E2E6;border-radius:16px}.gauge{--v:0;flex:none;width:108px;height:108px;border-radius:50%;background:conic-gradient(#E25480 calc(var(--v)*1%),#F1E4E8 0);display:flex;align-items:center;justify-content:center}.gauge-in{width:82px;height:82px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #F2E6EA}.gauge-in strong{font:700 32px/1 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums}.gauge-in span{font:500 11px/1 'JetBrains Mono',ui-monospace,monospace;color:#8A7F84;margin-top:3px}.scoreinfo{display:flex;flex-direction:column;gap:5px;min-width:0}.eyebrow{font:600 10px/1.3 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#A08690}.verdict{font:700 22px/1.2 'Space Grotesk',system-ui,sans-serif;letter-spacing:-.02em}.scorenote{font-size:12.5px;color:#7C7276;line-height:1.45}.body{padding:26px 32px 30px}.k{margin:0 0 14px;font:700 12px/1 'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#8A7F84}.leaklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.leaklist li{display:flex;gap:14px;align-items:flex-start;padding:14px 16px;background:#FAF8F7;border:1px solid #EFE9E6;border-radius:13px;font-size:14.5px;line-height:1.55;color:#2A2528}.leaknum{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#E25480,#B9355F);color:#fff;font:700 11px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.02em}.leak{margin:12px 0 0;font-size:14.5px;line-height:1.6;color:#4A4346}.bench{margin:16px 0 0;padding:11px 16px;border-left:3px solid #E25480;background:#FBF4F6;border-radius:0 10px 10px 0;font-size:13.5px;color:#5E4E54;line-height:1.55}.notice{margin:16px 0 0;padding:11px 14px;border-radius:10px;background:#FEF2F2;border:1px solid #FAD8D8;color:#9B2C2C;font-size:13.5px}.prepared{margin:22px 0 0;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#8A7F84;font-weight:600}.ctarow{margin-top:22px}.cta{display:flex;align-items:center;justify-content:center;width:100%;padding:16px 20px;border-radius:13px;background:linear-gradient(135deg,#E25480,#C23D6B);color:#fff;font:600 15.5px/1 'Inter',system-ui,sans-serif;text-decoration:none;box-shadow:0 10px 24px rgba(226,84,128,.3);transition:transform .12s,box-shadow .12s}.cta:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(226,84,128,.36)}.cta-dark{background:linear-gradient(135deg,#2A2327,#141317);box-shadow:0 10px 24px rgba(20,19,23,.22)}.cardfoot{padding:18px 32px 22px;border-top:1px solid #F0EAE7;background:#FCFBFA}.footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}.viral{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#141317;text-decoration:none}.viral .mark{width:20px;height:20px;border-radius:6px;font-size:11px;box-shadow:none}.footnote{margin:0;font-size:11.5px;line-height:1.55;color:#93888C}.removal .footnote{max-width:60ch}.removal a{color:#B9355F;font-weight:600;text-decoration:underline;text-underline-offset:2px}.missing{max-width:440px;margin:70px auto;padding:36px 30px;background:#fff;border:1px solid #ECE5E1;border-radius:20px;box-shadow:0 20px 50px rgba(70,30,45,.1);text-align:center;color:#141317;font:400 15px/1.6 'Inter',system-ui,sans-serif}.missing .mark{margin:0 auto 14px}.missing p{margin:0 0 10px}.missing a{color:#B9355F;font-weight:600}.missing input{width:100%;padding:11px 12px;border:1px solid #DDD3D0;border-radius:10px;font:inherit}.missing .btn{display:inline-flex;align-items:center;justify-content:center;padding:12px 16px;border:0;border-radius:11px;background:linear-gradient(135deg,#E25480,#C23D6B);color:#fff;font:600 14px/1 'Inter',system-ui,sans-serif;cursor:pointer}@media (max-width:560px){.wrap{padding:14px 10px 28px}.sheet{border-radius:18px}.hero{padding:20px 20px 22px}.biz{font-size:26px}.scorecard{padding:16px;gap:16px;flex-wrap:wrap}.gauge{width:92px;height:92px}.gauge-in{width:70px;height:70px}.gauge-in strong{font-size:26px}.body{padding:22px 20px 24px}.cardfoot{padding:16px 20px 20px}.cta{padding:15px 16px}}@media print{body{background:#fff;background-image:none}.wrap{padding:0;max-width:none}.sheet{border:0;box-shadow:none;border-radius:0}.cta{box-shadow:none}}";
 
 function escapeHtml(value) {
@@ -7862,7 +7881,7 @@ async function handleProofCard(env, ctx, request, proofId) {
     };
   }
   if (!lead) {
-    const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>This audit report is not available on " + escapeHtml(brand) + ".</p></div></body></html>";
+    const missingHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('rs_theme')==='light'?'light':'dark')}catch(e){}</script><title>Report not found - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + PROOF_THEME_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>This audit report is not available on " + escapeHtml(brand) + ".</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p></div></body></html>";
     return new Response(missingHtml, { status: 404, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
   }
   const removedAt = lead.proof_removed_at || "";
@@ -7870,11 +7889,11 @@ async function handleProofCard(env, ctx, request, proofId) {
   const expired = Boolean(expiresAt) && new Date(expiresAt).getTime() < Date.now();
   if (removedAt || expired) {
     const reason = removedAt ? "This report was removed at the request of the business or the account owner." : "This report link has expired.";
-    const goneHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report unavailable - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>" + escapeHtml(reason) + "</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p></div></body></html>";
+    const goneHtml = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('rs_theme')==='light'?'light':'dark')}catch(e){}</script><title>Report unavailable - " + escapeHtml(brand) + "</title><style>" + PROOF_CSS + PROOF_THEME_CSS + "</style></head><body><div class='missing'><span class='mark'>R</span><p>" + escapeHtml(reason) + "</p><p><a href='/'>Go to " + escapeHtml(brand) + "</a></p></div></body></html>";
     return new Response(goneHtml, { status: 410, headers: htmlSecurityHeaders({ "cache-control": "no-store", "x-app-brand": brand }) });
   }
   const owner = demoProof
-    ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", email: "support@rentasweep.com", feature_overrides_json: "{}" }
+    ? { plan: "AGENCY", agency_name: "Apex Growth Studio", booking_url: "https://cal.com/apex-hvac/audit", status: "active", feature_overrides_json: "{}" }
     : await env.DB.prepare("SELECT plan, agency_name, booking_url, status, email, feature_overrides_json FROM users WHERE id = ?").bind(lead.user_id).first();
   const plan = planOverride || normalPlan(owner && owner.plan);
   const proofRollout = await readFeatureRollout(env);
@@ -7887,9 +7906,6 @@ async function handleProofCard(env, ctx, request, proofId) {
   const moneyLeak = String(lead.money_leak_summary || "").trim() || impacts.join(" ") || "No verifiable conversion problem found in the audited page.";
   const benchmark = paid ? String(lead.benchmark_line || "").trim() : "";
   const booking = /^https?:\/\//i.test(String((owner && owner.booking_url) || "")) ? String(owner.booking_url) : "";
-  // Never use the account owner's sign-in email as a public call to action.
-  const supportAddress = String(env.SUPPORT_EMAIL || "support@rentasweep.com").trim() || "support@rentasweep.com";
-  const bookingMail = "mailto:" + supportAddress + "?subject=" + encodeURIComponent("Website audit follow-up");
   const score = Math.max(0, Math.min(100, intOrZero(lead.friction_score)));
   const verdict = score >= 70 ? "High friction" : score >= 40 ? "Some friction" : "Low friction";
   const primaryChannel = String(lead.primary_channel || "").trim();
@@ -7915,7 +7931,7 @@ async function handleProofCard(env, ctx, request, proofId) {
     ? "<p class='prepared'>Prepared by " + escapeHtml(owner.agency_name) + "</p>"
     : "";
   const cta = paid
-    ? "<div class='ctarow'><a class='cta' href='" + escapeHtml(booking || bookingMail) + "'>Book a call</a></div>"
+    ? (booking ? "<div class='ctarow'><a class='cta' href='" + escapeHtml(booking) + "'>Book a call</a></div>" : "")
     : "<div class='ctarow'><a class='cta cta-dark' href='/'>Audit your own website</a></div>";
   const viral = paid
     ? ""
@@ -7924,10 +7940,10 @@ async function handleProofCard(env, ctx, request, proofId) {
   const removeHref = "/p/" + encodeURIComponent(proofId) + "/remove";
   const removal = "<div class='removal'><p class='footnote'>This report uses public website data. Business owner or privacy request? <a href='" + removeHref + "'>Request removal of this report</a>.</p></div>";
   const metaLine = [lead.niche, lead.zone, lead.country].map((v) => String(v || "").trim()).filter(Boolean).join(" | ");
-  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><script>(function(){try{var t=localStorage.getItem('rs_theme')||localStorage.getItem('rs_theme_base');if(t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><link rel='preconnect' href='https://fonts.googleapis.com'><link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap'><style>" + PROOF_CSS + "</style></head><body>" +
+  const html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='color-scheme' content='dark light'><script>(function(){try{var t=localStorage.getItem('rs_theme')==='light'?'light':'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();function rsFlip(){var r=document.documentElement,n=r.getAttribute('data-theme')==='light'?'dark':'light';r.setAttribute('data-theme',n);try{localStorage.setItem('rs_theme',n);localStorage.setItem('rs_theme_base',n)}catch(e){}}</script><title>" + escapeHtml(lead.business_name || "Audit") + " - " + escapeHtml(brand) + " Proof</title><link rel='preconnect' href='https://fonts.googleapis.com'><link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap'><style>" + PROOF_CSS + PROOF_THEME_CSS + "</style></head><body>" +
     "<div class='wrap'><main class='sheet'>" +
     "<header class='hero'>" +
-    "<div class='brandbar'><a class='brandmark' href='/'><span class='mark'>R</span><span>" + escapeHtml(brand) + "</span></a><div class='brieftag'>Website audit<br>brief</div></div>" +
+    "<div class='brandbar'><a class='brandmark' href='/'><span class='mark'>R</span><span>" + escapeHtml(brand) + "</span></a><div class='brandbar-right'><div class='brieftag'>Website audit<br>brief</div><button type='button' class='themetog' id='themetog' onclick='rsFlip()' aria-label='Switch light or dark theme'>Theme</button></div></div>" +
     "<h1 class='biz'>" + escapeHtml(lead.business_name || "Business") + "</h1>" +
     (metaLine ? "<p class='bizmeta'>" + escapeHtml(metaLine) + "</p>" : "") +
     (chipItems.length ? "<div class='chips'>" + chipItems.join("") + "</div>" : "") +
@@ -8668,7 +8684,7 @@ async function handleApi(env, ctx, request) {
       ok: true,
       brand: brandName(env),
       latest_version: String(env.LATEST_VERSION || "1.1.0"),
-      support_email: String(cfg.SUPPORT_EMAIL || "rentasweep.app@gmail.com"),
+      support_email: "",
       payment_instructions: String(cfg.PAYMENT_INSTRUCTIONS || "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog."),
       socials: {
         ig: validSocialUrl(cfg.SOCIAL_IG_URL),
@@ -8697,6 +8713,47 @@ async function handleApi(env, ctx, request) {
         hunt_owner_agency_enabled: flags.HUNT_OWNER_AGENCY_ENABLED,
       },
     });
+  }
+  if (request.method === "GET" && path === "/api/suggest") {
+    const kind = String(url.searchParams.get("kind") || "niche").toLowerCase();
+    const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
+    const cc = String(url.searchParams.get("country") || "").trim().toUpperCase();
+    if (kind === "niche") {
+      await ensureTaxonomySeed(env);
+      const rows = (await env.DB.prepare("SELECT item_key, label FROM taxonomy_items WHERE COALESCE(status,'active') = 'active' ORDER BY label").all()).results || [];
+      const pool = [...NICHE_SUGGESTIONS, ...rows.map((row) => String(row.label || ""))];
+      for (const row of rows) {
+        for (const kw of safeList(INDUSTRY_KEYWORDS[row.item_key] || [])) if (String(kw).length >= 5) pool.push(String(kw));
+      }
+      const seen = new Set();
+      const unique = pool.filter((x) => { const k = x.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+      const matched = unique.filter((x) => !q || x.toLowerCase().includes(q));
+      matched.sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || a.localeCompare(b));
+      return json({ ok: true, kind, suggestions: matched.slice(0, 12).map((x) => ({ value: x, label: x })) });
+    }
+    if (kind === "place") {
+      const packs = (await env.DB.prepare("SELECT slug, name, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')").all()).results || [];
+      const pool = [];
+      for (const row of packs) {
+        let pack = {};
+        try { pack = JSON.parse(row.pack_json || "{}") || {}; } catch (err) { pack = {}; }
+        const slugCode = String(row.slug.split("_").pop() || "").toUpperCase();
+        const packCode = /^[A-Za-z]{2}$/.test(String(pack.country_code || "")) ? String(pack.country_code).toUpperCase() : "";
+        const code = /^[A-Z]{2}$/.test(slugCode) ? slugCode : packCode;
+        if (cc && code !== cc) continue;
+        for (const zone of (pack.zones || [])) {
+          const name = String((zone && zone.name) || "").trim();
+          if (!name) continue;
+          pool.push({ name, code, label: cc ? name : name + ", " + code });
+        }
+      }
+      const matched = pool.filter((x) => !q || x.name.toLowerCase().includes(q));
+      matched.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+      const seen = new Set();
+      const suggestions = matched.filter((x) => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12).map((x) => ({ value: x.label, label: x.label, country: x.code }));
+      return json({ ok: true, kind, suggestions });
+    }
+    return json({ ok: true, kind, suggestions: [] });
   }
   if (request.method === "POST" && (path === "/api/session" || path === "/")) {
     let copy;
@@ -9468,6 +9525,12 @@ async function handleFetch(request, env, ctx) {
         "  <url><loc>" + origin + "/cookies</loc></url>\n" +
         "</urlset>\n";
       return new Response(body, { status: 200, headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "no-store", "x-app-brand": brand } });
+    }
+
+    // Offline fallback is self-contained so it works from the service worker
+    // cache even when no hashed app asset is cached.
+    if ((request.method === "GET" || request.method === "HEAD") && path === "/offline" && staticAssets && staticAssets["/offline.html"]) {
+      return new Response(request.method === "HEAD" ? null : staticAssets["/offline.html"].body, { status: 200, headers: htmlSecurityHeaders({ "cache-control": "no-store" }) });
     }
 
     // Legacy v7.1 CLI builds post session actions (status, consume_quota) to the

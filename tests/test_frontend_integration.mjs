@@ -103,7 +103,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   }
 
   // Real-path public routes all serve the same React entry.
-  const publicPaths = ["/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/offline", "/500", "/workspace/device"];
+  const publicPaths = ["/index.html", "/product", "/how-it-works", "/pricing", "/login", "/signup", "/verify", "/device", "/logout", "/docs", "/changelog", "/status", "/privacy", "/terms", "/refund", "/cookies", "/500", "/workspace/device"];
   let publicOk = true;
   const publicDetail = [];
   for (const p of publicPaths) {
@@ -176,7 +176,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
 {
   check("legacy_frontend directory is absent from the source tree", !existsSync(join(root, "legacy_frontend")));
   const htmlFiles = readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort();
-  check("active public HTML is only index.html, workspace/index.html, hq.html and 404.html", JSON.stringify(htmlFiles) === JSON.stringify(["404.html", "hq.html", "index.html"]) && existsSync(join(publicDir, "workspace", "index.html")), htmlFiles.join(","));
+  check("active public HTML is only index.html, workspace/index.html, hq.html, 404.html and offline.html", JSON.stringify(htmlFiles) === JSON.stringify(["404.html", "hq.html", "index.html", "offline.html"]) && existsSync(join(publicDir, "workspace", "index.html")), htmlFiles.join(","));
   const retired = ["index.html", "workspace.html", "login.html", "signup.html", "verify.html", "device.html", "docs.html", "status.html", "privacy.html", "terms.html", "changelog.html", "lists.js"].filter((f) => f !== "index.html" && existsSync(join(publicDir, f)));
   check("obsolete legacy pages and lists.js are absent from public", retired.length === 0, retired.join(","));
 }
@@ -222,7 +222,9 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   check("unknown public route still returns branded 404", missing.status === 404 && missingBody.includes("404") && missingBody.toLowerCase().includes("rentasweep") && Boolean(missing.headers.get("content-security-policy")), String(missing.status));
 
   const offline = join(publicDir, "offline.html");
-  check("offline fallback route is served by the React site shell", !existsSync(offline) && (await request(env, "/offline")).status === 200);
+  const offlineRes = await request(env, "/offline");
+  const offlineBody = await offlineRes.text();
+  check("offline fallback is self-contained, has no support email and works from cache", existsSync(offline) && offlineRes.status === 200 && offlineBody.includes("You are offline") && !offlineBody.includes("support@rentasweep") && !offlineBody.includes("/assets/") && Boolean(offlineRes.headers.get("content-security-policy")));
 
   const robots = await request(env, "/robots.txt");
   const robotsBody = await robots.text();

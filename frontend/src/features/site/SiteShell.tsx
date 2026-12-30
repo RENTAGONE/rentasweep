@@ -49,17 +49,17 @@ export function ThemeToggle() {
       timer.current = window.setTimeout(() => root.classList.remove("theme-swap"), 460);
       return;
     }
-    // View Transitions: the new theme opens in a circle from the button.
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX || rect.left + rect.width / 2;
-    const y = e.clientY || rect.top + rect.height / 2;
-    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    // View Transitions: the new theme lifts up like a page turning, with no circle.
     const transition = doc.startViewTransition(apply);
     transition.ready
       .then(() => {
         root.animate(
-          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-          { duration: 640, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" }
+          { clipPath: ["inset(100% 0 0 0 round 22px 22px 0 0)", "inset(0% 0 0 0 round 0px 0px 0 0)"] },
+          { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" }
+        );
+        root.animate(
+          { opacity: [1, 0.82], transform: ["scale(1)", "scale(0.992)"] },
+          { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-old(root)" }
         );
       })
       .catch(() => { /* transition skipped: the theme already applied */ });
@@ -158,7 +158,6 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
                 </>
               ) : null}
             </div>
-            {config?.support_email ? <p className="site-m-note">Questions? Email <a href={`mailto:${config.support_email}`}>{config.support_email}</a></p> : null}
             <div className="site-m-foot">
               <Link to="/changelog" onNavigate={() => setOpen(false)}>Changelog</Link>
               <Link to="/status" onNavigate={() => setOpen(false)}>Status</Link>
@@ -204,7 +203,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
         </div>
         <div className="pub-foot-bar">
           <span>© {new Date().getFullYear()} RENTAGONE</span>
-          {config?.support_email ? <a href={`mailto:${config.support_email}`}>{config.support_email}</a> : null}
+          <span>Built for people who send proof, not pitch.</span>
         </div>
       </footer>
     </div>
