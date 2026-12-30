@@ -224,7 +224,7 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const offline = join(publicDir, "offline.html");
   const offlineRes = await request(env, "/offline");
   const offlineBody = await offlineRes.text();
-  check("offline fallback is self-contained, has no support email and works from cache", existsSync(offline) && offlineRes.status === 200 && offlineBody.includes("You are offline") && !offlineBody.includes("support@rentasweep") && !offlineBody.includes("/assets/") && Boolean(offlineRes.headers.get("content-security-policy")));
+  check("offline fallback is self-contained, carries the current support Gmail and works from cache", existsSync(offline) && offlineRes.status === 200 && offlineBody.includes("You are offline") && offlineBody.includes("rentasweep.app@gmail.com") && !offlineBody.includes("support@rentasweep") && !offlineBody.includes("/assets/") && Boolean(offlineRes.headers.get("content-security-policy")));
 
   const robots = await request(env, "/robots.txt");
   const robotsBody = await robots.text();
@@ -233,8 +233,8 @@ if (existsSync(siteHtmlPath) && existsSync(shellHtmlPath)) {
   const sitemapBody = await sitemap.text();
   check("Worker serves /sitemap.xml", sitemap.status === 200 && sitemapBody.includes("<urlset"), String(sitemap.status));
   check("sitemap lists the refund and cookie pages", sitemapBody.includes("/refund</loc>") && sitemapBody.includes("/cookies</loc>"), sitemapBody.slice(0, 200));
-  const siteJs = readdirSync(join(publicDir, "assets")).filter((f) => f.startsWith("site-") && f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
-  check("built public bundle contains the refund and cookie pages", siteJs.includes("Refund policy") && siteJs.includes("Cookie policy") && siteJs.includes("rs_admin_session") && siteJs.includes("rs_theme"), siteJs.length + " chars");
+  const siteJs = readdirSync(join(publicDir, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
+  check("built public bundle contains the refund and cookie pages with the current support Gmail", siteJs.includes("Refund policy") && siteJs.includes("Cookie policy") && siteJs.includes("rs_admin_session") && siteJs.includes("rs_theme") && siteJs.includes("rentasweep.app@gmail.com") && !siteJs.includes("support@rentasweep.com"), siteJs.length + " chars");
   const installSh = await request(env, "/install.sh");
   const installBody = await installSh.text();
   check("Worker serves /install.sh", installSh.status === 200 && installBody.length > 50, String(installSh.status));

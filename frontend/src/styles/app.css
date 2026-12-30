@@ -1,4 +1,5 @@
 html, body { overflow-x: clip; }
+.site-m-note { margin: 12px 0 4px; font-size: 0.84rem; }
 /* RentaSweep app styles. Consumes semantic tokens only (tokens.css). */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }

@@ -193,9 +193,9 @@ addLead(pro, { hash: "l4", name: "V19 No Site Top Reviews", website: "none", rat
 
   const offlineRes = await request("/offline");
   const offlineBody = await offlineRes.text();
-  check("offline page is self-contained and carries no support email", offlineRes.status === 200 && offlineBody.includes("You are offline") && !offlineBody.includes("/assets/") && !offlineBody.includes("support@rentasweep"));
+  check("offline page is self-contained and carries the current support Gmail only", offlineRes.status === 200 && offlineBody.includes("You are offline") && !offlineBody.includes("/assets/") && offlineBody.includes("rentasweep.app@gmail.com") && !offlineBody.includes("support@rentasweep"));
   const cfg = await (await request("/api/config")).json();
-  check("public config does not expose a support email", cfg.support_email === "", JSON.stringify(cfg.support_email));
+  check("public config exposes the current support Gmail", cfg.support_email === "rentasweep.app@gmail.com" && !JSON.stringify(cfg).includes("support@rentasweep"), JSON.stringify(cfg.support_email));
 }
 
 console.log("v19 tests passed: " + passed);

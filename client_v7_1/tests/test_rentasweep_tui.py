@@ -684,7 +684,7 @@ class WiredFrontendTests(unittest.TestCase):
     def test_legal_copy_and_install_docs(self):
         public_js = self.public_js()
         for marker in (
-            "support@rentasweep.com", "Refund policy", "14 days", "7 days", "10 business days",
+            "rentasweep.app@gmail.com", "Refund policy", "14 days", "7 days", "10 business days",
             "install.sh", "install.ps1", "rentasweep login", "rentasweep sweep --place", "rentasweep status",
         ):
             self.assertIn(marker, public_js, marker)

@@ -852,7 +852,7 @@ async function cookieFor(email) {
   });
   const upgData = await upg.json();
   check("manual upgrade accepts transaction_id", upg.status === 200 && upgData.transaction_id === "TXN-V72", JSON.stringify(upgData));
-  check("manual upgrade lists three email-free payment methods", Boolean(upgData.methods && upgData.methods.bkash && upgData.methods.nagad && upgData.methods.usdt && !upgData.methods.payoneer) && !JSON.stringify(upgData.methods).includes("@"));
+  check("manual upgrade lists four payment methods with the Payoneer Gmail and no old support address", Boolean(upgData.methods && upgData.methods.bkash && upgData.methods.nagad && upgData.methods.usdt && upgData.methods.payoneer && upgData.methods.payoneer.email === "rentasweep.app@gmail.com") && !JSON.stringify(upgData.methods).includes("support@rentasweep.com"), JSON.stringify(upgData.methods));
   const adminQueue = await request(env, "/api/admin/upgrade-requests", {
     method: "POST",
     headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
@@ -941,7 +941,7 @@ async function cookieFor(email) {
   const configData = await config.json();
   check("public config answers", config.status === 200 && configData.ok === true, String(config.status));
   check("config carries payment instructions", typeof configData.payment_instructions === "string" && configData.payment_instructions.length > 10);
-  check("config carries three email-free payment methods", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && !configData.payment_methods.payoneer) && !JSON.stringify(configData.payment_methods).includes("@"));
+  check("config carries four payment methods with the Payoneer Gmail and no old support address", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && configData.payment_methods.payoneer && configData.payment_methods.payoneer.email === "rentasweep.app@gmail.com") && !JSON.stringify(configData.payment_methods).includes("support@rentasweep.com"));
 
   const deviceRedirect = await request(env, "/workspace/device?code=RS-1234");
   const deviceRedirectBody = await deviceRedirect.text();
@@ -1154,19 +1154,21 @@ async function cookieFor(email) {
   // Config shape for the v2 portal: four copyable rails, uppercase prices, flags.
   const v2ConfigRes = await request(env, "/api/config");
   const configData = await v2ConfigRes.json();
-  check("config has three payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 3, JSON.stringify(configData.payment_rails));
+  check("config has four payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 4, JSON.stringify(configData.payment_rails));
   const railNames = (configData.payment_rails || []).map((r) => r.name);
-  check("payment rails are bKash, Nagad and USDT", ["bKash", "Nagad", "USDT"].every((n) => railNames.includes(n)) && !railNames.includes("Payoneer"), JSON.stringify(railNames));
+  check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
   check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
-  check("public payment config never shows an email", !JSON.stringify(configData).includes("@") || !(configData.payment_rails || []).some((r) => String(r.account).includes("@")));
+  const payoneerRail = (configData.payment_rails || []).find((r) => r.name === "Payoneer") || {};
+  check("support email is the current Gmail and the old support address never appears", configData.support_email === "rentasweep.app@gmail.com" && payoneerRail.account === "rentasweep.app@gmail.com" && payoneerRail.configured === true && !JSON.stringify(configData).includes("support@rentasweep.com"), JSON.stringify({ support: configData.support_email, payoneer: payoneerRail }));
   const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
-  check("empty payment rails never show an email and say they are not configured", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && r.note === "Not configured yet."), JSON.stringify(emptyRails));
-  const railEnv = { ...env, PAY_BKASH_NUMBER: "person@example.com", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "TAddress123", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
+  check("empty payment rails stay empty and say they are not configured", emptyRails.every((r) => r.number === "" && r.configured === false && r.note === "Not configured yet."), JSON.stringify(emptyRails));
+  const railEnv = { ...env, PAY_BKASH_NUMBER: "person@example.com", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "TAddress123", PAY_PAYONEER_EMAIL: "rentasweep.app@gmail.com" };
   const railRes = await request(railEnv, "/api/config");
   const railData = await railRes.json();
   const bkashRail = (railData.payment_rails || []).find((r) => r.name === "bKash") || {};
   const usdtRail = (railData.payment_rails || []).find((r) => r.name === "USDT") || {};
-  check("a payment value with an email is hidden while a plain address shows", bkashRail.configured === false && bkashRail.account === "" && usdtRail.configured === true && usdtRail.account === "TAddress123" && !JSON.stringify(railData.payment_rails).includes("@"), JSON.stringify(railData.payment_rails));
+  const payoneerLive = (railData.payment_rails || []).find((r) => r.name === "Payoneer") || {};
+  check("an email in a phone or wallet field is hidden while USDT and the Payoneer Gmail show", bkashRail.configured === false && bkashRail.account === "" && usdtRail.configured === true && usdtRail.account === "TAddress123" && payoneerLive.account === "rentasweep.app@gmail.com" && !JSON.stringify(railData.payment_rails).includes("support@rentasweep.com"), JSON.stringify(railData.payment_rails));
   check("prices use the uppercase keys the v2 portal reads", typeof configData.prices.PRO === "string" && typeof configData.prices.AGENCY === "string" && configData.prices.FREE === "$0", JSON.stringify(configData.prices));
   check("config carries uppercase feature_flags", configData.feature_flags && typeof configData.feature_flags.PUBLIC_SIGNUP_ENABLED === "boolean");
 
@@ -1265,7 +1267,7 @@ async function cookieFor(email) {
   check("sandbox rate limit answers 429 with RATE_LIMITED code", limited);
 
   // Legal copy carries a real support email and explicit refund terms.
-  check("React public bundle carries account deletion copy and no support email", !reactBundleJs.includes("support@rentasweep.com") && reactBundleJs.includes("delete your account"));
+  check("React public bundle carries account deletion copy, the current support Gmail and not the old address", reactBundleJs.includes("rentasweep.app@gmail.com") && !reactBundleJs.includes("support@rentasweep.com") && reactBundleJs.includes("delete your account"));
   check("React terms route carries the support email and explicit refund policy", reactBundleJs.includes("Refund policy") && reactBundleJs.includes("14 days") && reactBundleJs.includes("7 days") && reactBundleJs.includes("10 business days"));
 
   // Source hygiene checks need the v2 frontend files. They run in the full
@@ -2216,7 +2218,7 @@ async function cookieFor(email) {
 }
 
 {
-  // Live SOCIAL_* overrides through /api/admin/config. Email keys are gone.
+  // Live SOCIAL_* overrides through /api/admin/config. Support and Payoneer keys are current.
   const socialIp = "203.0.113.238";
   const socialHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": socialIp };
   const emailKey = await request(env, "/api/admin/config", {
@@ -2224,26 +2226,27 @@ async function cookieFor(email) {
     headers: socialHeaders,
     body: { SUPPORT_EMAIL: "help@example.org" },
   });
-  check("admin config rejects the removed support email key", emailKey.status === 400, String(emailKey.status));
+  check("admin config accepts a support email override", emailKey.status === 200, String(emailKey.status));
   const setSocial = await request(env, "/api/admin/config", {
     method: "POST",
     headers: socialHeaders,
     body: { PAYMENT_INSTRUCTIONS: "Pay, then send the transaction ID.", SOCIAL_IG_URL: "https://instagram.com/rentasweep", SOCIAL_X_URL: "javascript:void(0)", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "https://youtube.com/@rentasweep" },
   });
   const setSocialData = await setSocial.json();
-  check("admin config accepts live string keys for socials and never returns email keys", setSocial.status === 200 && !("SUPPORT_EMAIL" in setSocialData.config) && !("PAY_PAYONEER_EMAIL" in setSocialData.config) && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
+  check("admin config accepts live string keys for socials and keeps support keys", setSocial.status === 200 && setSocialData.config.SUPPORT_EMAIL === "help@example.org" && typeof setSocialData.config.PAY_PAYONEER_EMAIL === "string" && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
   const cfgRes = await request(env, "/api/config");
   const cfgData = await cfgRes.json();
-  check("GET /api/config hides support_email and keeps valid https socials only",
-    cfgData.support_email === "" && cfgData.payment_instructions === "Pay, then send the transaction ID." &&
+  check("GET /api/config exposes support_email and keeps valid https socials only",
+    cfgData.support_email === "help@example.org" && cfgData.payment_instructions === "Pay, then send the transaction ID." &&
     cfgData.socials.ig === "https://instagram.com/rentasweep" && cfgData.socials.x === "" && cfgData.socials.tt === "" && cfgData.socials.yt === "https://youtube.com/@rentasweep",
     JSON.stringify({ support: cfgData.support_email, socials: cfgData.socials }));
   const restoreSocial = await request(env, "/api/admin/config", {
     method: "POST",
     headers: socialHeaders,
-    body: { PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.", SOCIAL_IG_URL: "", SOCIAL_X_URL: "", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "" },
+    body: { SUPPORT_EMAIL: "rentasweep.app@gmail.com", PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.", SOCIAL_IG_URL: "", SOCIAL_X_URL: "", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "" },
   });
-  check("support and social config restores cleanly", restoreSocial.status === 200);
+  const cfgAfterRestore = await (await request(env, "/api/config")).json();
+  check("support and social config restores cleanly", restoreSocial.status === 200 && cfgAfterRestore.support_email === "rentasweep.app@gmail.com");
 }
 
 {
@@ -2289,10 +2292,10 @@ async function cookieFor(email) {
   check("legacy_frontend directory is removed from the delivered product", !existsSync(join(here, "..", "legacy_frontend")));
   check("active public HTML is only the React shells, owner console, branded 404 and offline fallback", JSON.stringify(readdirSync(publicDir).filter((f) => f.endsWith(".html")).sort()) === JSON.stringify(["404.html", "hq.html", "index.html", "offline.html"]) && !existsSync(join(publicDir, "lists.js")), readdirSync(publicDir).filter((f) => f.endsWith(".html")).join(","));
   check("hq.html uses user detail field names and admin branch summary", hqHtml.includes("feature_overrides") && hqHtml.includes("device_hash") && hqHtml.includes("/api/branches/summary") && hqHtml.includes("/api/admin/unlock") && hqHtml.includes("/api/admin/lock") && !hqHtml.includes("x-admin-secret") && !hqHtml.includes("localStorage.setItem"));
-  check("owner HQ page keeps header, footer and theme parity with no public support email", hqHtml.includes('class="rs-head"') && hqHtml.includes('id="theme"') && hqHtml.includes('class="rs-foot"') && !hqHtml.includes("support@rentasweep.com") && hqHtml.includes("/ui.js"));
+  check("owner HQ page keeps header, footer and theme parity with support settings and no old email", hqHtml.includes('class="rs-head"') && hqHtml.includes('id="theme"') && hqHtml.includes('class="rs-foot"') && hqHtml.includes("SUPPORT_EMAIL") && hqHtml.includes("PAY_PAYONEER_EMAIL") && !hqHtml.includes("support@rentasweep.com") && hqHtml.includes("/ui.js"));
   // Canonical React copy checks: docs, legal and auth flows live in the built bundle.
   const reactJs = readdirSync(join(publicDir, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(publicDir, "assets", f), "utf8")).join("\n");
-  check("React public bundle carries docs, legal and auth flow copy", ["install.sh", "install.ps1", "rentasweep login", "Refund policy", "14 days", "/api/auth/verify", "/api/auth/device/approve", "/api/upgrades/request", "magic"].every((m) => reactJs.includes(m)) && !reactJs.includes("support@rentasweep.com"));
+  check("React public bundle carries docs, legal and auth flow copy", ["install.sh", "install.ps1", "rentasweep login", "Refund policy", "14 days", "/api/auth/verify", "/api/auth/device/approve", "/api/upgrades/request", "magic", "rentasweep.app@gmail.com"].every((m) => reactJs.includes(m)) && !reactJs.includes("support@rentasweep.com"));
   check("React public bundle carries changelog and legal content", ["Dual-Polarity Design System", "Proof Cards", "Worldwide Phone Waterfall", "v1.0.0 | Initial Public Release", "delete your account", "10 business days", "rentasweep sweep --place", "rentasweep status"].every((m) => reactJs.includes(m)));
 }
 

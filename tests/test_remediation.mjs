@@ -321,7 +321,7 @@ const nowMs = Date.now();
 
   const cfg = await request(env, "/api/config");
   const cfgData = await cfg.json();
-  check("BE-10 /api/config exposes payments flag, rails and prices", cfg.status === 200 && cfgData.payments_enabled === true && Array.isArray(cfgData.payment_rails) && cfgData.payment_rails.length === 3 && !JSON.stringify(cfgData.payment_rails).includes("@") && cfgData.prices.PRO === "$29/mo" && cfgData.prices.AGENCY === "$79/mo", JSON.stringify({ enabled: cfgData.payments_enabled, rails: cfgData.payment_rails && cfgData.payment_rails.length }));
+  check("BE-10 /api/config exposes payments flag, rails and prices", cfg.status === 200 && cfgData.payments_enabled === true && Array.isArray(cfgData.payment_rails) && cfgData.payment_rails.length === 4 && cfgData.payment_rails.some((r) => r.name === "Payoneer" && r.account === "rentasweep.app@gmail.com") && cfgData.support_email === "rentasweep.app@gmail.com" && !JSON.stringify(cfgData).includes("support@rentasweep.com") && cfgData.prices.PRO === "$29/mo" && cfgData.prices.AGENCY === "$79/mo", JSON.stringify({ enabled: cfgData.payments_enabled, rails: cfgData.payment_rails && cfgData.payment_rails.length }));
 
   const trx = "BE10-TRX-" + nowMs;
   const canonical = await request(env, "/api/upgrades/request", {

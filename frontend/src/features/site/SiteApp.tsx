@@ -20,7 +20,7 @@ function Parts({ parts }: { parts: Part[] }) {
     <>
       {parts.map((p, i) => {
         if (typeof p === "string") return <span key={i}>{p}</span>;
-        return <Link key={i} to="/workspace/account">your workspace Account page</Link>;
+        return <a key={i} href={"mailto:" + p.mail}>{p.mail}</a>;
       })}
     </>
   );

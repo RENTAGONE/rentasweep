@@ -8,6 +8,7 @@ import type { IconName } from "../../ui/Icon.tsx";
 import { readTheme, saveTheme } from "../../lib/theme.ts";
 import type { Theme } from "../../lib/theme.ts";
 import { BrandLockup, BrandMark } from "../../ui/Brand.tsx";
+import { SUPPORT_EMAIL } from "./content.ts";
 
 export function Brand({ to }: { to?: string }) {
   const inner = <BrandLockup />;
@@ -86,6 +87,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
   const { status, me, config } = useSession();
   const { loc } = useRouter();
   const canLogin = config?.email_auth_enabled !== false;
+  const supportEmail = config?.support_email || SUPPORT_EMAIL;
   const [open, setOpen] = useState(false);
   const menuBtn = useRef<HTMLButtonElement>(null);
   useEffect(() => { setOpen(false); }, [loc.path]);
@@ -158,6 +160,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
                 </>
               ) : null}
             </div>
+            <p className="site-m-note small secondary">Questions? Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a></p>
             <div className="site-m-foot">
               <Link to="/changelog" onNavigate={() => setOpen(false)}>Changelog</Link>
               <Link to="/status" onNavigate={() => setOpen(false)}>Status</Link>
@@ -198,6 +201,10 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
               <Link to="/terms">Terms</Link>
               <Link to="/refund">Refunds</Link>
               <Link to="/cookies">Cookies</Link>
+            </div>
+            <div className="foot-col">
+              <h3>Support</h3>
+              <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
             </div>
           </div>
         </div>
