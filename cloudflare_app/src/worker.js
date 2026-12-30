@@ -38,8 +38,6 @@ const RUNTIME_DEFAULTS = {
   PAY_NAGAD_NUMBER: "",
   PAY_USDT_ADDRESS: "",
   PAY_USDT_NETWORK: "TRC20",
-  PAY_PAYONEER_EMAIL: "support@rentasweep.com",
-  SUPPORT_EMAIL: "rentasweep.app@gmail.com",
   PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.",
   SOCIAL_IG_URL: "",
   SOCIAL_X_URL: "",
@@ -111,14 +109,12 @@ const RUNTIME_KEY_META = {
   PAY_NAGAD_NUMBER: { category: "Prices and payment rails", label: "Nagad number", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   PAY_USDT_ADDRESS: { category: "Prices and payment rails", label: "USDT address", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   PAY_USDT_NETWORK: { category: "Prices and payment rails", label: "USDT network", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
-  PAY_PAYONEER_EMAIL: { category: "Prices and payment rails", label: "Payoneer email", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   PAYMENT_INSTRUCTIONS: { category: "Prices and payment rails", label: "Payment instructions", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   PUBLIC_SIGNUP_ENABLED: { category: "Access and switches", label: "Public signup enabled", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   MAINTENANCE_MODE: { category: "Access and switches", label: "Maintenance mode", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   HUNT_OWNER_AGENCY_ENABLED: { category: "Access and switches", label: "Owner hunt for AGENCY", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   EMAIL_AUTH_ENABLED: { category: "Access and switches", label: "Email sign-in enabled", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   UPDATE_NOTICE: { category: "Messages and links", label: "Update notice", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
-  SUPPORT_EMAIL: { category: "Messages and links", label: "Support email", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   SOCIAL_IG_URL: { category: "Messages and links", label: "Instagram URL", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   SOCIAL_X_URL: { category: "Messages and links", label: "X URL", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   SOCIAL_TT_URL: { category: "Messages and links", label: "TikTok URL", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
@@ -133,8 +129,8 @@ const PLAN_PROPOSAL = {
 };
 const RUNTIME_STRING_KEYS = [
   "PRICE_PRO", "PRICE_AGENCY", "UPDATE_NOTICE", "PAY_BKASH_NUMBER",
-  "PAY_NAGAD_NUMBER", "PAY_USDT_ADDRESS", "PAY_USDT_NETWORK", "PAY_PAYONEER_EMAIL",
-  "SUPPORT_EMAIL", "PAYMENT_INSTRUCTIONS", "SOCIAL_IG_URL", "SOCIAL_X_URL", "SOCIAL_TT_URL", "SOCIAL_YT_URL",
+  "PAY_NAGAD_NUMBER", "PAY_USDT_ADDRESS", "PAY_USDT_NETWORK",
+  "PAYMENT_INSTRUCTIONS", "SOCIAL_IG_URL", "SOCIAL_X_URL", "SOCIAL_TT_URL", "SOCIAL_YT_URL",
 ];
 const RUNTIME_ALL_KEYS = [
   ...RUNTIME_BOOL_KEYS, ...RUNTIME_INT_KEYS, ...RUNTIME_STRING_KEYS,
@@ -1757,25 +1753,25 @@ async function handleSession(env, ctx, request) {
 }
 
 // Manual payment rails. Prices stay in billing_config; these are the send-to
-// details an owner fills in per deployment. No secret is exposed here.
+// details an owner fills in per deployment. No secret is exposed here. Public
+// config never returns an email address: an email value is treated as empty.
 function paymentMethods(env, cfg) {
   return {
     bkash: { currency: "BDT", label: "bKash Send Money", number: cfgString(env, cfg, "PAY_BKASH_NUMBER", "") },
     nagad: { currency: "BDT", label: "Nagad Send Money", number: cfgString(env, cfg, "PAY_NAGAD_NUMBER", "") },
     usdt: { currency: "USD", label: "USDT", network: cfgString(env, cfg, "PAY_USDT_NETWORK", "TRC20"), address: cfgString(env, cfg, "PAY_USDT_ADDRESS", "") },
-    payoneer: { currency: "USD", label: "Payoneer", email: cfgString(env, cfg, "PAY_PAYONEER_EMAIL", "") },
   };
 }
 
-// Four manual rails in the shape the v2 portal reads: name, copyable account
-// and a short note. Owner values come from deployment variables. When a rail
-// number or address is empty, the account stays empty and the note tells the
-// user to contact support, so an email never shows up in a payment field.
+// Manual rails in the shape the v2 portal reads: name, copyable account and a
+// short note. Empty rails stay empty and say so. Any value that looks like an
+// email address is hidden so no email can appear in a payment field.
 function paymentRails(env, cfg) {
   const m = paymentMethods(env, cfg);
   const contactNote = "Not configured yet.";
+  const clean = (v) => { const s = String(v || "").trim(); return s.includes("@") ? "" : s; };
   const rail = (name, account, configuredNote, currency) => {
-    const value = String(account || "").trim();
+    const value = clean(account);
     return {
       name,
       account: value,
@@ -1790,7 +1786,6 @@ function paymentRails(env, cfg) {
     rail("bKash", m.bkash.number, "Send Money, then submit the transaction ID in your upgrade request.", "BDT"),
     rail("Nagad", m.nagad.number, "Send Money, then submit the transaction ID in your upgrade request.", "BDT"),
     rail("USDT", m.usdt.address, "Send on the " + m.usdt.network + " network only.", "USD"),
-    rail("Payoneer", m.payoneer.email, "Send the Payoneer payment, then submit the transaction ID in your upgrade request.", "USD"),
   ];
 }
 
@@ -5034,7 +5029,7 @@ async function handleAuthLogout(env, request) {
 }
 
 async function dispatchSignInEmail(env, cfg, email, code, magicUrl, origin) {
-  const from = String(env.EMAIL_FROM || cfg.SUPPORT_EMAIL || "rentasweep.app@gmail.com").trim();
+  const from = String(env.EMAIL_FROM || "noreply@rentasweep.app").trim();
   const subject = "Your RentaSweep sign-in code";
   const body = "Your RentaSweep sign-in code is " + code + ". It expires in 15 minutes.\n\nOr open this magic link: " + magicUrl + "\n";
   const resend = String(env.RESEND_API_KEY || "").trim();
@@ -6377,6 +6372,8 @@ async function handleAdmin(env, request, action) {
   if (action === "config") {
     if (request.method === "GET") {
       const overrides = await readRuntimeOverrides(env);
+      delete overrides.SUPPORT_EMAIL;
+      delete overrides.PAY_PAYONEER_EMAIL;
       const effective = await runtimeConfig(env);
       const schema = RUNTIME_ALL_KEYS.map((key) => {
         const meta = RUNTIME_KEY_META[key] || {};

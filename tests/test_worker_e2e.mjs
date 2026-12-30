@@ -852,7 +852,7 @@ async function cookieFor(email) {
   });
   const upgData = await upg.json();
   check("manual upgrade accepts transaction_id", upg.status === 200 && upgData.transaction_id === "TXN-V72", JSON.stringify(upgData));
-  check("manual upgrade lists four payment methods", Boolean(upgData.methods && upgData.methods.bkash && upgData.methods.nagad && upgData.methods.usdt && upgData.methods.payoneer));
+  check("manual upgrade lists three email-free payment methods", Boolean(upgData.methods && upgData.methods.bkash && upgData.methods.nagad && upgData.methods.usdt && !upgData.methods.payoneer) && !JSON.stringify(upgData.methods).includes("@"));
   const adminQueue = await request(env, "/api/admin/upgrade-requests", {
     method: "POST",
     headers: { "content-type": "application/json", "x-admin-secret": ADMIN },
@@ -941,7 +941,7 @@ async function cookieFor(email) {
   const configData = await config.json();
   check("public config answers", config.status === 200 && configData.ok === true, String(config.status));
   check("config carries payment instructions", typeof configData.payment_instructions === "string" && configData.payment_instructions.length > 10);
-  check("config carries four payment rails", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && configData.payment_methods.payoneer));
+  check("config carries three email-free payment methods", Boolean(configData.payment_methods && configData.payment_methods.bkash && configData.payment_methods.nagad && configData.payment_methods.usdt && !configData.payment_methods.payoneer) && !JSON.stringify(configData.payment_methods).includes("@"));
 
   const deviceRedirect = await request(env, "/workspace/device?code=RS-1234");
   const deviceRedirectBody = await deviceRedirect.text();
@@ -1154,18 +1154,19 @@ async function cookieFor(email) {
   // Config shape for the v2 portal: four copyable rails, uppercase prices, flags.
   const v2ConfigRes = await request(env, "/api/config");
   const configData = await v2ConfigRes.json();
-  check("config has four payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 4, JSON.stringify(configData.payment_rails));
+  check("config has three payment_rails", Array.isArray(configData.payment_rails) && configData.payment_rails.length === 3, JSON.stringify(configData.payment_rails));
   const railNames = (configData.payment_rails || []).map((r) => r.name);
-  check("payment rails are bKash, Nagad, USDT and Payoneer", ["bKash", "Nagad", "USDT", "Payoneer"].every((n) => railNames.includes(n)), JSON.stringify(railNames));
+  check("payment rails are bKash, Nagad and USDT", ["bKash", "Nagad", "USDT"].every((n) => railNames.includes(n)) && !railNames.includes("Payoneer"), JSON.stringify(railNames));
   check("every rail has a string account field", (configData.payment_rails || []).every((r) => typeof r.account === "string"), JSON.stringify(configData.payment_rails));
+  check("public payment config never shows an email", !JSON.stringify(configData).includes("@") || !(configData.payment_rails || []).some((r) => String(r.account).includes("@")));
   const emptyRails = (configData.payment_rails || []).filter((r) => !r.account);
   check("empty payment rails never show an email and say they are not configured", emptyRails.every((r) => !String(r.account).includes("@") && r.number === "" && r.configured === false && r.note === "Not configured yet."), JSON.stringify(emptyRails));
-  const railEnv = { ...env, PAY_BKASH_NUMBER: "", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
+  const railEnv = { ...env, PAY_BKASH_NUMBER: "person@example.com", PAY_NAGAD_NUMBER: "", PAY_USDT_ADDRESS: "TAddress123", PAY_PAYONEER_EMAIL: "support@rentasweep.com" };
   const railRes = await request(railEnv, "/api/config");
   const railData = await railRes.json();
-  const payoneerRail = (railData.payment_rails || []).find((r) => r.name === "Payoneer") || {};
   const bkashRail = (railData.payment_rails || []).find((r) => r.name === "bKash") || {};
-  check("Payoneer stays configured and copyable while empty rails stay empty", payoneerRail.configured === true && payoneerRail.account === "support@rentasweep.com" && bkashRail.configured === false && bkashRail.number === "", JSON.stringify({ payoneerRail, bkashRail }));
+  const usdtRail = (railData.payment_rails || []).find((r) => r.name === "USDT") || {};
+  check("a payment value with an email is hidden while a plain address shows", bkashRail.configured === false && bkashRail.account === "" && usdtRail.configured === true && usdtRail.account === "TAddress123" && !JSON.stringify(railData.payment_rails).includes("@"), JSON.stringify(railData.payment_rails));
   check("prices use the uppercase keys the v2 portal reads", typeof configData.prices.PRO === "string" && typeof configData.prices.AGENCY === "string" && configData.prices.FREE === "$0", JSON.stringify(configData.prices));
   check("config carries uppercase feature_flags", configData.feature_flags && typeof configData.feature_flags.PUBLIC_SIGNUP_ENABLED === "boolean");
 
@@ -2162,7 +2163,7 @@ async function cookieFor(email) {
     check("POST /api/auth/request-code dispatches through Resend",
       resendRes.status === 200 && resendData.ok === true && resendData.sent === true && resendData.message === "If an account exists, a sign-in code was sent." &&
       Boolean(resendCall) && String(resendCall.init.headers.authorization || "").includes("Bearer re_test_key") &&
-      Array.isArray(resendPayload.to) && resendPayload.to[0] === otpUserEmail && resendPayload.from === "rentasweep.app@gmail.com" && /\d{6}/.test(resendPayload.text || ""), JSON.stringify(resendData));
+      Array.isArray(resendPayload.to) && resendPayload.to[0] === otpUserEmail && resendPayload.from === "noreply@rentasweep.app" && /\d{6}/.test(resendPayload.text || ""), JSON.stringify(resendData));
     check("request-code stores a 15 minute one time auth token", Boolean(tokenRow) && tokenRow.used_at === null && Date.parse(tokenRow.expires_at) - Date.now() > 10 * 60 * 1000, JSON.stringify(tokenRow));
     calls.length = 0;
     const envBrevo = { ...env, RESEND_API_KEY: "", BREVO_API_KEY: "brevo_test_key" };
@@ -2171,7 +2172,7 @@ async function cookieFor(email) {
     const brevoPayload = brevoCall ? JSON.parse(brevoCall.init.body) : {};
     check("POST /api/auth/request-code dispatches through Brevo",
       brevoRes.status === 200 && Boolean(brevoCall) && String(brevoCall.init.headers["api-key"] || "") === "brevo_test_key" &&
-      brevoPayload.sender && brevoPayload.sender.name === "RentaSweep" && brevoPayload.sender.email === "rentasweep.app@gmail.com" &&
+      brevoPayload.sender && brevoPayload.sender.name === "RentaSweep" && brevoPayload.sender.email === "noreply@rentasweep.app" &&
       Array.isArray(brevoPayload.to) && brevoPayload.to[0].email === otpUserEmail && /\d{6}/.test(brevoPayload.textContent || ""), JSON.stringify(brevoPayload).slice(0, 160));
     const unknownRes = await request(envResend, "/api/auth/request-code", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.235" }, body: { email: "nobody_" + Date.now() + "@example.org" } });
     const unknownData = await unknownRes.json();
@@ -2215,16 +2216,22 @@ async function cookieFor(email) {
 }
 
 {
-  // Live SUPPORT_EMAIL and SOCIAL_* overrides through /api/admin/config.
+  // Live SOCIAL_* overrides through /api/admin/config. Email keys are gone.
   const socialIp = "203.0.113.238";
   const socialHeaders = { "content-type": "application/json", "x-admin-secret": ADMIN, "cf-connecting-ip": socialIp };
+  const emailKey = await request(env, "/api/admin/config", {
+    method: "POST",
+    headers: socialHeaders,
+    body: { SUPPORT_EMAIL: "help@example.org" },
+  });
+  check("admin config rejects the removed support email key", emailKey.status === 400, String(emailKey.status));
   const setSocial = await request(env, "/api/admin/config", {
     method: "POST",
     headers: socialHeaders,
-    body: { SUPPORT_EMAIL: "help@example.org", PAYMENT_INSTRUCTIONS: "Pay, then send the transaction ID.", SOCIAL_IG_URL: "https://instagram.com/rentasweep", SOCIAL_X_URL: "javascript:void(0)", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "https://youtube.com/@rentasweep" },
+    body: { PAYMENT_INSTRUCTIONS: "Pay, then send the transaction ID.", SOCIAL_IG_URL: "https://instagram.com/rentasweep", SOCIAL_X_URL: "javascript:void(0)", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "https://youtube.com/@rentasweep" },
   });
   const setSocialData = await setSocial.json();
-  check("admin config accepts live string keys for support and socials", setSocial.status === 200 && setSocialData.config.SUPPORT_EMAIL === "help@example.org" && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
+  check("admin config accepts live string keys for socials and never returns email keys", setSocial.status === 200 && !("SUPPORT_EMAIL" in setSocialData.config) && !("PAY_PAYONEER_EMAIL" in setSocialData.config) && setSocialData.config.SOCIAL_IG_URL === "https://instagram.com/rentasweep", JSON.stringify(setSocialData).slice(0, 200));
   const cfgRes = await request(env, "/api/config");
   const cfgData = await cfgRes.json();
   check("GET /api/config hides support_email and keeps valid https socials only",
@@ -2234,7 +2241,7 @@ async function cookieFor(email) {
   const restoreSocial = await request(env, "/api/admin/config", {
     method: "POST",
     headers: socialHeaders,
-    body: { SUPPORT_EMAIL: "rentasweep.app@gmail.com", PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.", SOCIAL_IG_URL: "", SOCIAL_X_URL: "", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "" },
+    body: { PAYMENT_INSTRUCTIONS: "Pick a payment rail, send the amount for your plan, then submit the transaction ID in the upgrade dialog.", SOCIAL_IG_URL: "", SOCIAL_X_URL: "", SOCIAL_TT_URL: "", SOCIAL_YT_URL: "" },
   });
   check("support and social config restores cleanly", restoreSocial.status === 200);
 }
@@ -2271,9 +2278,9 @@ async function cookieFor(email) {
   check("worker serves /ui.js with cookie auth, RS.note, RS.labelFor and the OTP helper", uiRes.status === 200 && uiBody.includes("labelFor") && uiBody.includes("note:alertIn") && uiBody.includes("credentials:'same-origin'") && uiBody.includes("apiFetch:api") && uiBody.includes("R.otp=function"), String(uiRes.status));
   const cssRes = await request(env, "/styles.css");
   const cssBody = await cssRes.text();
-  // The V1.7 Owner HQ section is scoped under body.hq and has its own larger radii.
+  // The Owner HQ section is scoped under body.hq and has its own larger radii.
   // The legacy design system rules before that block still keep small radii.
-  const hqCssAt = cssBody.indexOf("V1.7 Owner HQ 2.0");
+  const hqCssAt = cssBody.indexOf("Owner HQ. V2.0 unslop pass");
   const legacyCss = hqCssAt > 0 ? cssBody.slice(0, hqCssAt) : cssBody;
   check("worker serves /styles.css with small radii and two column mobile footer", cssRes.status === 200 && legacyCss.includes("--r-lg:6px") && legacyCss.includes("grid-template-columns:repeat(2,minmax(0,1fr))") && !/border-radius:\s*(1[0-9]|[2-9][0-9])px/.test(legacyCss), String(cssRes.status));
   const swRes = await request(env, "/sw.js");

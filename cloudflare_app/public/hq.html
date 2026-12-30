@@ -14,12 +14,12 @@
 <header class="rs-head"><a class="rs-brand" href="/"><img src="/logo-mark.svg" width="24" height="24" alt="" style="vertical-align:-5px;margin-right:4px"><span class="hq-brand-text">RentaSweep</span><span class="hq-brand-tag">HQ</span></a><div class="row hq-head-right"><span class="badge" id="pill">LOCK</span><a class="btn" href="/workspace">Workspace</a><button type="button" class="btn" id="theme">Theme</button><button type="button" class="btn" id="lock">Lock</button></div></header>
 <main class="rs-main">
 <p class="rs-err" id="err" role="alert" hidden></p>
-<div class="hq-gate-wrap"><form novalidate class="card stack hq-gate" id="gate"><span class="hq-eyebrow">Owner console</span><h1>Owner HQ access</h1><p class="small muted" style="margin:0">Open this page from an owner session (log in at <a href="/login">/login</a> with the owner email first). Then unlock with your owner password, your 6-digit authenticator code, or the local admin secret.</p><input class="input" id="secret" type="password" autocomplete="current-password" placeholder="Owner password or admin secret" aria-label="Owner password or admin secret"><input class="input" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Authenticator code (optional)" aria-label="Authenticator code"><button class="btn btn-primary">Unlock HQ</button></form></div>
+<div class="hq-gate-wrap"><form novalidate class="card stack hq-gate" id="gate"><span class="hq-eyebrow">Owner console</span><h1>Owner HQ access</h1><p class="small muted" style="margin:0">Sign in at <a href="/login">/login</a> as the owner. Then unlock with your owner password, a 6-digit authenticator code, or the local admin secret.</p><input class="input" id="secret" type="password" autocomplete="current-password" placeholder="Owner password or admin secret" aria-label="Owner password or admin secret"><input class="input" id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Authenticator code (optional)" aria-label="Authenticator code"><button class="btn btn-primary">Unlock HQ</button></form></div>
 <div id="deck" hidden>
 <div class="hq-shell">
 <aside class="hq-side">
-<div class="hq-side-brand"><span class="hq-eyebrow">RENTAGONE operations</span><h1>Owner HQ</h1><p class="hq-sub">Plans, rollout, users, jobs and runtime.</p></div>
-<nav class="tabs hq-nav" id="nav" aria-label="HQ sections"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage</button><button type="button" class="tab" data-v="z" aria-controls="t-z">Features</button><button type="button" class="tab" data-v="b" aria-controls="t-b">Billing</button><button type="button" class="tab" data-v="q" aria-controls="t-q">Usage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="f" aria-controls="t-f">Providers</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="y" aria-controls="t-y">Taxonomy</button><button type="button" class="tab" data-v="s" aria-controls="t-s">Security</button><button type="button" class="tab" data-v="e" aria-controls="t-e">Devices</button><button type="button" class="tab" data-v="x" aria-controls="t-x">Data</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button></nav>
+<div class="hq-side-brand"><span class="hq-eyebrow">Owner console</span><h1>Owner HQ</h1><p class="hq-sub">Plans, users, payments and runtime.</p></div>
+<nav class="tabs hq-nav" id="nav" aria-label="HQ sections"><button type="button" class="tab" data-v="o" aria-controls="t-o">Overview</button><button type="button" class="tab" data-v="u" aria-controls="t-u">Users</button><button type="button" class="tab" data-v="t" aria-controls="t-t">Triage<span class="hq-nav-count" id="nav-count-t" hidden></span></button><button type="button" class="tab" data-v="z" aria-controls="t-z">Features</button><button type="button" class="tab" data-v="b" aria-controls="t-b">Billing</button><button type="button" class="tab" data-v="q" aria-controls="t-q">Usage</button><button type="button" class="tab" data-v="c" aria-controls="t-c">Config</button><button type="button" class="tab" data-v="f" aria-controls="t-f">Providers</button><button type="button" class="tab" data-v="p" aria-controls="t-p">Ops</button><button type="button" class="tab" data-v="j" aria-controls="t-j">Jobs</button><button type="button" class="tab" data-v="r" aria-controls="t-r">Rules</button><button type="button" class="tab" data-v="y" aria-controls="t-y">Taxonomy</button><button type="button" class="tab" data-v="s" aria-controls="t-s">Security</button><button type="button" class="tab" data-v="e" aria-controls="t-e">Devices</button><button type="button" class="tab" data-v="x" aria-controls="t-x">Data</button><button type="button" class="tab" data-v="d" aria-controls="t-d">Diagnostics</button></nav>
 <div class="hq-side-foot"><a class="hq-side-link" href="/workspace">Open workspace</a><a class="hq-side-link" href="/">Public site</a><a class="hq-side-link" href="/status">System status</a></div>
 </aside>
 <div class="hq-body">
@@ -53,52 +53,59 @@ function A(path,body){return RS.apiFetch('/api/admin/'+path,{body:body})}
 function B(p,label,fn,c){var b=n(p,'button',label,'btn '+(c||''));b.onclick=function(){fn(b)};return b}
 function act(p,label,path,body,after,sure){return B(p,label,function(b){var go=function(){RS.busy(b,A(path,typeof body==='function'?body():body).then(function(d){RS.pulseConfirm(b);after&&after(d)},fail))};sure?RS.confirmDialog({title:label+'?',body:'This changes live data.'}).then(function(y){y&&go()}):go()})}
 function I(p,label,v,area){n(p,'label',label,'label');var i=n(p,area?'textarea':'input',null,'input');i.value=v==null?'':v;i.setAttribute('aria-label',label);return i}
-function P(p,list,v,cb){var d=n(p,'div');RS.pills(d,list.map(function(x){return{value:x,label:x||'All'}}),v,cb);return d}
+function P(p,list,v,cb){var d=n(p,'div');RS.pills(d,list.map(function(x){return{value:x,label:x?cap(x):'All'}}),v,cb);return d}
+function PG(p,label,list,v,cb){var g=n(p,'div',null,'hq-filter');n(g,'span',label,'hq-filter-label');P(g,list,v,cb);return g}
 function card(p,title){var c=n(p,'div',null,'card stack');if(title)n(c,'h2',title);return c}
 function clear(id){var e=$(id);e.textContent='';return e}
-function bg(p,text,cls){return n(p,'span',text,'badge '+(cls||''))}
+function bg(p,text,cls){var s=String(text==null?'':text);if(/^[A-Z0-9 _-]+$/.test(s)&&/[A-Z]/.test(s))s=s.toLowerCase().replace(/^./,function(c){return c.toUpperCase()});return n(p,'span',s,'badge '+(cls||''))}
+function cap(s){s=String(s||'');return s?s.charAt(0).toUpperCase()+s.slice(1):s}
+var triageCount=0;function setTriage(n){triageCount=n;var e=$('#nav-count-t');if(e){e.textContent=n;e.hidden=!n}}
 function pageHead(r,title,sub,actions){var h=n(r,'div',null,'hq-pagehead');var d=n(h,'div');n(d,'h2',title,'hq-title');if(sub)n(d,'p',sub,'small muted');if(actions){var a=n(h,'div',null,'row');actions(a)}return h}
 function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
 var PL=['FREE','PRO','AGENCY'];
 var NAV_ICONS={o:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',u:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/>',t:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',z:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',b:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',q:'<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',c:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',f:'<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8z"/>',p:'<path d="M3 21h18"/><path d="M6 21V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v16"/><path d="M14 9h4a1 1 0 0 1 1 1v11"/>',j:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',r:'<path d="M2 4h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',y:'<path d="M20.6 13.4 12 22l-9-9V3h10z"/><circle cx="7.5" cy="7.5" r="1.5"/>',s:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',e:'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',x:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',d:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'};
-[].forEach.call(document.querySelectorAll('#nav .tab'),function(b){var s=document.createElement('span');s.className='hq-ico';s.setAttribute('aria-hidden','true');s.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(NAV_ICONS[b.dataset.v]||'')+'</svg>';b.prepend(s)});
-var GROUP_AT={z:'Plan and rollout',c:'Runtime',s:'Trust and data'};
-Object.keys(GROUP_AT).forEach(function(k){var b=$('#nav .tab[data-v="'+k+'"]');if(b)b.classList.add('hq-nav-break')});
+[].forEach.call(document.querySelectorAll('#nav .tab'),function(b){var s=document.createElement('span');s.className='hq-ico';s.setAttribute('aria-hidden','true');s.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(NAV_ICONS[b.dataset.v]||'')+'</svg>';b.prepend(s)});
+var GROUPS={o:'Operations',z:'Plan and usage',c:'Runtime',s:'Trust and data'};
+Object.keys(GROUPS).forEach(function(k){var b=$('#nav .tab[data-v="'+k+'"]');if(!b)return;var l=document.createElement('span');l.className='hq-nav-label';l.setAttribute('aria-hidden','true');l.textContent=GROUPS[k];b.parentNode.insertBefore(l,b)});
 
 /* ---------------- Overview ---------------- */
 function overview(d){
   var r=clear('#t-o');
-  var pendingUp=[];
-  var head=pageHead(r,'Overview','Live counts from the database. Nothing here is estimated.',function(a){B(a,'Refresh',function(){go('o')},'btn-primary');B(a,'Open triage',function(){go('t')})});
-  var k=n(r,'div',null,'kpis hq-kpis');
-  function stat(label,val,sub,tone){var c=card(k,'');c.className='card hq-stat'+(tone?' '+tone:'');n(c,'span',label,'label');var s=n(c,'strong','0');RS.countUp(s,+val||0,'');if(sub)n(c,'span',sub,'small muted')}
-  stat('Users',d.users,'Registered accounts');
-  stat('Leads',d.leads,'Stored across all plans');
-  stat('Devices',d.devices,'Paired command line clients');
-  stat('Pending payments',d.pending_payments,'Waiting for review','warn');
-  var upStat=null;
   var failed=(d.jobs||[]).filter(function(j){return j.status==='failed'}).reduce(function(s,j){return s+(+j.total||0)},0);
-  stat('Failed jobs',failed,'Needs a look','bad');
-  var grid=n(r,'div',null,'hq-grid-2');
-  var up=card(grid,'Pending upgrades');
-  var upNote=n(up,'p','Loading upgrade requests...','small muted');
+  pageHead(r,'Overview','Live operating counts from the database.',function(a){B(a,'Refresh',function(){go('o')},'btn-primary');B(a,'Open triage',function(){go('t')})});
+  var attn=card(r,'Needs a decision');attn.className='card hq-attn';
+  var grid=n(attn,'div',null,'hq-attn-grid');
+  function fig(label,val,sub,tone){var b=n(grid,'div',null,'hq-fig'+(tone?' '+tone:'')+(+val>0?' on':''));n(b,'span',label,'hq-fig-label');var s=n(b,'strong','0');RS.countUp(s,+val||0,'');n(b,'span',sub,'hq-fig-sub');return b}
+  fig('Pending payments',d.pending_payments,'Payments waiting for review','warn');
+  var upVal=fig('Upgrade requests',0,'Requests waiting for review','warn').querySelector('strong');
+  fig('Failed jobs',failed,'Failed job partitions','bad');
+  setTriage(+d.pending_payments||0);
+  var grid2=n(r,'div',null,'hq-grid-2');
+  var up=card(grid2,'Upgrade queue');
+  var upNote=n(up,'span','Loading upgrade requests...','small muted');
   A('upgrade-requests').then(function(q){
-    pendingUp=q.requests.filter(function(z){return z.status==='PENDING'});
-    upNote.textContent=pendingUp.length?pendingUp.length+' request'+(pendingUp.length===1?'':'s')+' waiting for a decision.':'No pending upgrade requests.';
+    var pendingUp=(q.requests||[]).filter(function(z){return z.status==='PENDING'});
+    upVal.textContent=pendingUp.length;
+    if(pendingUp.length)upVal.parentNode.classList.add('on');
+    setTriage((+d.pending_payments||0)+pendingUp.length);
+    upNote.textContent=pendingUp.length?(pendingUp.length+' request'+(pendingUp.length===1?'':'s')+' waiting for a decision'):'No pending upgrade requests';
     if(pendingUp.length){
       var ul=n(up,'div',null,'hq-list');
-      pendingUp.slice(0,6).forEach(function(x){var row=n(ul,'div',null,'hq-row');n(row,'strong',x.email||('user '+x.user_id));n(row,'span',[x.requested_plan||x.plan,x.method,x.transaction_id||x.trx_id].filter(Boolean).join(' | '),'small muted');bg(row,'PENDING','warn')});
+      pendingUp.slice(0,6).forEach(function(x){var row=n(ul,'div',null,'hq-row');n(row,'strong',x.email||('User '+x.user_id));n(row,'span',[x.requested_plan||x.plan,x.method,x.transaction_id||x.trx_id].filter(Boolean).join(' | '),'small muted');bg(row,x.status||'PENDING','warn')});
     }
-    B(up,'Review in Triage',function(){go('t')});
+    B(up,'Review in triage',function(){go('t')});
   },fail);
-  var jobsCard=card(grid,'Jobs by status');
-  if((d.jobs||[]).length){var ul=n(jobsCard,'div',null,'hq-list');d.jobs.forEach(function(j){var row=n(ul,'div',null,'hq-row');n(row,'strong',j.status);bg(row,String(j.total),j.status==='failed'?'bad':j.status==='completed'?'ok':'')})}else n(jobsCard,'p','No jobs recorded yet.','small muted');
-  var jn=n(jobsCard,'p','Rules v'+(d.rules_version||'-')+' | '+(d.providers||[]).filter(function(p){return p.configured||p.free}).length+' providers available','small muted');
+  var jobsCard=card(grid2,'Jobs by status');
+  if((d.jobs||[]).length){var ul2=n(jobsCard,'div',null,'hq-list');d.jobs.forEach(function(j){var row=n(ul2,'div',null,'hq-row');n(row,'strong',cap(String(j.status)));bg(row,String(j.total),j.status==='failed'?'bad':j.status==='completed'?'ok':'')})}else n(jobsCard,'p','No jobs recorded yet.','small muted');
+  n(jobsCard,'p','Rules v'+(d.rules_version||'-')+' | '+(d.providers||[]).filter(function(p){return p.configured||p.free}).length+' providers available','small muted');
   if((d.failed_jobs||[]).length){n(jobsCard,'h3','Latest failures','section-title');d.failed_jobs.forEach(function(j){var row=n(jobsCard,'div',null,'hq-row');n(row,'strong','#'+j.id+' '+j.job_type);n(row,'span',j.error_summary||'No error summary','small muted');B(row,'Inspect',function(){go('j')},'btn-sm')})}
+  var counts=card(r);counts.className='card hq-stats';
+  function live(label,val,sub){var c=n(counts,'div',null,'hq-stat-inline');n(c,'span',label);var s=n(c,'strong','0');RS.countUp(s,+val||0,'');n(c,'span',sub)}
+  live('Users',d.users,'Registered accounts');live('Leads',d.leads,'Stored across all plans');live('Devices',d.devices,'Paired CLI clients');
   var f=card(r,'Audit feed');
-  var bar=n(f,'div',null,'row hq-toolbar');var kind=I(bar,'Filter by kind','');var count=n(bar,'span','','small muted');var more=B(f,'Load more',function(){load()});
+  var bar=n(f,'div',null,'row hq-toolbar');var kind=n(bar,'input',null,'input');kind.placeholder='Filter by kind';kind.setAttribute('aria-label','Filter events by kind');var count=n(bar,'span','','small muted');var more=B(f,'Load more',function(){load()});
   var list=n(f,'div',null,'hq-list'),cur;
-  function load(){A('events?limit=50'+(cur?'&cursor='+cur:'')+(kind.value?'&kind='+encodeURIComponent(kind.value):'')).then(function(d){d.events.forEach(function(v){var l=n(list,'div',null,'leak');n(l,'span',v.kind);n(l,'span',[v.actor,v.action,v.detail,v.created_at].filter(Boolean).join(' | '))});cur=d.next_cursor;more.hidden=!d.has_more;count.textContent='Showing '+list.children.length+' event'+(list.children.length===1?'':'s')},fail)}
+  function load(){A('events?limit=20'+(cur?'&cursor='+cur:'')+(kind.value?'&kind='+encodeURIComponent(kind.value):'')).then(function(d){d.events.forEach(function(v){var l=n(list,'div',null,'leak');n(l,'span',v.kind);n(l,'span',[v.actor,v.action,v.detail,v.created_at].filter(Boolean).join(' | '))});cur=d.next_cursor;more.hidden=!d.has_more;count.textContent='Showing '+list.children.length+' event'+(list.children.length===1?'':'s')},fail)}
   kind.oninput=debounce(function(){cur=null;list.textContent='';load()},220);load();
 }
 
@@ -106,77 +113,98 @@ function overview(d){
 function users(){var r=clear('#t-u'),f={plan:'',status:''},cur,seq=0;
 pageHead(r,'Users','Search, filter and open an account to change its plan, limits and feature access.');
 var bar=n(r,'div',null,'row hq-toolbar');
-var q=I(bar,'Search email or name','');q.className='input';q.placeholder='Search email or name';
-var planBox=n(bar,'div'),statusBox=n(bar,'div');
-P(planBox,[''].concat(PL),'',function(v){f.plan=v;load(1)});P(statusBox,['','active','hold','suspended'],'',function(v){f.status=v;load(1)});
+var q=n(bar,'input',null,'input');q.placeholder='Search email or name';q.setAttribute('aria-label','Search users by email or name');
+PG(bar,'Plan',[''].concat(PL),'',function(v){f.plan=v;load(1)});PG(bar,'Status',['','active','hold','suspended'],'',function(v){f.status=v;load(1)});
 var note=n(r,'p','','small muted');
-var list=n(r,'div',null,'stack');var more=B(r,'Load more',function(){load()});
+var listCard=card(r);var list=n(listCard,'div',null,'hq-list');var more=B(r,'Load more',function(){load()});
 function load(reset){if(reset)cur=null;var i=++seq,p=new URLSearchParams({limit:30});if(cur)p.set('cursor',cur);if(q.value.trim())p.set('q',q.value.trim());if(f.plan)p.set('plan',f.plan);if(f.status)p.set('status',f.status);A('users?'+p).then(function(d){if(i!==seq)return;if(reset)list.textContent='';RS.note(note,d.users.length?'Loaded '+d.users.length+' account'+(d.users.length===1?'':'s')+'.':'No accounts match these filters.');
-d.users.forEach(function(u){var c=n(list,'div',null,'card hq-row hq-user');var m=n(c,'div',null,'hq-user-main');n(m,'strong',u.email);n(m,'span',[u.name,u.leads_count+(u.leads_count===1?' lead':' leads'),u.devices_count+(u.devices_count===1?' device':' devices')].filter(Boolean).join(' | '),'small muted');var meta=n(c,'div',null,'row');bg(meta,u.plan,u.plan==='OWNER'?'ok':'rose');bg(meta,u.status,(u.status||'').toLowerCase()==='active'?'ok':'warn');B(c,'Open',function(){inspect(u.id)},'btn-sm')});
+d.users.forEach(function(u){var c=n(list,'div',null,'hq-row hq-user');var m=n(c,'div',null,'hq-user-main');n(m,'strong',u.email);n(m,'span',[u.name,u.leads_count+(u.leads_count===1?' lead':' leads'),u.devices_count+(u.devices_count===1?' device':' devices')].filter(Boolean).join(' | '),'small muted');var meta=n(c,'div',null,'row');bg(meta,u.plan,u.plan==='OWNER'?'ok':'');bg(meta,u.status,(u.status||'').toLowerCase()==='active'?'ok':'warn');B(c,'Open',function(){inspect(u.id)},'btn-sm')});
 cur=d.next_cursor;more.hidden=!d.has_more},fail)}
 q.oninput=debounce(function(){load(1)},250);
 load(1)}
 function inspect(id){A('users/detail?id='+id).then(function(d){var u=d.user,s=clear('#sheet'),em={email:u.email},again=function(){inspect(id)};
-s.textContent='';B(s,'Close',function(){s.classList.remove('is-open')});
-n(s,'h2',u.email);var tags=n(s,'div',null,'row');bg(tags,u.plan,'rose');bg(tags,u.status,(String(u.status).toLowerCase()==='active')?'ok':'warn');if(u.role)bg(tags,u.role);
-P(s,['ACTIVE','HOLD','SUSPENDED'],String(u.status).toUpperCase(),function(v){var p=v==='ACTIVE'?A('users/unsuspend',em):v==='HOLD'?A('users/update',{id:id,status:'hold'}):RS.confirmDialog({title:'Suspend this user?',body:u.email}).then(function(y){return y&&A('users/suspend',em)});p.then(again,function(e){fail(e);again()})});
-if(u.plan!=='OWNER')act(s,'Cancel plan (move to Free)','users/cancel-plan',{id:id},again,1);
-var patch={id:id};P(s,PL,u.plan,function(v){patch.plan=v});var role=I(s,'Role',u.role);
-var nums={};['custom_daily_limit','custom_monthly_limit','custom_god_limit','max_devices','bonus_unlocks','god_bonus','commission_pct'].forEach(function(k){var i=I(s,k.replace(/_/g,' '),u[k]),row=n(s,'div',null,'row');i.inputMode='numeric';[-1,1].forEach(function(st){B(row,st<0?'-':'+',function(){i.value=Math.max(0,(+i.value||0)+st)},'btn-sm')});nums[k]=[i,i.value]});
+s.textContent='';
+var head=n(s,'div',null,'hq-drawer-head');n(head,'h2',u.email);B(head,'Close',function(){s.classList.remove('is-open')},'btn-sm');
+var tags=n(s,'div',null,'row');bg(tags,u.plan,u.plan==='OWNER'?'ok':'');bg(tags,u.status,(String(u.status).toLowerCase()==='active')?'ok':'warn');if(u.role)bg(tags,u.role);
+n(s,'p','User #'+u.id+(u.created_at?' | joined '+u.created_at:'')+(u.last_login_at?' | last login '+u.last_login_at:''),'small muted');
+
+var secStatus=n(s,'div',null,'hq-section');n(secStatus,'h3','Account status','hq-section-title');
+P(secStatus,['ACTIVE','HOLD','SUSPENDED'],String(u.status).toUpperCase(),function(v){var p=v==='ACTIVE'?A('users/unsuspend',em):v==='HOLD'?A('users/update',{id:id,status:'hold'}):RS.confirmDialog({title:'Suspend '+u.email+'?',body:'The account is blocked from signed requests until you unsuspend it.'}).then(function(y){return y&&A('users/suspend',em)});p.then(again,function(e){fail(e);again()})});
+
+var secPlan=n(s,'div',null,'hq-section');n(secPlan,'h3','Plan and limits','hq-section-title');
+if(u.plan!=='OWNER')act(secPlan,'Cancel plan (move to Free)','users/cancel-plan',{id:id},again,1);
+var patch={id:id};
+n(secPlan,'span','Plan','hq-field-label');P(secPlan,PL,u.plan,function(v){patch.plan=v});
+var role=I(secPlan,'Role',u.role);
+var grid=n(secPlan,'div',null,'hq-field-grid');var nums={};
+['custom_daily_limit','custom_monthly_limit','custom_god_limit','max_devices','bonus_unlocks','god_bonus','commission_pct'].forEach(function(k){
+  var cell=n(grid,'div',null,'hq-field');var lab=n(cell,'label','','hq-field-label');lab.textContent=cap(k.replace(/_/g,' '));
+  var row=n(cell,'div',null,'hq-stepper');var i=n(row,'input',null,'input');i.inputMode='numeric';i.setAttribute('aria-label',lab.textContent);i.value=u[k]==null?'':u[k];
+  [-1,1].forEach(function(st){B(row,st<0?'-':'+',function(){i.value=Math.max(0,(+i.value||0)+st)},'btn-sm')});
+  nums[k]=[i,i.value];
+  nums[k].was=i.value;
+});
 var fo=u.feature_overrides||u.feature_overrides_json||{};if(typeof fo==='string')try{fo=JSON.parse(fo||'{}')}catch(e){fo={}}
-function sw(label,on){var l=n(s,'label',null,'row');var c=n(l,'input');c.type='checkbox';c.checked=Boolean(on);n(l,'span',label);return c}
-var hold=sw('Payout hold',u.payout_hold),tester=sw('Tester access (paused and coming-later features)',fo.tester===true);var notes=I(s,'Admin notes',u.admin_notes,1);
+var secAccess=n(s,'div',null,'hq-section');n(secAccess,'h3','Access and notes','hq-section-title');
+function sw(parent,label,on){var l=n(parent,'label',null,'row-between');var c=n(l,'input');c.type='checkbox';c.checked=Boolean(on);n(l,'span',label,'small');return c}
+var hold=sw(secAccess,'Payout hold',u.payout_hold),tester=sw(secAccess,'Tester access (paused and coming-later features)',fo.tester===true);
+var notes=I(secAccess,'Admin notes',u.admin_notes,1);
+var fk=n(s,'div',null,'hq-section');n(fk,'h3','Feature access','hq-section-title');n(fk,'p','Tier default follows the feature rollout in Features. On and Off apply only to this user.','small muted');
 var FK=[['web_discovery','Web discovery'],['cli_handoff','Send to CLI'],['audits','Audits'],['proof_cards','Proof cards'],['social_proof','Social proof'],['cli_sync','CLI sync'],['proof_branding','Proof branding'],['export','Export'],['scheduled_runs','Scheduled runs'],['webhooks','Webhooks'],['hunt_owner','Decision maker'],['branches','Branches'],['lead_filters','Advanced lead filters'],['lead_sort','Advanced lead sorting']],fs={};
-n(s,'h3','Feature access','section-title');n(s,'p','Tier default follows the feature rollout in Features. On and Off apply only to this user.','small muted');
-FK.forEach(function(f){var row=n(s,'div',null,'row-between');n(row,'span',f[1],'small');var sel=n(row,'select','','input');sel.setAttribute('aria-label',f[1]+' access');[['default','Tier default'],['true','On'],['false','Off']].forEach(function(o){var op=n(sel,'option',o[1]);op.value=o[0];if((fo[f[0]]===true?'true':fo[f[0]]===false?'false':'default')===o[0])sel.value=o[0]});fs[f[0]]=sel});
-act(s,'Save user','users/update',function(){patch.role=role.value;patch.payout_hold=hold.checked?1:0;patch.admin_notes=notes.value;Object.keys(nums).forEach(function(k){var v=nums[k];if(v[0].value!==v[1]&&v[0].value!=='')patch[k]=+v[0].value});var o={};FK.forEach(function(f){var v=fs[f[0]].value;o[f[0]]=v==='true'?true:v==='false'?false:null});o.tester=tester.checked?true:null;['export','webhooks','cli_sync','hunt_owner','proof_branding'].forEach(function(k){if(!Object.prototype.hasOwnProperty.call(o,k))o[k]=fo[k]});patch.feature_overrides=o;return patch},again);
-var out=n(null,'div',null,'stack');act(s,'Mint OTP / magic link','users/provision',{email:u.email,plan:u.plan},function(m){out.textContent='';[m.otp_code,m.magic_url].forEach(function(v){B(out,'Copy '+v,function(b){RS.copyText(v,b)})})});s.appendChild(out);
-act(s,'Rotate sessions','users/rotate-sessions',em,null,1);act(s,'Reset devices','devices/reset',em,again,1);
-if(u.plan!=='OWNER')B(s,'Delete account permanently',function(b){RS.confirmDialog({title:'Delete '+u.email+'?',body:'This removes the account and its leads, DNC, jobs, ledger, devices and tokens from the live database. It cannot be undone.'}).then(function(y){if(!y)return;RS.confirmDialog({title:'Confirm permanent delete',body:'Cloud backups are not deleted here. Delete now?',action:'Delete now'}).then(function(y2){if(y2)RS.busy(b,A('data-ops/delete-user',{email:u.email,confirm_email:u.email,reason:'Deleted from the HQ Users panel'}).then(function(){RS.toast('Deleted '+u.email);s.classList.remove('is-open')},fail))})})},'btn-danger');
-d.devices.forEach(function(v){act(s,'Kick '+(v.device_name||'device'),'users/kick-device',{device_hash:v.device_hash},again,1)});
-var hist=d.upgrade_requests.concat(d.payments);if(hist.length){n(s,'h3','Payment history','section-title');hist.forEach(function(v){n(s,'p',[v.status,v.requested_plan||v.plan||v.plan_requested,v.transaction_id||v.trx_id,v.created_at].filter(Boolean).join(' | '),'small muted')})}
+FK.forEach(function(f){var row=n(fk,'div',null,'row-between');n(row,'span',f[1],'small');var sel=n(row,'select','','input');sel.setAttribute('aria-label',f[1]+' access');[['default','Tier default'],['true','On'],['false','Off']].forEach(function(o){var op=n(sel,'option',o[1]);op.value=o[0];if((fo[f[0]]===true?'true':fo[f[0]]===false?'false':'default')===o[0])sel.value=o[0]});fs[f[0]]=sel});
+var saveRow=n(s,'div',null,'row');
+act(saveRow,'Save changes','users/update',function(){patch.role=role.value;patch.payout_hold=hold.checked?1:0;patch.admin_notes=notes.value;Object.keys(nums).forEach(function(k){var v=nums[k];if(v[0].value!==v.was&&v[0].value!=='')patch[k]=+v[0].value});var o={};FK.forEach(function(f){var v=fs[f[0]].value;o[f[0]]=v==='true'?true:v==='false'?false:null});o.tester=tester.checked?true:null;['export','webhooks','cli_sync','hunt_owner','proof_branding'].forEach(function(k){if(!Object.prototype.hasOwnProperty.call(o,k))o[k]=fo[k]});patch.feature_overrides=o;return patch},again);
+
+var secAct=n(s,'div',null,'hq-section');n(secAct,'h3','Actions','hq-section-title');var acts=n(secAct,'div',null,'row');var out=n(null,'div',null,'stack-sm');
+act(acts,'Mint OTP / magic link','users/provision',{email:u.email,plan:u.plan},function(m){out.textContent='';[m.otp_code,m.magic_url].forEach(function(v){B(out,'Copy '+v,function(b){RS.copyText(v,b)},'btn-sm')})});
+act(acts,'Rotate sessions','users/rotate-sessions',em,null,1);act(acts,'Reset devices','devices/reset',em,again,1);
+d.devices.forEach(function(v){act(acts,'Kick '+(v.device_name||'device'),'users/kick-device',{device_hash:v.device_hash},again,1)});
+if(u.plan!=='OWNER')B(secAct,'Delete account permanently',function(b){RS.confirmDialog({title:'Delete '+u.email+'?',body:'This removes the account and its leads, DNC, jobs, ledger, devices and tokens from the live database. It cannot be undone.'}).then(function(y){if(!y)return;RS.confirmDialog({title:'Confirm permanent delete',body:'Cloud backups are not deleted here. Delete now?',action:'Delete now'}).then(function(y2){if(y2)RS.busy(b,A('data-ops/delete-user',{email:u.email,confirm_email:u.email,reason:'Deleted from the HQ Users panel'}).then(function(){RS.toast('Deleted '+u.email);s.classList.remove('is-open');go('u')},fail))})})},'btn-danger');
+secAct.appendChild(out);
+var hist=(d.upgrade_requests||[]).concat(d.payments||[]);if(hist.length){var hs=n(s,'div',null,'hq-section');n(hs,'h3','Payment history','hq-section-title');hist.forEach(function(v){n(hs,'p',[v.status,v.requested_plan||v.plan||v.plan_requested,v.transaction_id||v.trx_id,v.created_at].filter(Boolean).join(' | '),'small muted')})}
 s.classList.add('is-open')},fail)}
 
-/* ---------------- Triage ---------------- */
 function triage(){var r=clear('#t-t');
 Promise.all([A('upgrade-requests'),A('overview'),A('payments')]).then(function(d){
   r.textContent='';
   pageHead(r,'Triage','Approve or reject upgrade requests and payments, and provision new accounts.',function(a){B(a,'Refresh',function(){triage()})});
-  function queue(title,items,base){var c=card(r,title);bg(c.querySelector('h2')||c,String(items.length),items.length?'warn':'ok');if(!items.length){n(c,'p','Queue is clear.','small muted');return}
-    items.forEach(function(q){var x=n(c,'div',null,'hq-row hq-row-col');var top=n(x,'div',null,'row');n(top,'strong',q.email+' | '+(q.requested_plan||q.plan||q.plan_requested));bg(top,q.status||'PENDING','warn');var det=n(x,'span',[q.contact_handle,q.note,q.method,q.amount].filter(Boolean).join(' | '),'small muted');var trx=q.transaction_id||q.trx_id;if(trx)B(x,'Copy '+trx,function(b){RS.copyText(trx,b)},'btn-sm');var note=I(x,'Admin note','');n(x,'p','','small muted');var row=n(x,'div',null,'row');['approve','reject'].forEach(function(a){act(row,a,base+'/'+a,function(){return{id:q.id,admin_note:note.value}},triage,1)})})}
-  queue('Upgrade requests',d[0].requests.filter(function(z){return z.status==='PENDING'}),'upgrade-requests');
-  queue('Payments',(d[1].queue||[]),'payments');
+  function queue(title,items,base){var c=card(r,title);bg(c.querySelector('h2')||c,String(items.length),items.length?'warn':'ok');if(!items.length){n(c,'p','Nothing waiting.','hq-empty');return}
+    items.forEach(function(q){var x=n(c,'div',null,'hq-row hq-row-col');var top=n(x,'div',null,'row');n(top,'strong',(q.email||('User '+q.user_id))+' | '+(q.requested_plan||q.plan||q.plan_requested));bg(top,q.status||'PENDING','warn');var det=n(x,'span',[q.contact_handle,q.note,q.method,q.amount].filter(Boolean).join(' | '),'small muted');if(det.textContent==='')x.removeChild(det);var trx=q.transaction_id||q.trx_id;if(trx)B(x,'Copy '+trx,function(b){RS.copyText(trx,b)},'btn-sm');var note=I(x,'Admin note','');var row=n(x,'div',null,'row');['approve','reject'].forEach(function(a){act(row,cap(a),base+'/'+a,function(){return{id:q.id,admin_note:note.value}},triage,1)})})}
+  var pending=(d[0].requests||[]).filter(function(z){return z.status==='PENDING'});
+  var payQ=(d[1].queue||[]);
+  queue('Upgrade requests',pending,'upgrade-requests');
+  queue('Payments',payQ,'payments');
+  setTriage(payQ.length+pending.length);
   var c=card(r,'Provision user');var ed=n(c,'div',null,'stack-sm'),e=I(ed,'Email',''),fe=n(ed,'p','','small');var plan='FREE';P(c,PL,plan,function(v){plan=v});
   var o=n(c,'p','','small');o.style.overflowWrap='anywhere';
   B(c,'Provision',function(b){RS.note(fe,'');o.textContent='';e.removeAttribute('aria-invalid');if(!e.value.trim()){RS.note(fe,'Enter an email address to provision.');e.setAttribute('aria-invalid','true');e.focus();return}RS.busy(b,A('users/provision',{email:e.value.trim(),plan:plan}).then(function(m){o.textContent='OTP '+m.otp_code+' | '+m.magic_url},function(x){RS.note(fe,x.message);e.setAttribute('aria-invalid','true');e.focus()}))},'btn-primary');
-  var tc=card(r,'Create Free / Pro / Agency test accounts');n(tc,'p','Creates one test account per plan on your owner email domain and returns a one-time code or magic link for each. Change the password after first sign-in.','small muted');B(tc,'Create test accounts',function(b){RS.busy(b,A('users/provision-test-accounts',{}).then(function(d){var box=n(tc,'div',null,'stack-sm');box.textContent='';d.accounts.forEach(function(a){n(box,'p',a.email+' | '+a.plan+(a.error?' | '+a.error:''),'small wrap-any');if(a.otp_code)B(box,'Copy OTP '+a.otp_code,function(bb){RS.copyText(a.otp_code,bb)},'btn-sm');if(a.magic_url)B(box,'Copy magic link',function(bb){RS.copyText(a.magic_url,bb)},'btn-sm')})},fail))},'btn-primary');
+  var tc=card(r,'Create test accounts');n(tc,'p','Creates one test account per plan on the owner domain and returns a one-time code or magic link for each. Change the password after first sign-in.','small muted');B(tc,'Create test accounts',function(b){RS.busy(b,A('users/provision-test-accounts',{}).then(function(d){var box=n(tc,'div',null,'stack-sm');box.textContent='';d.accounts.forEach(function(a){n(box,'p',a.email+' | '+a.plan+(a.error?' | '+a.error:''),'small wrap-any');if(a.otp_code)B(box,'Copy OTP '+a.otp_code,function(bb){RS.copyText(a.otp_code,bb)},'btn-sm');if(a.magic_url)B(box,'Copy magic link',function(bb){RS.copyText(a.magic_url,bb)},'btn-sm')})},fail))},'btn-primary');
 },fail)}
 
-/* ---------------- Config ---------------- */
 function config(){
   A('config').then(function(d){
     var r=clear('#t-c');
-    pageHead(r,'Runtime config','Live switches and limits. Saving changes live server behaviour.',function(a){B(a,'Refresh',function(){config()})});
+    pageHead(r,'Runtime config','Live switches and limits. Saved changes apply on the next request.',function(a){B(a,'Refresh',function(){config()})});
     var groups=[
       ['Amounts and caps',[
-        ['FREE_DAILY_CAP','FREE leads per UTC day'],['FREE_MONTHLY_CAP','FREE monthly cap (0 = off)'],
-        ['FREE_BURST_LIMIT','FREE leads per rolling window (0 = off)'],['BURST_WINDOW_HOURS','Rolling window length in hours'],
-        ['PRO_MONTHLY_CAP','PRO leads per calendar month'],['PRO_BURST_LIMIT','PRO leads per rolling window (0 = off)'],
-        ['PRO_GOD_CAP','PRO GOD-TIER leads'],['AGENCY_GOD_CAP','AGENCY GOD-TIER leads'],
-        ['AGENCY_FAIR_USE_CAP','AGENCY monthly fair-use cap (0 = off)'],['DEFAULT_MAX_DEVICES','Default paired device slots'],
+        ['FREE_DAILY_CAP','Free leads per day'],['FREE_MONTHLY_CAP','Free monthly cap (0 = off)'],
+        ['FREE_BURST_LIMIT','Free leads per rolling window (0 = off)'],['BURST_WINDOW_HOURS','Rolling window length in hours'],
+        ['PRO_MONTHLY_CAP','Pro leads per calendar month'],['PRO_BURST_LIMIT','Pro leads per rolling window (0 = off)'],
+        ['PRO_GOD_CAP','Pro GOD tier leads'],['AGENCY_GOD_CAP','Agency GOD tier leads'],
+        ['AGENCY_FAIR_USE_CAP','Agency monthly fair use cap (0 = off)'],['DEFAULT_MAX_DEVICES','Default paired device slots'],
         ['REFERRAL_BONUS_UNLOCKS','Referral bonus unlocks'],['REFERRAL_CAP','Referral cap']
       ]],
       ['Prices and payment rails',[
-        ['PAYMENTS_ENABLED','Manual payment requests enabled'],['PRICE_PRO','PRO price label'],['PRICE_AGENCY','AGENCY price label'],
+        ['PAYMENTS_ENABLED','Manual payment requests'],['PRICE_PRO','Pro price label'],['PRICE_AGENCY','Agency price label'],
         ['PAY_BKASH_NUMBER','bKash number'],['PAY_NAGAD_NUMBER','Nagad number'],['PAY_USDT_ADDRESS','USDT address'],
-        ['PAY_USDT_NETWORK','USDT network'],['PAY_PAYONEER_EMAIL','Payoneer email'],['PAYMENT_INSTRUCTIONS','Payment instructions']
+        ['PAY_USDT_NETWORK','USDT network'],['PAYMENT_INSTRUCTIONS','Payment instructions']
       ]],
       ['Access and switches',[
-        ['PUBLIC_SIGNUP_ENABLED','Public signup enabled'],['MAINTENANCE_MODE','Maintenance mode'],
-        ['HUNT_OWNER_AGENCY_ENABLED','Owner hunt for AGENCY'],['EMAIL_AUTH_ENABLED','Email sign-in enabled']
+        ['PUBLIC_SIGNUP_ENABLED','Public signup'],['MAINTENANCE_MODE','Maintenance mode'],
+        ['HUNT_OWNER_AGENCY_ENABLED','Owner hunt for Agency'],['EMAIL_AUTH_ENABLED','Email sign in']
       ]],
       ['Messages and links',[
-        ['UPDATE_NOTICE','Update notice'],['SUPPORT_EMAIL','Support email'],['SOCIAL_IG_URL','Instagram URL'],
+        ['UPDATE_NOTICE','Update notice'],['SOCIAL_IG_URL','Instagram URL'],
         ['SOCIAL_X_URL','X URL'],['SOCIAL_TT_URL','TikTok URL'],['SOCIAL_YT_URL','YouTube URL']
       ]]
     ];
@@ -185,55 +213,71 @@ function config(){
     var allKeys=[];groups.forEach(function(g){g[1].forEach(function(x){allKeys.push(x[0])})});
     var state={};allKeys.forEach(function(k){state[k]={was:String(d.config[k]==null?'':d.config[k]),editor:null}});
     var wrap=card(r,'Settings');
-    n(wrap,'p','Limits set to 0 are not enforced. The V1.4 proposal (FREE 300 per month and 15 per rolling 12 hours, PRO 3,000 per month, AGENCY 200 GOD-TIER leads) is NOT active until you enter and save it here.','small muted');
-    var search=I(wrap,'Search settings by key or description','');search.className='input';
+    n(wrap,'p','Limits set to 0 are not enforced. Search by name or key, change a value, then save.','small muted');
+    var search=n(wrap,'input',null,'input');search.placeholder='Search settings';search.setAttribute('aria-label','Search settings by key or description');
     var container=n(wrap,'div',null,'stack');
     var saveRow=n(wrap,'div',null,'row');var status=n(saveRow,'span','','small muted');
     var save=B(saveRow,'Save changes',function(){var b={};allKeys.forEach(function(k){var st=state[k];if(st.editor){var v=st.editor();if(String(v)!==st.was)b[k]=v}});if(!Object.keys(b).length){RS.note(status,'No changes to save.');return}RS.busy(save,A('config',b).then(function(){RS.toast('Settings saved');RS.note(status,'Saved just now');config()},fail))},'btn-primary');
-    function draw(filter){container.textContent='';groups.forEach(function(g){var sec=n(container,'section',null,'card stack hq-setting-group');var shown=0;g[1].forEach(function(pair){var k=pair[0],help=pair[1];if(filter&&(k+' '+help).toLowerCase().indexOf(filter)<0)return;shown++;var st=state[k];var row=n(sec,'div',null,'stack-sm');var meta=(d.schema||[]).filter(function(x){return x.key===k})[0];if(boolKeys.indexOf(k)>-1){n(row,'span',k+' - '+help,'label');var cur=st.editor?st.editor():st.was;P(row,['on','off'],(cur==='true'||cur==='1')?'on':'off',function(x){st.editor=function(){return x==='on'?'true':'false'};RS.note(status,'Unsaved changes')})}else{var i=I(row,k+' - '+help,st.editor?st.editor():st.was);if(numKeys.indexOf(k)>-1)i.inputMode='numeric';(function(st,k,i,num){st.editor=function(){return num?+i.value:i.value};i.oninput=function(){RS.note(status,'Unsaved changes')}})(st,k,i,numKeys.indexOf(k)>-1)}if(meta)n(row,'span','Default '+JSON.stringify(meta.default)+' | allowed '+(Array.isArray(meta.allowed)?meta.allowed.join(' to '):meta.allowed)+(meta.requires_redeploy?' | redeploy needed':'')+(meta.owner_approval?' | owner approval required':''),'small muted')});if(!shown)sec.parentNode.removeChild(sec);else n(sec,'h3',g[0],'section-title')});if(!container.children.length)n(container,'p','No setting matches that search.','small muted')}
+    function draw(filter){container.textContent='';groups.forEach(function(g){var rows=[];g[1].forEach(function(pair){var k=pair[0],help=pair[1];if(filter&&(k+' '+help).toLowerCase().indexOf(filter)<0)return;var st=state[k];var row=n(null,'div',null,'hq-field');var meta=(d.schema||[]).filter(function(x){return x.key===k})[0];
+      if(boolKeys.indexOf(k)>-1){n(row,'span',help,'hq-field-label');var cur=st.editor?st.editor():st.was;P(row,['on','off'],(cur==='true'||cur==='1')?'on':'off',function(x){st.editor=function(){return x==='on'?'true':'false'};RS.note(status,'Unsaved changes')})}
+      else{var lab=n(row,'label',help,'hq-field-label');var i=n(row,'input',null,'input');i.id='cfg-'+k;lab.htmlFor=i.id;i.setAttribute('aria-label',help);i.value=st.editor?st.editor():st.was;if(numKeys.indexOf(k)>-1)i.inputMode='numeric';(function(st,i,num){st.editor=function(){return num?+i.value:i.value};i.oninput=function(){RS.note(status,'Unsaved changes')}})(st,i,numKeys.indexOf(k)>-1)}
+      var hint=k;if(meta){var dv=meta.default===''?'empty':JSON.stringify(meta.default);var al=Array.isArray(meta.allowed)?meta.allowed[0]+' to '+meta.allowed[1]:String(meta.allowed||'');hint+=' | Default '+dv+' | Allowed '+al+(meta.requires_redeploy?' | Redeploy needed':'')+(meta.owner_approval?' | Owner approval':'')}
+      n(row,'span',hint,'hq-field-hint');rows.push(row)});
+      if(rows.length){var sec=n(container,'div',null,'hq-setting-group');n(sec,'h3',g[0],'hq-section-title');rows.forEach(function(r){sec.appendChild(r)})}});
+      if(!container.children.length)n(container,'p','No setting matches that search.','hq-empty')}
     search.oninput=debounce(function(){draw(search.value.trim().toLowerCase())},120);draw('');
   },fail);
 }
 
-/* ---------------- Ops ---------------- */
 function ops(){var r=clear('#t-p');
   pageHead(r,'Operations','Branches, country packs, broadcast and QA cleanup.',function(a){B(a,'Refresh',function(){ops()})});
-  var br=card(r,'Branches');RS.api.get('/api/branches/summary').then(function(d){d.branches.forEach(function(b){var row=n(br,'div',null,'hq-row hq-row-col');n(row,'strong',b.name);var st,split=I(row,'Commission %',b.commission_split_pct),cap=I(row,'Monthly lead cap','');P(row,['active','paused','suspended'],'',function(v){st=v});act(row,'Update branch','branches/update',function(){var o={branch_id:b.branch_id,commission_split_pct:+split.value};if(st)o.status=st;if(cap.value)o.monthly_lead_cap=+cap.value;return o})})},function(){n(br,'p','Sign in to the workspace as a manager to list branches.','small muted')});
+  var br=card(r,'Branches');var brNote=n(br,'p','Loading branches...','hq-empty');
+  RS.api.get('/api/branches/summary').then(function(d){br.removeChild(brNote);if(!d.branches.length){n(br,'p','No branches yet.','hq-empty');return}
+    d.branches.forEach(function(b){var row=n(br,'div',null,'hq-row hq-row-col');var top=n(row,'div',null,'row');n(top,'strong',b.name);if(b.branch_id)n(top,'span',b.branch_id,'small muted');
+      var st,grid=n(row,'div',null,'hq-field-grid');var split=I(grid,'Commission %',b.commission_split_pct==null?'':b.commission_split_pct),cap=I(grid,'Monthly lead cap',b.monthly_lead_cap==null?'':b.monthly_lead_cap);
+      var ctl=n(grid,'div',null,'hq-field');n(ctl,'span','Status','hq-field-label');P(ctl,['active','paused','suspended'],'',function(v){st=v});
+      var acts=n(row,'div',null,'row');
+      act(acts,'Update branch','branches/update',function(){var o={branch_id:b.branch_id,commission_split_pct:+split.value};if(st)o.status=st;if(cap.value)o.monthly_lead_cap=+cap.value;return o},ops);
+    });
+  },function(){br.removeChild(brNote);n(br,'p','Sign in to the workspace as a manager to list branches.','hq-empty')});
   var pk=card(r,'Country packs');A('packs').then(function(d){
     n(pk,'p','Active packs: '+(d.active||0)+' | archived: '+(d.archived||0)+'. Archive is reversible and keeps the pack row and audit trail.','small muted');
     d.packs.forEach(function(p){var c=n(pk,'div',null,'hq-row hq-row-col');var top=n(c,'div',null,'row');n(top,'strong',p.slug+' | '+(p.name||''));bg(top,p.status,p.status==='active'?'ok':'');
       n(c,'p',[p.currency,p.dial_code,p.zone_count+' zones','coverage '+p.coverage_state,p.updated_at?'updated '+p.updated_at:''].filter(Boolean).join(' | '),'small muted');
       if(p.status==='draft'){n(c,'p','Draft: not served to workspaces until activated. ISO '+(p.iso||'unknown')+'.','small');B(c,'Activate '+p.slug,function(b){RS.confirmDialog({title:'Activate '+p.slug+'?',body:'The pack becomes available to allowed workspaces and CLI sessions.'}).then(function(y){if(y)RS.busy(b,A('packs/activate',{slug:p.slug}).then(function(){RS.toast('Pack activated');ops()},fail))})},'btn-primary')}
       else if(p.status==='archived'){n(c,'p','Archived '+(p.archived_at||'')+' by '+(p.archived_by||'')+': '+(p.archive_reason||''),'small');B(c,'Restore '+p.slug,function(b){RS.busy(b,A('packs/restore',{slug:p.slug}).then(function(){RS.toast('Pack restored');ops()},fail))},'btn-primary')}
-      else{var reason=I(c,'Archive reason (required)','');var row=n(c,'div',null,'row');B(row,'Archive '+p.slug,function(b){if(!reason.value.trim()){RS.toast('Enter a short reason before archiving.');reason.focus();return}A('packs/impact?slug='+encodeURIComponent(p.slug)).then(function(imp){RS.confirmDialog({title:'Archive '+p.slug+'?',body:'Reason: '+reason.value+'\nUsers with this pack allowed: '+imp.impact.users_with_pack_allowed+' (all-country users: '+imp.impact.users_with_all_countries+'). '+imp.impact.note+' You can restore it later.'}).then(function(y){if(!y)return;RS.busy(b,A('packs/archive',{slug:p.slug,reason:reason.value}).then(function(){RS.toast('Pack archived');ops()},fail))})},fail)});
-        var del=I(c,'Type the slug to confirm permanent delete','');B(row,'Permanently delete '+p.slug,function(b){if(del.value.trim()!==p.slug){RS.toast('Type '+p.slug+' in the field to confirm permanent delete, or use Archive.');return}RS.confirmDialog({title:'Permanently delete '+p.slug+'?',body:'This removes the row and cannot be undone. Archive is the safe option.'}).then(function(y){if(y)RS.busy(b,A('packs/delete',{slug:p.slug,confirm_slug:del.value.trim()}).then(function(){RS.toast('Pack deleted');ops()},fail))})},'btn-danger')}
+      else{var grid=n(c,'div',null,'hq-field-grid');var reason=I(grid,'Archive reason (required)','');var del=I(grid,'Type the slug to confirm permanent delete','');var row=n(c,'div',null,'row');
+        B(row,'Archive '+p.slug,function(b){if(!reason.value.trim()){RS.toast('Enter a short reason before archiving.');reason.focus();return}A('packs/impact?slug='+encodeURIComponent(p.slug)).then(function(imp){RS.confirmDialog({title:'Archive '+p.slug+'?',body:'Reason: '+reason.value+'\nUsers with this pack allowed: '+imp.impact.users_with_pack_allowed+' (all-country users: '+imp.impact.users_with_all_countries+'). '+imp.impact.note+' You can restore it later.'}).then(function(y){if(!y)return;RS.busy(b,A('packs/archive',{slug:p.slug,reason:reason.value}).then(function(){RS.toast('Pack archived');ops()},fail))})},fail)});
+        B(row,'Permanently delete '+p.slug,function(b){if(del.value.trim()!==p.slug){RS.toast('Type '+p.slug+' in the field to confirm permanent delete, or use Archive.');return}RS.confirmDialog({title:'Permanently delete '+p.slug+'?',body:'This removes the row and cannot be undone. Archive is the safe option.'}).then(function(y){if(y)RS.busy(b,A('packs/delete',{slug:p.slug,confirm_slug:del.value.trim()}).then(function(){RS.toast('Pack deleted');ops()},fail))})},'btn-danger')}
     });
     var t=I(pk,'Packs JSON array','',1);B(pk,'Upload packs',function(){var a;try{a=JSON.parse(t.value);if(!Array.isArray(a))throw 0}catch(e){return RS.toast('Paste a valid JSON array')}A('packs',{packs:a}).then(function(res){RS.toast('Saved '+res.packs+' packs as drafts. Review, then activate.');ops()},fail)});
   },fail);
-  var bc=card(r,'Discord broadcast'),m=I(bc,'Message','',1);act(bc,'Send broadcast','broadcast',function(){return{message:m.value}},null,1);act(card(r,'QA cleanup'),'Run QA cleanup','qa/cleanup',{},function(d){RS.toast('Removed '+JSON.stringify(d.removed))},1);
+  var bc=card(r,'Discord broadcast'),m=I(bc,'Message','',1);act(bc,'Send broadcast','broadcast',function(){return{message:m.value}},null,1);
+  act(card(r,'QA cleanup'),'Run QA cleanup','qa/cleanup',{},function(d){RS.toast('Removed '+JSON.stringify(d.removed))},1);
 }
 
-/* ---------------- Jobs ---------------- */
 function jobs(){
   var r=clear('#t-j');
   pageHead(r,'Jobs','Discovery and background jobs with their partitions and candidates.',function(a){B(a,'Refresh',function(){jobs()},'btn-primary')});
   var st='';
   var bar=n(r,'div',null,'row hq-toolbar');
   var list=n(r,'div',null,'stack');
-  P(bar,['','completed','failed','queued','running'],'',function(v){st=v;loadJobs()});
+  PG(bar,'Status',['','completed','failed','queued','running'],'',function(v){st=v;loadJobs()});
   function loadJobs(){
     var p=new URLSearchParams({limit:'50'});
     if(st)p.set('status',st);
     A('jobs?'+p).then(function(d){
       list.textContent='';
+      var box=card(list);
       if(!d.jobs.length){
-        var empty=card(list);
-        n(empty,'strong',st?'No jobs match this status filter.':'No jobs have been recorded yet.');
-        n(empty,'p',st?'Clear the filter to see every job.':'Jobs appear here after a workspace runs discovery. If you expected a job, check provider diagnostics before assuming the job did not run.','small muted');
-        if(st)B(empty,'Show all jobs',function(){st='';loadJobs()});
+        n(box,'strong',st?'No jobs match this status filter.':'No jobs have been recorded yet.');
+        n(box,'p',st?'Clear the filter to see every job.':'Jobs appear here after a workspace runs discovery. If you expected a job, check provider diagnostics before assuming the job did not run.','small muted');
+        if(st)B(box,'Show all jobs',function(){st='';loadJobs()});
+        return;
       }
+      var rows=n(box,'div',null,'hq-list');
       d.jobs.forEach(function(j){
-        var c=n(list,'div',null,'card hq-row hq-row-col hq-job');
+        var c=n(rows,'div',null,'hq-row hq-row-col hq-job');
         var top=n(c,'div',null,'row');n(top,'strong','#'+j.id+' | '+j.job_type);bg(top,j.status,j.status==='completed'?'ok':j.status==='failed'?'bad':'warn');n(top,'span','user '+j.user_id,'small muted');
         n(c,'p',[j.query,j.provider_used,'found '+((j.counts&&j.counts.found)||0),j.created_at].filter(Boolean).join(' | '),'small muted');
         if(j.error_summary)n(c,'p','Error: '+j.error_summary,'small');
@@ -241,14 +285,15 @@ function jobs(){
         B(c,'Inspect job',function(b){
           RS.busy(b,A('jobs/detail?id='+j.id).then(function(x){
             var s=clear('#sheet');
-            B(s,'Close',function(){s.classList.remove('is-open')});
-            n(s,'h2','Job #'+x.job.id);
-            n(s,'p',[x.job.job_type,x.job.status,x.job.query].filter(Boolean).join(' | '),'small');
+            var head=n(s,'div',null,'hq-drawer-head');n(head,'h2','Job #'+x.job.id);B(head,'Close',function(){s.classList.remove('is-open')},'btn-sm');
+            n(s,'p',[x.job.job_type,cap(String(x.job.status)),x.job.query].filter(Boolean).join(' | '),'small');
             n(s,'p','User '+x.job.user_id+' | provider '+(x.job.provider_used||'none'),'small muted');
             if(x.job.target_summary)n(s,'p','Target: '+x.job.target_summary.value+' per '+x.job.target_summary.scope+' | ceiling '+x.job.target_summary.max_intended+' | partitions '+x.job.target_summary.partitions,'small');
             if(x.job.error_summary)n(s,'p','Error: '+x.job.error_summary,'small');
-            (x.job.partitions||[]).forEach(function(pt){n(s,'p',[pt.partition_id,pt.state,'found '+pt.found,'candidates '+pt.candidates,pt.error].filter(Boolean).join(' | '),'small')});
-            (x.job.candidates||[]).forEach(function(c){n(s,'p',[c.business_name,c.website,c.audit_status,c.friction_score==null?'':c.friction_score].filter(Boolean).join(' | '),'small')});
+            var pn=n(s,'div',null,'hq-section');n(pn,'h3','Partitions','hq-section-title');
+            (x.job.partitions||[]).forEach(function(pt){n(pn,'p',[pt.partition_id,pt.state,'found '+pt.found,'candidates '+pt.candidates,pt.error].filter(Boolean).join(' | '),'small')});
+            var cn=n(s,'div',null,'hq-section');n(cn,'h3','Candidates','hq-section-title');
+            (x.job.candidates||[]).forEach(function(c){n(cn,'p',[c.business_name,c.website,c.audit_status,c.friction_score==null?'':c.friction_score].filter(Boolean).join(' | '),'small')});
             s.classList.add('is-open');
           },fail));
         });
@@ -333,16 +378,15 @@ function diag(){
   },fail);
 }
 
-/* ---------------- Devices ---------------- */
 function devices(){
   var r=clear('#t-e'),filter={status:''};
   pageHead(r,'Devices','Paired command line devices and sessions.',function(a){B(a,'Refresh',function(){devices()})});
   var top=card(r,'Devices and sessions');
   var note=n(top,'p','','small muted');
-  var bar=n(top,'div',null,'row');P(bar,['','active','revoked'],'',function(v){filter.status=v;load()});
-  var q=I(bar,'Search email or device','');q.className='input';
+  var bar=n(top,'div',null,'row hq-toolbar');PG(bar,'Status',['','active','revoked'],'',function(v){filter.status=v;load()});
+  var q=n(bar,'input',null,'input');q.placeholder='Search email or device';q.setAttribute('aria-label','Search devices by email or device name');
   q.oninput=debounce(load,250);
-  var list=n(r,'div',null,'stack');
+  var listCard=card(r);var list=n(listCard,'div',null,'hq-list');
   function load(){
     var p=new URLSearchParams({limit:'100'});
     if(filter.status)p.set('status',filter.status);
@@ -350,10 +394,10 @@ function devices(){
     A('devices?'+p).then(function(d){
       RS.note(note,'Active '+d.counts.active+' | revoked '+d.counts.revoked+' | pending codes '+d.counts.pending_device_codes+' | revoked session markers '+d.counts.revoked_session_markers+'. '+d.note);
       list.textContent='';
-      if(!d.devices.length){n(list,'p','No devices match these filters.','small muted');return}
+      if(!d.devices.length){n(list,'p','No devices match these filters.','hq-empty');return}
       d.devices.forEach(function(v){
-        var c=n(list,'div',null,'card hq-row hq-row-col');
-        var row=n(c,'div',null,'row');n(row,'strong',(v.email||('user '+v.user_id))+' | '+(v.device_name||'unnamed'));bg(row,v.revoked_at?'revoked':'active',v.revoked_at?'bad':'ok');
+        var c=n(list,'div',null,'hq-row hq-row-col');
+        var row=n(c,'div',null,'row');n(row,'strong',(v.email||('User '+v.user_id))+' | '+(v.device_name||'unnamed'));bg(row,v.revoked_at?'revoked':'active',v.revoked_at?'bad':'ok');
         n(c,'p',[v.plan,v.account_status,'last seen '+(v.last_seen_at||'-'),v.revoked_at?'revoked '+v.revoked_at:''].filter(Boolean).join(' | '),'small muted');
         n(c,'p','hash '+(v.device_hash||'-'),'small');
         if(!v.revoked_at)act(c,'Kick device','devices/kick',{device_hash:v.device_hash},load,1);
@@ -430,7 +474,7 @@ function usage(){
       if(!d.users.length){n(list,'p','No users yet.','small muted');return}
       d.users.forEach(function(u){
         var c=card(list);
-        var row=n(c,'div',null,'row');n(row,'strong',u.email);bg(row,u.plan,'rose');bg(row,u.matched===false?'MISMATCH':u.matched===true?'matched':'ledger unavailable',u.matched===false?'bad':u.matched===true?'ok':'warn');
+        var row=n(c,'div',null,'row');n(row,'strong',u.email);bg(row,u.plan,'');bg(row,u.matched===false?'MISMATCH':u.matched===true?'matched':'ledger unavailable',u.matched===false?'bad':u.matched===true?'ok':'warn');
         n(c,'p','Month counter '+u.counter_monthly+' vs ledger '+u.ledger_monthly+' (delta '+u.delta_monthly+') | Day counter '+u.counter_daily+' vs ledger '+u.ledger_daily+' (delta '+u.delta_daily+')','small');
         n(c,'p',['monthly cap '+(u.monthly_limit==null?'none':u.monthly_limit),'daily cap '+(u.daily_limit==null?'none':u.daily_limit),'burst '+(u.burst_limit==null?'off':u.burst_limit),'GOD '+u.god_used+'/'+(u.god_limit<0?'unlimited':u.god_limit)].join(' | '),'small muted');
       });
@@ -439,21 +483,21 @@ function usage(){
   load();
 }
 
-/* ---------------- Billing ---------------- */
 function billing(){
   var r=clear('#t-b');
   pageHead(r,'Billing','Prices, payment rails, payment records and upgrade requests.',function(a){B(a,'Refresh',function(){billing()})});
   A('billing').then(function(d){
     var top=card(r,'Billing and payments');
-    n(top,'p',['PRO price '+d.prices.PRO,'AGENCY price '+d.prices.AGENCY,'manual payments '+(d.payments_enabled?'on':'off'),'gateway '+d.gateway,'checkout URL '+(d.checkout_url_configured?'configured':'not set')].join(' | '),'small');
+    n(top,'p',['Pro price '+d.prices.PRO,'Agency price '+d.prices.AGENCY,'manual payments '+(d.payments_enabled?'on':'off'),'gateway '+d.gateway,'checkout URL '+(d.checkout_url_configured?'configured':'not set')].join(' | '),'small');
     n(top,'p',d.note,'small muted');
-    var rails=n(top,'div',null,'row');d.payment_rails.forEach(function(x){bg(rails,x.name+' '+(x.configured?'configured':'not configured'),x.configured?'ok':'warn')});
+    var rails=n(top,'div',null,'hq-list');
+    d.payment_rails.forEach(function(x){var row=n(rails,'div',null,'hq-present');n(row,'span',x.name);n(row,'code',x.configured?x.account:'Not configured yet');if(x.configured)B(row,'Copy',function(b){RS.copyText(x.account,b)},'btn-sm')});
     var pay=card(r,'Payments');
-    if(!d.payments.length)n(pay,'p','No payment records.','small muted');
-    d.payments.forEach(function(x){var box=n(pay,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));bg(row,x.status,x.status==='PAID'||x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.provider,x.trx_id,x.amount,x.plan_requested,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'){var acts=n(box,'div',null,'row');['approve','reject'].forEach(function(a){act(acts,a,'payments/'+a,function(){return{id:x.id}},billing,1)})}});
+    if(!d.payments.length)n(pay,'p','No payment records.','hq-empty');
+    d.payments.forEach(function(x){var box=n(pay,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('User '+x.user_id)));bg(row,x.status,x.status==='PAID'||x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.provider,x.trx_id,x.amount,x.plan_requested,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'){var acts=n(box,'div',null,'row');['approve','reject'].forEach(function(a){act(acts,cap(a),'payments/'+a,function(){return{id:x.id}},billing,1)})}});
     var req=card(r,'Upgrade requests');
-    if(!d.requests.length)n(req,'p','No upgrade requests.','small muted');
-    d.requests.forEach(function(x){var box=n(req,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('user '+x.user_id)));bg(row,x.status,x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.requested_plan||x.plan,x.method,x.transaction_id,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'||x.status==='REJECTED'){var acts=n(box,'div',null,'row');if(x.status==='PENDING')act(acts,'reject','upgrade-requests/reject',function(){return{id:x.id}},billing,1);act(acts,x.status==='REJECTED'?'Approve after reject':'approve','upgrade-requests/approve',function(){return{id:x.id}},billing,1)}});
+    if(!d.requests.length)n(req,'p','No upgrade requests.','hq-empty');
+    d.requests.forEach(function(x){var box=n(req,'div',null,'hq-row hq-row-col');var row=n(box,'div',null,'row');n(row,'strong','#'+x.id+' '+(x.email||('User '+x.user_id)));bg(row,x.status,x.status==='APPROVED'?'ok':'warn');n(box,'span',[x.requested_plan||x.plan,x.method,x.transaction_id,x.created_at].filter(Boolean).join(' | '),'small muted');if(x.status==='PENDING'||x.status==='REJECTED'){var acts=n(box,'div',null,'row');if(x.status==='PENDING')act(acts,'Reject','upgrade-requests/reject',function(){return{id:x.id}},billing,1);act(acts,x.status==='REJECTED'?'Approve after reject':'Approve','upgrade-requests/approve',function(){return{id:x.id}},billing,1)}});
   },fail);
 }
 
@@ -558,8 +602,8 @@ function features(){
 var V={u:users,t:triage,c:config,z:features,p:ops,j:jobs,r:rules,d:diag,e:devices,f:providers,y:taxonomy,q:usage,b:billing,s:security,x:dataops,o:function(){A('overview').then(overview,fail)}};
 function go(v){RS.note($('#err'),'');RS.tabs.select($('#nav'),v);if(V[v])V[v]()}
 RS.tabs($('#nav'),go);
-function locked(){document.querySelectorAll('#deck section').forEach(function(x){x.textContent=''});$('#deck').hidden=true;$('#gate').hidden=false;$('#pill').textContent='LOCKED';$('#pill').className='badge';$('#secret').value=''}
-function unlocked(){RS.note($('#err'),'');$('#gate').hidden=true;$('#deck').hidden=false;$('#pill').textContent='UNLOCKED';$('#pill').className='badge ok';go('o')}
+function locked(){document.querySelectorAll('#deck section').forEach(function(x){x.textContent=''});$('#deck').hidden=true;$('#gate').hidden=false;$('#pill').textContent='Locked';$('#pill').className='badge';$('#secret').value=''}
+function unlocked(){RS.note($('#err'),'');$('#gate').hidden=true;$('#deck').hidden=false;$('#pill').textContent='Unlocked';$('#pill').className='badge ok';go('o')}
 $('#gate').onsubmit=function(e){e.preventDefault();RS.note($('#err'),'');var pass=$('#secret').value;if(!pass&&!$('#code').value)return RS.note($('#err'),'Enter your owner password, authenticator code or admin secret.');RS.busy(e.target.querySelector('button'),RS.api.post('/api/admin/unlock',{secret:pass,password:pass,code:$('#code').value}).then(function(){$('#secret').value='';$('#code').value='';unlocked()},function(x){$('#secret').value='';$('#code').value='';fail(x)}))};
 $('#lock').onclick=function(){RS.api.post('/api/admin/lock',{}).then(locked,function(x){fail(x)})};
 A('config').then(function(){unlocked()},function(){locked()});

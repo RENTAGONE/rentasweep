@@ -1,3 +1,4 @@
+html, body { overflow-x: clip; }
 /* RentaSweep app styles. Consumes semantic tokens only (tokens.css). */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -81,7 +82,7 @@ button, input, textarea { font: inherit; color: inherit; }
 
 /* Panels, badges */
 .panel { background: var(--c-panel); border: 1px solid var(--b-subtle); border-radius: var(--r-lg); padding: var(--s-5); }
-.panel-flush { padding: 0; overflow: hidden; }
+.panel-flush { padding: 0; overflow: hidden; min-width: 0; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--b-subtle); flex-wrap: wrap; }
 .divider { border: 0; border-top: 1px solid var(--b-subtle); margin: 0; }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 600; border: 1px solid var(--st-neutral-bd); background: var(--st-neutral-bg); color: var(--st-neutral-fg); white-space: nowrap; }
@@ -139,7 +140,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* Tables / lists */
-.table-wrap { overflow-x: auto; max-width: 100%; }
+.table-wrap { overflow-x: auto; max-width: 100%; position: relative; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-table); }
 .tbl th { text-align: left; font-size: var(--fs-small); font-weight: 650; color: var(--t-muted); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--b-default); white-space: nowrap; background: var(--c-panel); position: sticky; top: 0; z-index: 1; }
 .tbl td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--b-subtle); vertical-align: middle; }
@@ -186,6 +187,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-table); 
 .menu-btn { display: none; }
 .content-wrap { display: flex; flex: 1; min-height: 0; }
 .page { flex: 1 1 auto; min-width: 0; max-width: var(--content-max); width: 100%; margin: 0 auto; padding: var(--s-6); display: flex; flex-direction: column; gap: var(--s-5); }
+.page > * { min-width: 0; }
 .page-head { display: flex; justify-content: space-between; gap: var(--s-4); align-items: flex-end; flex-wrap: wrap; }
 .page-head p { color: var(--t-secondary); margin-top: var(--s-1); max-width: 70ch; }
 .side-panel { width: var(--drawer-w); flex: none; position: sticky; top: var(--topbar-h); height: calc(100dvh - var(--topbar-h)); }
