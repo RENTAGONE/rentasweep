@@ -81,7 +81,7 @@ const env = {
   DISCORD_WEBHOOK: "",
   CHECKOUT_URL: "",
   PAYMENT_INSTRUCTIONS: "Development mode. Submit any TRX ID to test approval.",
-  DOWNLOAD_BASE: "https://github.com/RENTAGONE/rentasweep-releases/releases/latest/download",
+  DOWNLOAD_BASE: "https://github.com/RENTAGONE/rentasweep/archive/refs/heads/main.tar.gz",
   UPDATE_NOTICE: "",
   GATEWAY: "lemonsqueezy",
   PRICE_PRO: "$29/mo",
