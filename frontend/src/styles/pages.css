@@ -450,8 +450,9 @@ html.theme-swap .card {
 .site .pub-foot-in { max-width: 1200px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr); gap: 40px; }
 .site .foot-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .site .foot-brand p { max-width: 38ch; line-height: 1.55; }
-.site .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr); gap: 24px; }
-.site .foot-col a { overflow-wrap: anywhere; }
+.site .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.site .foot-support { margin-top: 10px; }
+.site .foot-support a { overflow-wrap: anywhere; }
 .site .foot-col { display: flex; flex-direction: column; gap: 8px; }
 .site .foot-col h3 { font-size: .7rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--t-muted); margin-bottom: 2px; }
 .site .foot-col a { color: var(--t-secondary); text-decoration: none; font-size: .9rem; width: fit-content; }

@@ -178,6 +178,7 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
           <div className="foot-brand">
             <span className="brand brand-foot"><BrandMark size={30} /><span className="brand-words"><span className="brand-word">RentaSweep</span><span className="brand-by">BY RENTAGONE</span></span></span>
             <p className="small secondary">Find businesses with weak websites, audit the public page, and keep every lead and follow-up in one workspace.</p>
+            <p className="small secondary foot-support">Support: <a href={`mailto:${supportEmail}`}>{supportEmail}</a></p>
           </div>
           <div className="foot-cols">
             <div className="foot-col">
@@ -201,10 +202,6 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
               <Link to="/terms">Terms</Link>
               <Link to="/refund">Refunds</Link>
               <Link to="/cookies">Cookies</Link>
-            </div>
-            <div className="foot-col">
-              <h3>Support</h3>
-              <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
             </div>
           </div>
         </div>
