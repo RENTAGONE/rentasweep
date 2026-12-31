@@ -20,8 +20,8 @@
  */
 
 // CLI auto-update identity. Update both values together with the packaged bundle.
-const CLI_BUILD_ID = "2026-12-31.2";
-const CLI_BUNDLE_SHA256 = "499df38e02200afad8071ccee578c9b25630447bca89f710956cbdeb917ff593";
+const CLI_BUILD_ID = "2026-12-31.3";
+const CLI_BUNDLE_SHA256 = "82ed4a6a8be9e1f55926e8c90c346731a64d96de9a349b14b21c9080a808fba1";
 const PLANS = ["FREE", "PRO", "AGENCY", "OWNER"];
 const FREE_DAILY = 15;
 const PRO_MONTHLY = 1500;
@@ -30,6 +30,7 @@ const SESSION_WINDOW_SECONDS = 900;
 const RUNTIME_KEY = "runtime_config_json";
 const RUNTIME_DEFAULTS = {
   PUBLIC_SIGNUP_ENABLED: true,
+  TRIAL_DAYS: 7,
   PAYMENTS_ENABLED: false,
   MAINTENANCE_MODE: false,
   HUNT_OWNER_AGENCY_ENABLED: false,
@@ -70,7 +71,7 @@ const RUNTIME_BOOL_KEYS = [
 ];
 const RUNTIME_INT_KEYS = [
   "FREE_DAILY_CAP", "FREE_WINDOW_HOURS", "PRO_MONTHLY_CAP", "PRO_GOD_CAP", "AGENCY_GOD_CAP",
-  "DEFAULT_MAX_DEVICES", "REFERRAL_BONUS_UNLOCKS", "REFERRAL_CAP",
+  "DEFAULT_MAX_DEVICES", "REFERRAL_BONUS_UNLOCKS", "REFERRAL_CAP", "TRIAL_DAYS",
   "FREE_MONTHLY_CAP", "FREE_BURST_LIMIT", "PRO_BURST_LIMIT", "BURST_WINDOW_HOURS",
   "AGENCY_FAIR_USE_CAP",
 ];
@@ -85,6 +86,7 @@ const RUNTIME_INT_LIMITS = {
   DEFAULT_MAX_DEVICES: [1, 50],
   REFERRAL_BONUS_UNLOCKS: [0, 10000],
   REFERRAL_CAP: [0, 1000],
+  TRIAL_DAYS: [0, 90],
   FREE_MONTHLY_CAP: [0, 1000000],
   FREE_BURST_LIMIT: [0, 100000],
   PRO_BURST_LIMIT: [0, 100000],
@@ -117,6 +119,7 @@ const RUNTIME_KEY_META = {
   PAY_PAYONEER_EMAIL: { category: "Prices and payment rails", label: "Payoneer email", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   PAYMENT_INSTRUCTIONS: { category: "Prices and payment rails", label: "Payment instructions", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   PUBLIC_SIGNUP_ENABLED: { category: "Access and switches", label: "Public signup enabled", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
+  TRIAL_DAYS: { category: "Access and switches", label: "New account PRO trial days (0 = off)", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   MAINTENANCE_MODE: { category: "Access and switches", label: "Maintenance mode", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
   HUNT_OWNER_AGENCY_ENABLED: { category: "Access and switches", label: "Owner hunt for AGENCY", requires_redeploy: false, safe_in_staging: true, owner_approval: false },
   EMAIL_AUTH_ENABLED: { category: "Access and switches", label: "Email sign-in enabled", requires_redeploy: false, safe_in_staging: true, owner_approval: true },
@@ -673,7 +676,7 @@ async function deviceAuthUser(env, request) {
   if (!deviceId || !token) return null;
   const device = await env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(deviceId).first();
   if (!device || device.revoked_at) return null;
-  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(device.user_id).first();
+  const user = await applyTrialExpiry(env, await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(device.user_id).first());
   if (!user || isAccountBlocked(user)) return null;
   const secret = cleanSecret(device.device_secret) || cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return null;
@@ -719,7 +722,7 @@ async function promoteOwnerEmail(env, cfg, user) {
   if (!user || !isOwnerEmail(env, cfg, user.email)) return user;
   if (normalPlan(user.plan) === "OWNER") return user;
   try {
-    await env.DB.prepare("UPDATE users SET plan = 'OWNER', role = 'owner' WHERE id = ?").bind(user.id).run();
+    await env.DB.prepare("UPDATE users SET plan = 'OWNER', role = 'owner', trial_ends_at = NULL WHERE id = ?").bind(user.id).run();
     return { ...user, plan: "OWNER", role: "owner" };
   } catch (err) {
     return user;
@@ -1220,15 +1223,36 @@ function topTierOneZones(packs, limit = 5) {
 
 // ---------------------------------------------------------------- users
 
+// New self-serve accounts start on a short PRO trial. When the end time passes
+// the plan drops to FREE on the next request that loads the user. OWNER, FREE
+// and manually upgraded accounts are never touched.
+const TRIAL_MAX_DAYS = 90;
+function trialEndIso(trialDays, now = Date.now()) {
+  const days = Math.max(0, Math.min(TRIAL_MAX_DAYS, intOrZero(trialDays)));
+  if (!days) return null;
+  return new Date(now + days * 86400000).toISOString();
+}
+async function applyTrialExpiry(env, user) {
+  if (!user) return user;
+  const plan = normalPlan(user.plan);
+  if (plan === "FREE" || plan === "OWNER") return user;
+  const ends = Date.parse(String(user.trial_ends_at || ""));
+  if (!Number.isFinite(ends) || ends > Date.now()) return user;
+  try {
+    await env.DB.prepare("UPDATE users SET plan = 'FREE' WHERE id = ? AND plan = ?").bind(user.id, plan).run();
+  } catch (err) {}
+  return { ...user, plan: "FREE" };
+}
+
 async function findUser(env, email, licenseKey) {
   const mail = String(email || "").trim().toLowerCase();
+  let user = null;
   if (mail) {
-    return env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(mail).first();
+    user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(mail).first();
+  } else if (licenseKey) {
+    user = await env.DB.prepare("SELECT * FROM users WHERE license_key = ?").bind(licenseKey).first();
   }
-  if (licenseKey) {
-    return env.DB.prepare("SELECT * FROM users WHERE license_key = ?").bind(licenseKey).first();
-  }
-  return null;
+  return applyTrialExpiry(env, user);
 }
 
 function quotaFor(plan, user, cfg) {
@@ -5207,7 +5231,7 @@ async function provisionUser(env, email, plan, maxDevices, cfg) {
     }
   } else {
     await env.DB.prepare(
-      "UPDATE users SET plan = ?, max_devices = ?, status = 'active', disabled = 0 WHERE id = ?"
+      "UPDATE users SET plan = ?, max_devices = ?, status = 'active', disabled = 0, trial_ends_at = NULL WHERE id = ?"
     ).bind(normalPlanValue, devices, user.id).run();
     user = await findUser(env, mail);
   }
@@ -5292,7 +5316,7 @@ async function handleAuthVerify(env, request) {
     const row = await env.DB.prepare("SELECT user_id, email FROM auth_tokens WHERE magic_hash = ? AND used_at IS NULL").bind(hashed).first();
     if (row) {
       if (row.email) user = await findUser(env, row.email);
-      else if (row.user_id) user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.user_id).first();
+      else if (row.user_id) user = await applyTrialExpiry(env, await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.user_id).first());
     }
   }
   if (!user || isAccountSuspended(user)) {
@@ -5313,7 +5337,7 @@ async function handleAuthVerify(env, request) {
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const cookie = await sessionCookieFor(secret, user);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-  const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan) }), { status: 200, headers });
+  const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan), trial_ends_at: user.trial_ends_at || null }), { status: 200, headers });
   response.headers.set("set-cookie", cookie);
   return response;
 }
@@ -5449,6 +5473,7 @@ async function handleAuthSignup(env, request) {
       existing: true,
       email,
       plan: normalPlan(user.plan),
+      trial_ends_at: user.trial_ends_at || null,
       message: "Account already exists. Sign in with your 6 digit code or magic link.",
     });
   }
@@ -5467,15 +5492,18 @@ async function handleAuthSignup(env, request) {
     } catch (err) {}
   }
   const defaultDevices = Math.max(1, Math.min(50, intOrZero(cfg.DEFAULT_MAX_DEVICES) || RUNTIME_DEFAULTS.DEFAULT_MAX_DEVICES));
-  const signupPlan = isOwnerEmail(env, cfg, email) ? "OWNER" : "FREE";
-  const signupRole = signupPlan === "OWNER" ? "owner" : "member";
+  const signupIsOwner = isOwnerEmail(env, cfg, email);
+  const trialDays = signupIsOwner ? 0 : Math.max(0, Math.min(TRIAL_MAX_DAYS, intOrZero(cfg.TRIAL_DAYS)));
+  const signupPlan = signupIsOwner ? "OWNER" : (trialDays > 0 ? "PRO" : "FREE");
+  const signupTrialEndsAt = trialDays > 0 ? trialEndIso(trialDays) : null;
+  const signupRole = signupIsOwner ? "owner" : "member";
   for (let attempt = 0; attempt < 5 && !user; attempt += 1) {
     try {
       await env.DB.prepare(
-        "INSERT INTO users (email, name, plan, role, max_devices, token_version, status, license_key, referral_code, referred_by, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, 1, 'pending', ?, ?, ?, ?)"
+        "INSERT INTO users (email, name, plan, role, max_devices, token_version, status, license_key, referral_code, referred_by, trial_ends_at, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, 1, 'pending', ?, ?, ?, ?, ?)"
       ).bind(
-        email, name, signupPlan, signupRole, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, nowIso()
+        email, name, signupPlan, signupRole, defaultDevices, freshLicenseKey(), "RS-REF-" + randomHex(2).toUpperCase(), referredBy, signupTrialEndsAt, nowIso()
       ).run();
     } catch (err) {}
     user = await findUser(env, email);
@@ -5499,7 +5527,9 @@ async function handleAuthSignup(env, request) {
     verification_required: true,
     email: user.email,
     name: user.name || "",
-    plan: "FREE",
+    plan: signupPlan,
+    trial_days: trialDays,
+    trial_ends_at: signupTrialEndsAt,
     redirect: "/verify",
     message: "Check your email for a code or magic link to verify the account.",
   });
@@ -5626,6 +5656,7 @@ async function handleAuthMe(env, request) {
     ok: true,
     email: user.email,
     plan: plan,
+    trial_ends_at: user.trial_ends_at || null,
     role: user.role || "member",
     status: String(user.status || "active"),
     branch_id: intOrZero(user.branch_id) || null,
@@ -5781,7 +5812,7 @@ async function handleDevicePoll(env, request) {
     return json({ ok: true, status: "pending" });
   }
   const cfg = await runtimeConfig(env);
-  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.approved_user_id).first();
+  const user = await applyTrialExpiry(env, await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.approved_user_id).first());
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "user not found" }, 404);
   if (isAccountBlocked(user)) {
     return json({ ok: false, code: "SESSION_MISSING", message: "account not verified or suspended" }, 403);
@@ -5878,7 +5909,7 @@ async function mintLicense(env, user, plan) {
     randomHex(4).toUpperCase() +
     "-" +
     randomHex(4).toUpperCase();
-  await env.DB.prepare("UPDATE users SET plan = ?, license_key = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE users SET plan = ?, license_key = ?, trial_ends_at = NULL WHERE id = ?")
     .bind(plan, key, user.id)
     .run();
   return key;
@@ -6047,7 +6078,7 @@ async function runDueScheduledJobs(env, ctx) {
   const due = (await env.DB.prepare("SELECT * FROM scheduled_jobs WHERE status = 'active' AND next_run_at <= ? ORDER BY next_run_at LIMIT 10").bind(nowIso()).all()).results || [];
   const out = [];
   for (const schedule of due) {
-    const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(schedule.user_id).first();
+    const user = await applyTrialExpiry(env, await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(schedule.user_id).first());
     let status = "skipped";
     let jobId = null;
     let error = "";
@@ -6324,7 +6355,7 @@ async function handleAuthOwnerLogin(env, request) {
   const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const cookie = await sessionCookieFor(secret, user);
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-  const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan) }), { status: 200, headers });
+  const response = new Response(JSON.stringify({ ok: true, email: user.email, plan: normalPlan(user.plan), trial_ends_at: user.trial_ends_at || null }), { status: 200, headers });
   response.headers.set("set-cookie", cookie);
   return response;
 }
@@ -6850,6 +6881,8 @@ async function handleAdmin(env, request, action) {
       const value = String(payload.plan || "").trim().toUpperCase();
       if (!PLANS.includes(value)) return json({ ok: false, code: "INVALID_INPUT", error: "plan must be FREE, PRO, AGENCY or OWNER" }, 400);
       setCol("plan", value);
+      updates.push("trial_ends_at = NULL");
+      changed.push("trial_ends_at");
     }
     if (has("role")) {
       const value = String(payload.role || "").trim().slice(0, 40);
@@ -7123,7 +7156,7 @@ async function handleAdmin(env, request, action) {
       : targetEmail ? await findUser(env, targetEmail) : null;
     if (!target) return json({ ok: false, code: "NOT_FOUND", error: "user not found" }, 404);
     if (normalPlan(target.plan) === "OWNER") return json({ ok: false, code: "OWNER_PROTECTED", error: "The owner account plan cannot be changed from here." }, 403);
-    await env.DB.prepare("UPDATE users SET plan = 'FREE' WHERE id = ?").bind(target.id).run();
+    await env.DB.prepare("UPDATE users SET plan = 'FREE', trial_ends_at = NULL WHERE id = ?").bind(target.id).run();
     await logAdminEvent(env, "admin_users_cancel_plan", "moved " + target.email + " to FREE", "users/cancel-plan", { from: normalPlan(target.plan) }, target.id, "admin:" + ip);
     await notifyDiscord(env, "Plan cancelled from HQ: " + target.email + " -> FREE");
     return json({ ok: true, id: target.id, email: target.email, plan: "FREE" });
@@ -7176,7 +7209,7 @@ async function handleAdmin(env, request, action) {
     const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(req.user_id).first();
     if (!user) return json({ ok: false, error: "user not found" }, 404);
     const note = String(payload.admin_note || "").slice(0, 500);
-    await env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(normalPlan(req.requested_plan || req.plan), user.id).run();
+    await env.DB.prepare("UPDATE users SET plan = ?, trial_ends_at = NULL WHERE id = ?").bind(normalPlan(req.requested_plan || req.plan), user.id).run();
     await env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id).run();
     if (req.transaction_id) {
       await env.DB.prepare("UPDATE payments SET status = 'APPROVED', reviewed_at = ?, note = ? WHERE user_id = ? AND transaction_id = ? AND status = 'PENDING'").bind(nowIso(), note, user.id, String(req.transaction_id)).run();
@@ -7648,7 +7681,7 @@ async function handleAdmin(env, request, action) {
     if (decision === "APPROVED") {
       const plan = normalPlan(req.requested_plan || req.plan || "PRO");
       await env.DB.batch([
-        env.DB.prepare("UPDATE users SET plan = ? WHERE id = ?").bind(plan, req.user_id),
+        env.DB.prepare("UPDATE users SET plan = ?, trial_ends_at = NULL WHERE id = ?").bind(plan, req.user_id),
         env.DB.prepare("UPDATE upgrade_requests SET status = 'APPROVED', reviewed_at = ?, admin_note = ? WHERE id = ?").bind(nowIso(), note, id),
       ]);
       await logAdminEvent(env, "admin_upgrades_resolve", "approved upgrade " + id, "upgrades/resolve", { id, plan, admin_note: note }, req.user_id, "admin:" + ip);
@@ -7779,6 +7812,7 @@ async function sessionUserDetailed(env, request) {
     const revoked = await env.DB.prepare("SELECT nonce FROM sessions WHERE nonce = ?").bind("revoked_session:" + (await sha256Hex(provided))).first();
     if (revoked) return { code: "TOKEN_ROTATED", user: null };
   } catch (err) {}
+  user = await applyTrialExpiry(env, user);
   if (isAccountSuspended(user)) return { code: "ACCOUNT_SUSPENDED", user };
   if (isAccountUnverified(user)) return { code: "ACCOUNT_PENDING", user };
   return { code: "", user };
@@ -9631,7 +9665,7 @@ let schemaReadyPromise = null;
 let schemaReadyDb = null;
 
 const SCHEMA_STATEMENTS = [
-  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', owner_password_hash TEXT, owner_totp_secret TEXT, owner_totp_enabled INTEGER NOT NULL DEFAULT 0, owner_totp_last_step INTEGER, owner_auth_updated_at TEXT, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', owner_password_hash TEXT, owner_totp_secret TEXT, owner_totp_enabled INTEGER NOT NULL DEFAULT 0, owner_totp_last_step INTEGER, owner_auth_updated_at TEXT, trial_ends_at TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, device_secret TEXT, revoked_at TEXT)",
   "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', tags_json TEXT DEFAULT '[]', audit_history_json TEXT DEFAULT '[]', proof_removed_at TEXT, proof_expires_at TEXT, synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
@@ -9755,6 +9789,7 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE users ADD COLUMN custom_monthly_limit INTEGER",
   "ALTER TABLE users ADD COLUMN custom_god_limit INTEGER",
   "ALTER TABLE users ADD COLUMN feature_overrides_json TEXT DEFAULT '{}'",
+  "ALTER TABLE users ADD COLUMN trial_ends_at TEXT",
   "ALTER TABLE users ADD COLUMN payout_hold INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE users ADD COLUMN commission_pct REAL",
   "ALTER TABLE users ADD COLUMN admin_notes TEXT DEFAULT ''",
@@ -9774,6 +9809,7 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE users ADD COLUMN owner_totp_enabled INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE users ADD COLUMN owner_totp_last_step INTEGER",
   "ALTER TABLE users ADD COLUMN owner_auth_updated_at TEXT",
+  "ALTER TABLE users ADD COLUMN trial_ends_at TEXT",
   "ALTER TABLE leads ADD COLUMN proof_removed_at TEXT",
   "ALTER TABLE leads ADD COLUMN proof_expires_at TEXT",
 ];

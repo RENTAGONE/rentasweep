@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS users (
   owner_totp_enabled INTEGER NOT NULL DEFAULT 0,
   owner_totp_last_step INTEGER,
   owner_auth_updated_at TEXT,
+  trial_ends_at TEXT,
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);

@@ -160,6 +160,7 @@ export interface Me {
   ok: boolean;
   email: string;
   plan?: string;
+  trial_ends_at?: string | null;
   role?: string;
   status?: string;
   branch_id?: number | null;

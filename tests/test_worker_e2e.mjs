@@ -1411,13 +1411,14 @@ async function cookieFor(email) {
     });
     const signupData = await signupRes.json();
     const signupSetCookie = String(signupRes.headers.get("set-cookie") || "");
+    const signupTrialMs = signupData.trial_ends_at ? Date.parse(signupData.trial_ends_at) - Date.now() : 0;
     check(
-      "POST /api/auth/signup creates a pending FREE user, sends verification, and sets no session cookie",
-      signupRes.status === 200 && signupData.ok === true && signupData.created === true && signupData.verification_required === true && signupData.plan === "FREE" && signupData.redirect === "/verify" && !signupSetCookie.includes("rs_session="),
+      "POST /api/auth/signup starts a 7-day PRO trial, sends verification, and sets no session cookie",
+      signupRes.status === 200 && signupData.ok === true && signupData.created === true && signupData.verification_required === true && signupData.plan === "PRO" && signupData.trial_days === 7 && signupTrialMs > 6.9 * 86400000 && signupTrialMs < 7.1 * 86400000 && signupData.redirect === "/verify" && !signupSetCookie.includes("rs_session="),
       JSON.stringify({ data: signupData, cookie: signupSetCookie })
     );
     const signupRow = db.prepare("SELECT * FROM users WHERE email = ?").get(signupEmail);
-    check("signup row stored as pending FREE", Boolean(signupRow) && signupRow.plan === "FREE" && signupRow.status === "pending", JSON.stringify(signupRow && { status: signupRow.status, plan: signupRow.plan }));
+    check("signup row stored as pending PRO trial with an end time", Boolean(signupRow) && signupRow.plan === "PRO" && signupRow.status === "pending" && signupRow.trial_ends_at === signupData.trial_ends_at, JSON.stringify(signupRow && { status: signupRow.status, plan: signupRow.plan, trial_ends_at: signupRow.trial_ends_at }));
     const pendingCookie = await __test.sessionCookieFor(SECRET, signupRow);
     const pendingMe = await request(env, "/api/auth/me", { headers: { cookie: pendingCookie.split(";")[0] } });
     const pendingMeData = await pendingMe.json();
@@ -1441,6 +1442,12 @@ async function cookieFor(email) {
     const meRes = await request(env, "/api/auth/me?email=" + encodeURIComponent(signupEmail), { headers: { cookie: signupCookie.split(";")[0] } });
     const meData = await meRes.json();
     check("verified signup cookie authenticates /api/auth/me", meRes.status === 200 && meData.ok === true && meData.email === signupEmail, JSON.stringify(meData).slice(0, 140));
+    check("auth/me reports the active PRO trial and its end time", meData.plan === "PRO" && meData.capabilities.plan === "PRO" && meData.trial_ends_at === signupData.trial_ends_at, JSON.stringify({ plan: meData.plan, trial_ends_at: meData.trial_ends_at }).slice(0, 160));
+    db.prepare("UPDATE users SET trial_ends_at = ? WHERE email = ?").run(new Date(Date.now() - 60000).toISOString(), signupEmail);
+    const expiredRes = await request(env, "/api/auth/me", { headers: { cookie: signupCookie.split(";")[0] } });
+    const expiredData = await expiredRes.json();
+    const expiredRow = db.prepare("SELECT plan, trial_ends_at FROM users WHERE email = ?").get(signupEmail);
+    check("an ended PRO trial drops the account to FREE on the next request", expiredRes.status === 200 && expiredData.plan === "FREE" && expiredData.capabilities.plan === "FREE" && expiredRow.plan === "FREE" && expiredData.trial_ends_at === expiredRow.trial_ends_at, JSON.stringify({ plan: expiredData.plan, row: expiredRow }).slice(0, 200));
     let meOkCount = 0;
     for (let i = 0; i < 12; i += 1) {
       const probe = await request(env, "/api/auth/me", { headers: { cookie: signupCookie.split(";")[0], "cf-connecting-ip": "198.51.100.77" } });
@@ -1541,7 +1548,7 @@ async function cookieFor(email) {
     body: { device_code: startData.device_code },
   });
   const pollData = await pollRes.json();
-  check("approved device wakes the CLI poll", pollRes.status === 200 && pollData.status === "approved" && pollData.email === oneEmail && pollData.plan === "FREE", JSON.stringify(pollData));
+  check("approved device wakes the CLI poll", pollRes.status === 200 && pollData.status === "approved" && pollData.email === oneEmail && pollData.plan === "PRO", JSON.stringify(pollData));
 }
 
 {

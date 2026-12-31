@@ -17,7 +17,7 @@ The CLI checks `/api/cli/version` on start. When the server has a newer build, t
 
 Force one with `--compact` or `--wide`. Linux terminals between 65 and 83 columns use the compact layout so nothing wraps.
 
-Menus take arrow keys and Enter. In the compact layout every menu row also has a number key, `0` is Custom Area Worldwide (and "Type my own area" inside a country pack), and `/` starts a filter. On desktop, just type to filter. The wizard niche needs at least one letter. Batch size offers 10, 25, 50 and a custom value from 1 to 100.
+Menus take arrow keys and Enter. In the compact layout every menu row also has a number key, `0` is Custom Area Worldwide (and "Type my own area" is the first row inside a country pack), and `/` starts a filter. On desktop, just type to filter. The wizard niche needs at least one letter. Batch size offers 10, 25, 50 and a custom value from 1 to 100.
 
 ## Demo
 

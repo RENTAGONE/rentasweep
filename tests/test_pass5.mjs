@@ -292,9 +292,9 @@ let mobileLeadId = 0;
     email: signupEmail, name: "P5 Signup", plan: "OWNER", role: "owner", is_admin: true, feature_overrides: { export: true },
   }, null));
   const body = await res.json();
-  const row = db.prepare("SELECT plan, role, status, feature_overrides_json FROM users WHERE email = ?").get(signupEmail);
-  check("signup ignores plan and role fields in the request", res.status === 200 && body.ok === true && row && row.plan === "FREE" && row.role === "member" && row.status === "pending", JSON.stringify({ status: res.status, row, body }).slice(0, 300));
-  check("signup grants no owner access", !body.plan || body.plan === "FREE");
+  const row = db.prepare("SELECT plan, role, status, feature_overrides_json, trial_ends_at FROM users WHERE email = ?").get(signupEmail);
+  check("signup ignores plan and role fields in the request", res.status === 200 && body.ok === true && row && row.plan === "PRO" && row.role === "member" && row.status === "pending" && Boolean(row.trial_ends_at), JSON.stringify({ status: res.status, row, body }).slice(0, 300));
+  check("signup grants no owner access", body.plan === "PRO" && row.plan !== "OWNER");
   const ownerEmail = "p5owner@staging.rentasweep.invalid";
   addUser(ownerEmail, "OWNER", "member");
   const ownerCookie = await cookieFor(ownerEmail);

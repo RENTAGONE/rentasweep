@@ -126,7 +126,7 @@ function inspect(id){A('users/detail?id='+id).then(function(d){var u=d.user,s=cl
 s.textContent='';
 var head=n(s,'div',null,'hq-drawer-head');n(head,'h2',u.email);B(head,'Close',function(){s.classList.remove('is-open')},'btn-sm');
 var tags=n(s,'div',null,'row');bg(tags,u.plan,u.plan==='OWNER'?'ok':'');bg(tags,u.status,(String(u.status).toLowerCase()==='active')?'ok':'warn');if(u.role)bg(tags,u.role);
-n(s,'p','User #'+u.id+(u.created_at?' | joined '+u.created_at:'')+(u.last_login_at?' | last login '+u.last_login_at:''),'small muted');
+n(s,'p','User #'+u.id+(u.created_at?' | joined '+u.created_at:'')+(u.last_login_at?' | last login '+u.last_login_at:'')+(u.trial_ends_at?' | trial ends '+u.trial_ends_at:''),'small muted');
 
 var secStatus=n(s,'div',null,'hq-section');n(secStatus,'h3','Account status','hq-section-title');
 P(secStatus,['ACTIVE','HOLD','SUSPENDED'],String(u.status).toUpperCase(),function(v){var p=v==='ACTIVE'?A('users/unsuspend',em):v==='HOLD'?A('users/update',{id:id,status:'hold'}):RS.confirmDialog({title:'Suspend '+u.email+'?',body:'The account is blocked from signed requests until you unsuspend it.'}).then(function(y){return y&&A('users/suspend',em)});p.then(again,function(e){fail(e);again()})});
@@ -134,7 +134,7 @@ P(secStatus,['ACTIVE','HOLD','SUSPENDED'],String(u.status).toUpperCase(),functio
 var secPlan=n(s,'div',null,'hq-section');n(secPlan,'h3','Plan and limits','hq-section-title');
 if(u.plan!=='OWNER')act(secPlan,'Cancel plan (move to Free)','users/cancel-plan',{id:id},again,1);
 var patch={id:id};
-n(secPlan,'span','Plan','hq-field-label');P(secPlan,PL,u.plan,function(v){patch.plan=v});
+n(secPlan,'span','Plan','hq-field-label');P(secPlan,PL,u.plan,function(v){patch.plan=v});if(u.trial_ends_at)n(secPlan,'p','Trial end: '+u.trial_ends_at+'. The plan drops to FREE after this time unless you set a plan here.','small muted');
 var role=I(secPlan,'Role',u.role);
 var grid=n(secPlan,'div',null,'hq-field-grid');var nums={};
 ['custom_daily_limit','custom_monthly_limit','custom_god_limit','max_devices','bonus_unlocks','god_bonus','commission_pct'].forEach(function(k){

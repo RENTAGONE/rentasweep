@@ -161,12 +161,13 @@ def run_wizard(app):
             if pack is not None:
                 ui.rule("2 OF 5 // ZONE")
                 zones = pack.get("zones") or []
-                opts = [Option("%2d %s" % (int(z.get("number", i + 1) or i + 1), z.get("name", "")), z,
-                               hint=str(z.get("tier", ""))) for i, z in enumerate(zones)]
-                opts.append(Option("Type my own area in " + geo.pack_label(pack), "custom", CUSTOM_HOTKEY,
-                                   "city, district or lat,lng"))
-                choice = ui.menu("Pick a district in " + geo.pack_label(pack), opts, filterable=True, default=0,
-                                 hint="Pick a zone, or type [0] for your own area")
+                opts = [Option("Type my own area in " + geo.pack_label(pack), "custom", CUSTOM_HOTKEY,
+                               "city, district or lat,lng")]
+                opts += [Option("%2d %s" % (int(z.get("number", i + 1) or i + 1), z.get("name", "")), z,
+                                hint=str(z.get("tier", ""))) for i, z in enumerate(zones)]
+                choice = ui.menu("Pick a district in " + geo.pack_label(pack), opts, filterable=True,
+                                 default=1 if len(opts) > 1 else 0,
+                                 hint="[0] type your own area, or pick a zone")
                 if choice is None:
                     step = 1
                     continue

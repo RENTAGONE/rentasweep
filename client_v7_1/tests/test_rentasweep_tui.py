@@ -425,6 +425,23 @@ class WizardTests(unittest.TestCase):
         self.assertTrue(place["coords"])
         self.assertEqual(geo.geocode_custom("New York", [pack])["name"], "New York")
 
+    def test_custom_zone_option_is_first_in_zone_menu(self):
+        from rentasweep_tui.wizard import run_wizard
+        pack = geo.find_pack(PACKS, "us_general")
+        app = self.app(packs=[pack])
+        seen = []
+        answers = [Option("USA", pack), None, None]
+
+        def fake_menu(label, opts, **kwargs):
+            if label.startswith("Pick a district"):
+                seen.extend(opts)
+                return None
+            return answers.pop(0) if answers else None
+
+        app.ui.menu = fake_menu
+        run_wizard(app)
+        self.assertTrue(seen and seen[0].value == "custom" and seen[0].hotkey == "0")
+
     def test_custom_area_resolves_through_saved_place(self):
         from rentasweep_tui.wizard import _resolve_custom
         with tempfile.TemporaryDirectory() as tmp:

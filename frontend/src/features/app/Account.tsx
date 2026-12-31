@@ -79,6 +79,7 @@ export function Plan() {
       <h2 id="pl-h">Plan and usage</h2>
       <dl className="dl">
         <dt>Plan</dt><dd><span className="badge">{caps.plan || "Unknown"}</span></dd>
+        {me?.trial_ends_at && caps.plan === "PRO" ? (<><dt>Trial ends</dt><dd>{formatDate(me.trial_ends_at)}</dd></>) : null}
         <dt>Audit allowance</dt><dd className="num">{quota.text}</dd>
         {me?.quota_reset_at ? (<><dt>Resets</dt><dd>{formatDate(me.quota_reset_at)}</dd></>) : null}
         {usage && usage.monthly_limit != null ? (<><dt>This month</dt><dd className="num">{usage.monthly_used ?? 0} of {usage.monthly_limit} new leads</dd></>) : null}
