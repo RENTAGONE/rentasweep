@@ -142,7 +142,10 @@ function PairBlock() {
                 </div>
                 <strong className="mono" style={{ fontSize: "1.8rem", letterSpacing: "0.08em" }}>{pair.user_code}</strong>
                 {pairState !== "paired" && pairState !== "expired" ? (
-                  <div className="row"><code className="wrap-any">{command}</code><CopyButton text={command} label="Copy command" /></div>
+                  <>
+                    <div className="row"><code className="wrap-any">{command}</code><CopyButton text={command} label="Copy command" /></div>
+                    <p className="small muted">Default server: <code>https://rentasweep.re-edge.workers.dev</code>. Older CLI versions may need <code>--api https://rentasweep.re-edge.workers.dev</code>.</p>
+                  </>
                 ) : null}
                 <p className="small secondary wrap-any">{message}</p>
                 {pair.expires_at && pairState !== "paired" ? <p className="small muted">Expires at {new Date(pair.expires_at).toLocaleTimeString()}.</p> : null}
@@ -185,7 +188,7 @@ function AfterLoginBlock() {
         <span className="small muted">Run a plan sent from the website</span>
         <div className="row"><code className="wrap-any">rentasweep handoff run</code><CopyButton text="rentasweep handoff run" label="Copy command" /></div>
       </div>
-      <p className="small muted">Signed requests use the device receipt saved by <code>rentasweep login</code>. If you also use <code>--hmac-secret</code>, pass the secret given with your account. Read the <Link to="/docs">setup guide</Link> for every command.</p>
+      <p className="small muted">Pairing saves the device receipt and its own signing secret in a private account file. Every signed request uses them automatically. Read the <Link to="/docs">setup guide</Link> for every command.</p>
     </section>
   );
 }

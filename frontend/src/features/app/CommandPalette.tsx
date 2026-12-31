@@ -3,7 +3,7 @@ import { useRouter } from "../../router.tsx";
 import { Dialog } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import type { IconName } from "../../ui/Icon.tsx";
-import { readTheme, saveTheme } from "../../lib/theme.ts";
+import { readTheme, switchTheme } from "../../lib/theme.ts";
 
 interface Item {
   id: string;
@@ -45,9 +45,8 @@ export function CommandPalette({ open, onClose, onNavigate }: { open: boolean; o
       id: "theme", label: "Switch theme", hint: "Abyss (dark) or Pearl (light)", icon: "sun",
       keywords: "theme dark light abyss pearl appearance",
       run: () => {
-        saveTheme(readTheme() === "dark" ? "light" : "dark");
         onClose();
-        window.dispatchEvent(new CustomEvent("rs-theme-change"));
+        switchTheme(readTheme() === "dark" ? "light" : "dark");
       },
     });
     nav.push({

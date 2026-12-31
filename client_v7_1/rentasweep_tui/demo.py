@@ -181,7 +181,7 @@ class DemoApi:
         self.polls += 1
         if self.polls < self.approve_after:
             return {"ok": True, "status": "pending"}
-        return {"ok": True, "status": "approved", "device_token": secrets.token_hex(32), "email": DEMO_EMAIL, "plan": "PRO"}
+        return {"ok": True, "status": "approved", "device_token": secrets.token_hex(32), "device_secret": self.secret, "device_id": "d3m0" + "0" * 28, "email": DEMO_EMAIL, "plan": "PRO"}
 
     def _session(self, body, query):
         if not canon.verify(canon.sign_body(body, self.secret), body.get("signature", "")):

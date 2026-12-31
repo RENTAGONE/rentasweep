@@ -9,7 +9,7 @@ Service: RentaSweep, including the public website, web workspace, command line c
 
 RentaSweep is operated by [OWNER TO SUPPLY: full legal name of the operator], an individual or entity established in [OWNER TO SUPPLY: country], with a lawful service address for legal notices at [OWNER TO SUPPLY: address, if required]. RentaSweep is a product name. It is not a separate legal person unless a legal entity is formed and identified here.
 
-Privacy contact: [OWNER TO SUPPLY: monitored privacy email address]. The product currently shows `support@rentasweep.com` as its support address; the owner must confirm this mailbox is monitored before publication.
+Privacy contact: [OWNER TO SUPPLY: monitored privacy email address]. The product currently shows `rentasweep.app@gmail.com` as its support address; the owner must confirm this mailbox is monitored before publication.
 Legal notices: [OWNER TO SUPPLY: address or email route for legal notices].
 Data protection officer: [OWNER TO CONFIRM: no DPO has been appointed; appoint one if required by applicable law, and add contact details here].
 Representative: [OWNER TO CONFIRM: whether a local representative is required in any market, and details if so].

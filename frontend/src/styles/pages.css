@@ -314,18 +314,27 @@ html.theme-swap .card {
 
 /* Full-screen mobile menu. Remove the header blur while open so the fixed panel
    is positioned to the viewport, not to the blurred header box. */
-.site.menu-open .pub-head { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--c-canvas); }
+.site.menu-open .pub-head { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--c-canvas); z-index: 70; }
 .site .pub-main section[id], .site .pub-main [id] { scroll-margin-top: 86px; }
+/* Full-screen menu with its own top bar. It never depends on the sticky header,
+   so a scrolled page cannot leave a gap above the panel or hide the close button. */
 .site .pub-mobile-nav {
-  position: fixed; inset: 66px 0 0 0; z-index: 45; overflow-y: auto;
+  position: fixed; inset: 0; z-index: 45; overflow-y: auto;
   background:
     radial-gradient(640px 320px at 90% 0%, color-mix(in srgb, var(--brand-rose) 20%, transparent), transparent 70%),
     var(--c-canvas);
   border-top: 1px solid var(--b-subtle);
-  padding: 22px 20px calc(28px + env(safe-area-inset-bottom));
+  padding: 0 20px calc(28px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 6px;
   animation: siteMenuIn .22s var(--ease);
 }
+.site .site-m-top {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 66px; margin: 0 -20px; padding: 0 20px;
+  background: var(--c-canvas); border-bottom: 1px solid var(--b-subtle);
+}
+.site .site-m-top .btn-icon { width: 44px; height: 44px; }
 @keyframes siteMenuIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 .site .pub-mobile-nav a.site-m-link {
   display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 14px;

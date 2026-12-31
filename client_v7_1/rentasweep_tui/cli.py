@@ -30,7 +30,7 @@ HINTS = {
     "SESSION_MISSING": "Run rentasweep login to pair this device again.",
     "SESSION_EXPIRED": "Run rentasweep login to pair this device again.",
     "TOKEN_ROTATED": "Your session was rotated. Run rentasweep login.",
-    "INVALID_CODE": "The signature was refused. Check the HMAC secret.",
+    "INVALID_CODE": "The signature was refused. Run rentasweep login to pair this device again.",
     "NONCE_REPLAY": "A request was replayed. Try again.",
     "TIER_LOCKED": "Your plan limit was reached. Nothing will loop.",
     "ACCOUNT_ON_HOLD": "Account is temporarily on hold. Contact support.",
@@ -39,7 +39,7 @@ HINTS = {
     "NOT_FOUND": "The route or record was not found.",
     "BRANCH_FORBIDDEN": "This member is outside the branch.",
     "INTERNAL": "The server failed. Try again shortly.",
-    "NETWORK": "Could not reach the server. Check the API URL and your connection.",
+    "NETWORK": "Could not reach the server. Check your connection.",
 }
 RE_PAIR = session.RE_PAIR_CODES
 
@@ -89,7 +89,7 @@ def _common(parser, suppress):
     f = argparse.SUPPRESS if suppress else False
     parser.add_argument("--api", default=d, help="API base URL")
     parser.add_argument("--account", default=d, help="account file path")
-    parser.add_argument("--hmac-secret", dest="hmac_secret", default=d, help="shared HMAC secret")
+    parser.add_argument("--hmac-secret", dest="hmac_secret", default=d, help=argparse.SUPPRESS)
     parser.add_argument("--serp-key", dest="serp_key", default=d, help="SERP provider key for discovery")
     parser.add_argument("--json", action="store_true", default=f, help="print one JSON object and nothing else")
     parser.add_argument("--compact", action="store_true", default=f, help="force the Termux layout")
@@ -244,16 +244,8 @@ def connect(app):
         app.base_url = settings.resolve_base_url(getattr(app.args, "api", None), app.env, app.config, app.account)
     except ValueError as err:
         return str(err)
-    if not app.base_url and app.ui.can_prompt:
-        entered = app.ui.ask("API URL", "", validate=lambda v: None if settings.valid_url(v) else "Start with http:// or https://")
-        app.base_url = settings.valid_url(entered)
-        if app.base_url:
-            cfg = settings.read_json(app.config_path)
-            cfg["backend_url"] = app.base_url
-            cfg.setdefault("schema_version", 8)
-            settings.atomic_write_json(app.config_path, cfg, 0o600)
     if not app.base_url:
-        return "No API URL. Pass --api or set RENTASWEEP_API_URL."
+        app.base_url = settings.DEFAULT_API_URL
     app.api = Api(app.base_url, on_brand=lambda b: setattr(app.ui, "brand", b[:40]))
     return None
 
@@ -277,10 +269,13 @@ def pair(app, code=None):
             on_tick=lambda n, m: update("Waiting for approval %ds" % int(time.time() - t0)))
     app.email = approved.get("email", "")
     app.plan = str(approved.get("plan", "")).upper()
+    device_secret = str(approved.get("device_secret") or "")
     if not app.demo:
-        settings.save_account(app.account_path, app.email, app.plan, app.device_id,
-                              approved.get("device_token", ""), app.base_url)
+        settings.save_account(app.account_path, app.email, app.plan, approved.get("device_id") or app.device_id,
+                              approved.get("device_token", ""), app.base_url, device_secret)
         app.account = settings.load_account(app.account_path)
+        app.device_id = app.account.get("device_id") or app.device_id
+        app.secret = settings.account_secret(app.account) or device_secret
     app.newly_paired = True
     ui.good("Paired as %s (%s)" % (app.email, app.plan))
     return approved
@@ -294,19 +289,11 @@ def ensure_secret(app):
     if app.demo:
         app.secret = demo.DEMO_SECRET
         return True
-    app.secret = settings.resolve_secret(getattr(app.args, "hmac_secret", None), app.env, app.config)
-    if app.secret:
-        return True
-    if not app.ui.can_prompt:
-        return False
-    app.ui.info("The HMAC secret was not found in the flag, environment or config.")
-    entered = settings.clean_secret(app.ui.ask("HMAC secret (hidden)", "", secret=True))
-    if len(entered) < 16:
-        return False
-    app.secret = entered
-    if app.ui.ask_confirm("Save it to the config file with mode 0600?", False):
-        settings.save_secret_to_config(app.config_path, entered)
-    return True
+    # Pairing issues one signing secret per device and stores it in the 0600
+    # account file. The old shared secret stays as an optional fallback.
+    app.secret = settings.account_secret(app.account) or settings.resolve_secret(
+        getattr(app.args, "hmac_secret", None), app.env, app.config)
+    return bool(app.secret)
 
 
 def ensure_ready(app, need_session=True):
@@ -332,7 +319,7 @@ def ensure_ready(app, need_session=True):
     if not need_session:
         return 0
     if not ensure_secret(app):
-        return fail(app, "No usable HMAC secret. Set RENTASWEEP_HMAC_SECRET, pass --hmac-secret or add session_hmac_secret to the config.")
+        return fail(app, "No device signing secret. Run rentasweep login to pair this device.")
     for attempt in range(2):
         try:
             payload, _ = session.fetch_session(app.api, app.email, app.device_id, app.secret)
@@ -419,7 +406,7 @@ def run_scan(app, params):
     auditor = (lambda url: demo.demo_audit(url, 0.02 if app.auto else 0.18)) if app.demo else audit_site
     ui = app.ui
     ui.rule("SCANNING")
-    engine = Engine(app.api, app.email, app.secret, app.store, provider, auditor, ui, sleep=app.sleep)
+    engine = Engine(app.api, app.email, app.secret, app.store, provider, auditor, ui, sleep=app.sleep, device_id=app.device_id)
     try:
         stats = engine.run(params)
     except KeyboardInterrupt:
@@ -647,7 +634,7 @@ def cmd_plan(app):
     if not getattr(app.args, "json", False):
         app.ui.header(app.header_info())
         app.ui.rule("PLAN RUN")
-    engine = Engine(app.api, app.email, app.secret, app.store, provider, auditor, app.ui, sleep=app.sleep)
+    engine = Engine(app.api, app.email, app.secret, app.store, provider, auditor, app.ui, sleep=app.sleep, device_id=app.device_id)
     totals = {"scanned": 0, "synced": 0, "skipped_dnc": 0, "god_tier": 0, "duplicates": 0}
     results = []
     error = None
@@ -717,7 +704,7 @@ def run_server_discovery(app, params=None):
     if not payload.get("countries") and (not payload.get("location") or not payload.get("category")):
         return fail(app, "Server discovery needs --niche with --country/--zone/--place, or --countries with --niches.", 2)
     try:
-        data = ingest.start_server_discovery(app.api, app.email, app.secret, payload)
+        data = ingest.start_server_discovery(app.api, app.email, app.secret, payload, device_id=app.device_id)
     except ApiError as err:
         return fail(app, err)
     job = data.get("job") or {}
@@ -747,7 +734,7 @@ def run_server_discovery(app, params=None):
     synced = {"synced": 0, "skipped_dnc": 0, "god_tier": 0}
     if leads:
         try:
-            synced = ingest.sync_leads(app.api, app.email, app.secret, leads, sleep=app.sleep)
+            synced = ingest.sync_leads(app.api, app.email, app.secret, leads, sleep=app.sleep, device_id=app.device_id)
         except ApiError as err:
             return fail(app, err)
     result = {"ok": True, "shared_pipeline": True, "job": job, "candidates": len(candidates), "synced": synced.get("synced", 0),
@@ -969,7 +956,7 @@ def cmd_config(app):
         app.ui.say("%-18s %s" % (key, safe[key]))
     app.ui.info("Config file: %s" % path)
     if changes:
-        app.ui.good("Saved. Secrets cannot be set here; use --hmac-secret or the environment.")
+        app.ui.good("Saved.")
     return 0
 
 
@@ -984,11 +971,11 @@ def cmd_jobs(app):
                 return fail(app, "jobs --action needs --id", 2)
             data = ingest.job_action(app.api, app.email, app.secret, int(app.args.id), action,
                                      partition_ids=getattr(app.args, "partitions", None),
-                                     max_units=getattr(app.args, "max_units", None))
+                                     max_units=getattr(app.args, "max_units", None), device_id=app.device_id)
         elif getattr(app.args, "id", None):
-            data = ingest.fetch_job(app.api, app.email, app.secret, int(app.args.id))
+            data = ingest.fetch_job(app.api, app.email, app.secret, int(app.args.id), device_id=app.device_id)
         else:
-            data = ingest.fetch_jobs(app.api, app.email, app.secret, limit=max(1, min(int(getattr(app.args, "limit", 10) or 10), 20)))
+            data = ingest.fetch_jobs(app.api, app.email, app.secret, limit=max(1, min(int(getattr(app.args, "limit", 10) or 10), 20)), device_id=app.device_id)
     except ApiError as err:
         return fail(app, err)
     if getattr(app.args, "json", False):
@@ -1093,7 +1080,7 @@ def cmd_sync(app):
         return 0
     try:
         with app.ui.spinner("Syncing %d leads" % len(pending)):
-            result = ingest.sync_leads(app.api, app.email, app.secret, pending, sleep=app.sleep)
+            result = ingest.sync_leads(app.api, app.email, app.secret, pending, sleep=app.sleep, device_id=app.device_id)
     except ApiError as err:
         return fail(app, err)
     sent = {id(x) for x in pending}
@@ -1113,7 +1100,8 @@ def cmd_leads(app):
     try:
         data = ingest.fetch_leads(app.api, app.email, app.secret, limit=min(int(app.args.limit or 50), 200),
                                   track=getattr(app.args, "track", None), status=getattr(app.args, "status", None),
-                                  zone=getattr(app.args, "zone", None), q=getattr(app.args, "query_text", None))
+                                  zone=getattr(app.args, "zone", None), q=getattr(app.args, "query_text", None),
+                                  device_id=app.device_id)
     except ApiError as err:
         return fail(app, err)
     if getattr(app.args, "json", False):
@@ -1147,11 +1135,13 @@ def remote_dnc(app):
         base = settings.resolve_base_url(getattr(app.args, "api", None), app.env, app.config, app.account)
     except ValueError:
         return None
-    secret = settings.resolve_secret(getattr(app.args, "hmac_secret", None), app.env, app.config)
+    secret = settings.account_secret(app.account) or settings.resolve_secret(
+        getattr(app.args, "hmac_secret", None), app.env, app.config)
     email = str(app.account.get("email") or "")
+    device_id = str(app.account.get("device_id") or "")
     if not (base and secret and email):
         return None
-    return Api(base), email, secret
+    return Api(base), email, secret, device_id
 
 
 def cmd_dnc(app):
@@ -1160,9 +1150,9 @@ def cmd_dnc(app):
     if app.args.action == "list":
         synced = False
         if remote:
-            api, email, secret = remote
+            api, email, secret, device_id = remote
             try:
-                data = ingest.fetch_dnc(api, email, secret)
+                data = ingest.fetch_dnc(api, email, secret, device_id=device_id)
                 for entry in data.get("entries") or []:
                     before = (len(store.dnc_domains), len(store.dnc_phones))
                     store.add_dnc(entry.get("normalized_domain"), entry.get("phone"))
@@ -1189,9 +1179,9 @@ def cmd_dnc(app):
     store.save()
     pushed = False
     if remote:
-        api, email, secret = remote
+        api, email, secret, device_id = remote
         try:
-            ingest.push_dnc(api, email, secret, app.args.domain, app.args.phone)
+            ingest.push_dnc(api, email, secret, app.args.domain, app.args.phone, device_id=device_id)
             pushed = True
         except ApiError as err:
             if not getattr(app.args, "json", False):
@@ -1214,7 +1204,7 @@ def cmd_export(app):
     rows, offset = [], 0
     try:
         while offset < 1000:
-            data = ingest.fetch_leads(app.api, app.email, app.secret, limit=100, offset=offset)
+            data = ingest.fetch_leads(app.api, app.email, app.secret, limit=100, offset=offset, device_id=app.device_id)
             batch = data.get("leads") or []
             rows.extend(r for r in batch if not r.get("locked"))
             offset += 100
@@ -1294,8 +1284,12 @@ def cmd_doctor(app):
             add("API URL present and reachable", reachable, "%s v%s %dms" % (data.get("service", "?"), data.get("version", "?"), app.api.last_ms or 0))
         except ApiError as err:
             add("API URL present and reachable", False, str(err))
-    secret = settings.resolve_secret(getattr(app.args, "hmac_secret", None), app.env, app.config) if not app.demo else demo.DEMO_SECRET
-    add("HMAC secret present and 16+ characters", len(secret) >= 16, "found" if secret else "missing")
+    if app.demo:
+        secret = demo.DEMO_SECRET
+    else:
+        secret = settings.account_secret(app.account) or settings.resolve_secret(
+            getattr(app.args, "hmac_secret", None), app.env, app.config)
+    add("Device signing secret present and 16+ characters", len(secret) >= 16, "found" if secret else "missing")
     account = app.account
     if app.demo:
         add("Account file valid with mode 0600", True, "demo mode keeps the account in memory")
@@ -1312,14 +1306,14 @@ def cmd_doctor(app):
         except ApiError as err:
             add("Signed POST /api/session round trip", False, str(err))
         try:
-            ingest.fetch_leads(app.api, email, secret, limit=1)
-            ingest.fetch_dnc(app.api, email, secret)
+            ingest.fetch_leads(app.api, email, secret, limit=1, device_id=device_id)
+            ingest.fetch_dnc(app.api, email, secret, device_id=device_id)
             add("Signed GET /api/leads and /api/dnc round trip", True, "ok")
         except ApiError as err:
             add("Signed GET /api/leads and /api/dnc round trip", False, str(err))
     else:
-        add("Signed POST /api/session round trip", False, "needs API, secret and a paired account")
-        add("Signed GET /api/leads and /api/dnc round trip", False, "needs API, secret and a paired account")
+        add("Signed POST /api/session round trip", False, "needs a paired account with its device secret")
+        add("Signed GET /api/leads and /api/dnc round trip", False, "needs a paired account with its device secret")
     out = Path(app.env.get("RENTASWEEP_OUT") or "out")
     try:
         out.mkdir(parents=True, exist_ok=True)

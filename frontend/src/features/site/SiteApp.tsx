@@ -95,7 +95,7 @@ function Docs() {
         <p>Install Python 3.9 or newer first. The installer creates <code>%LOCALAPPDATA%\RentaSweep</code> and adds <code>rentasweep</code> and <code>rentagone</code> commands to your user PATH.</p>
         <h2 id="pair-your-device">Pair your device</h2>
         <p>Run <code>rentasweep login</code>. Open the approval link it prints, or use the <Link to="/device">device page</Link>, and enter the code from your terminal.</p>
-        <p>Signing API calls also needs the HMAC secret that came with your account. Pass it with <code>--hmac-secret</code>, set <code>RENTASWEEP_HMAC_SECRET</code>, or enter it when the tool asks.</p>
+        <p>Pairing gives this device its own signing secret. The tool saves it in a private account file with mode 0600 and signs every request with it, so there is no shared secret to set by hand. The default server is <code>https://rentasweep.re-edge.workers.dev</code>. Use <code>--api</code> or <code>RENTASWEEP_API_URL</code> only for a different server.</p>
         <h2 id="run-a-sweep">Run a sweep</h2>
         <p><code>rentasweep sweep --place "Banani" --niche "dentist" --limit 10 --free --yes</code></p>
         <p>Use <code>--country</code> and <code>--zone</code> with a pack from your session, or <code>--place</code> with coordinates such as <code>"23.79,90.40"</code>. Without <code>--serp-key</code>, the tool uses Free Mode.</p>
@@ -103,7 +103,7 @@ function Docs() {
         <p><code>rentasweep sync</code></p>
         <p>Queued leads are sent in batches of up to 100. The command exits with an error if the server rejects the batch.</p>
         <h2 id="check-your-session-and-leads">Check your session and leads</h2>
-        <p><code>rentasweep status</code> shows your plan and allowance. <code>rentasweep leads --limit 20</code> lists synced leads. <code>rentasweep --doctor</code> checks the API, secret, account and export folder.</p>
+        <p><code>rentasweep status</code> shows your plan and allowance. <code>rentasweep leads --limit 20</code> lists synced leads. <code>rentasweep --doctor</code> checks the API, the paired device secret, the account and the export folder.</p>
         <h2 id="export">Export</h2>
         <p><code>rentasweep export --format xlsx</code> writes a spreadsheet to the current folder. CSV and JSON are also supported with <code>--format csv</code> or <code>--format json</code>.</p>
         <h2 id="do-not-contact">Do Not Contact</h2>
@@ -111,7 +111,7 @@ function Docs() {
         <h2 id="update">Update</h2>
         <p>Run the install command again. It replaces the program in <code>~/.rentasweep</code>. Your account file and settings stay where you run the tool, so an update does not erase them.</p>
         <h2 id="troubleshooting">Troubleshooting</h2>
-        <p>If a signed request fails, check that the HMAC secret matches the one given with your account and that your clock is correct. If pairing fails, run <code>rentasweep logout</code> and pair again. For account help, open the Account page in your workspace.</p>
+        <p>If a signed request fails, run <code>rentasweep logout</code> and pair again with <code>rentasweep login</code>. Check that your clock is correct. For account help, open the Account page in your workspace.</p>
         </article>
         <aside className="doc-toc" aria-label="On this page">
           <span className="eyebrow">On this page</span>

@@ -672,13 +672,44 @@ async function deviceAuthUser(env, request) {
   if (!device || device.revoked_at) return null;
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(device.user_id).first();
   if (!user || isAccountBlocked(user)) return null;
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  const secret = cleanSecret(device.device_secret) || cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   if (!secret) return null;
   const version = intOrZero(user.token_version) || 1;
   const expected = await hmacHex(secret, user.id + ":" + deviceId + ":" + version);
   if (!timingSafeEqual(expected, token)) return null;
   try { await env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE device_hash = ?").bind(nowIso(), deviceId).run(); } catch (err) {}
   return { user, device };
+}
+
+// Per-device signing secret. The Worker issues one 32-byte hex secret per
+// paired device and stores it on the device row. Signed CLI requests are
+// checked with that secret, so a paired CLI never needs a shared server key.
+// The global SESSION_HMAC_SECRET stays as an optional fallback for devices
+// paired before this change and for internal or admin callers.
+async function deviceSecretFor(env, deviceId) {
+  const id = String(deviceId || "").trim();
+  if (!id) return "";
+  try {
+    const device = await env.DB.prepare("SELECT device_secret, revoked_at FROM devices WHERE device_hash = ?").bind(id).first();
+    if (!device || device.revoked_at) return "";
+    return cleanSecret(device.device_secret);
+  } catch (err) {
+    return "";
+  }
+}
+
+async function signingSecretFor(env, request, source) {
+  let deviceId = "";
+  try { deviceId = String(request.headers.get("x-device-id") || "").trim(); } catch (err) { deviceId = ""; }
+  if (!deviceId && source) {
+    if (typeof source.get === "function") deviceId = String(source.get("device_id") || "").trim();
+    else deviceId = String(source.device_id || "").trim();
+  }
+  if (deviceId) {
+    const perDevice = await deviceSecretFor(env, deviceId);
+    if (perDevice) return perDevice;
+  }
+  return cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
 }
 
 async function promoteOwnerEmail(env, cfg, user) {
@@ -1640,16 +1671,16 @@ async function ensureUser(env, payload, cfg) {
 // ---------------------------------------------------------------- sessions
 
 async function handleSession(env, ctx, request) {
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  if (!secret) {
-    return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
-  }
   const cfg = await runtimeConfig(env);
   let payload;
   try {
     payload = await request.json();
   } catch (err) {
     return json({ ok: false, error: "invalid json" }, 400);
+  }
+  const secret = await signingSecretFor(env, request, payload);
+  if (!secret) {
+    return json({ ok: false, error: "Signing secret is not configured" }, 503);
   }
 
   const providedSignature = String(payload.signature || "").trim();
@@ -1989,7 +2020,6 @@ function billingConfig(env, plan, cfg) {
 // ---------------------------------------------------------------- score gate
 
 async function handleScoreAndFilter(env, ctx, request) {
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   let payload;
   try {
     payload = await request.json();
@@ -1998,6 +2028,7 @@ async function handleScoreAndFilter(env, ctx, request) {
   }
   const signature = String(payload.signature || "").trim();
   const signedBody = payload.payload || {};
+  const secret = await signingSecretFor(env, request, signedBody);
   if (!secret || !signature) {
     return json({ ok: false, error: "signature required" }, 401);
   }
@@ -2143,12 +2174,12 @@ async function handleLeadsSync(env, ctx, request) {
   } catch (err) {
     return json({ ok: false, error: "invalid json" }, 400);
   }
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  const secret = await signingSecretFor(env, request, payload);
   if (!cleanSecret(payload.signature || "")) {
     return json({ ok: false, code: "SESSION_MISSING", error: "request signature required" }, 401);
   }
   if (!secret) {
-    return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
+    return json({ ok: false, error: "Signing secret is not configured" }, 503);
   }
   const expected = await hmacHex(secret, canonical(unsignedBody(payload)));
   if (!constantEqual(expected, String(payload.signature || "").trim())) {
@@ -2604,7 +2635,7 @@ function csvCell(value) {
 
 async function handleLeadsList(env, request) {
   const url = new URL(request.url);
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
+  const secret = await signingSecretFor(env, request, url.searchParams);
   // Browser sessions authenticate by HttpOnly cookie; the CLI by signed query.
   let user = await sessionUser(env, request);
   if (!user) {
@@ -4010,7 +4041,7 @@ async function handleDiscoveryPlan(env, ctx, request) {
 }
 
 async function handleDiscoveryCreateV1(env, ctx, request, payload) {
-  const user = await sessionUser(env, request);
+  const user = await dncUser(env, request, payload);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   if (isAccountOnHold(user)) return accountOnHoldResponse();
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -4256,7 +4287,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
     return json({ ok: false, code: "INVALID_INPUT", message: "JSON object body is required." }, 400);
   }
   if (discoveryIsV1(payload)) return handleDiscoveryCreateV1(env, ctx, request, payload);
-  const user = await sessionUser(env, request);
+  const user = await dncUser(env, request, payload);
   if (!user) return json({ ok: false, code: "SESSION_MISSING", message: "authentication required" }, 401);
   if (isAccountOnHold(user)) return accountOnHoldResponse();
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -5073,10 +5104,10 @@ async function sessionOrSignedQueryUser(env, request) {
   // with the same HMAC shape as /api/leads and /api/dnc. Both stay user scoped.
   const session = await sessionUser(env, request);
   if (session) return session;
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  if (!secret) return null;
   const url = new URL(request.url);
   if (!String(url.searchParams.get("signature") || "").trim()) return null;
+  const secret = await signingSecretFor(env, request, url.searchParams);
+  if (!secret) return null;
   const denied = await verifyQuerySignature(url, secret, env);
   if (denied) return null;
   const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
@@ -5409,8 +5440,11 @@ async function handleDeviceClaim(env, request) {
   }
   const deviceId = String(payload.device_id || "").trim() || row.device_id;
   const deviceName = String(payload.device_name || "").trim().slice(0, 60) || row.device_name || "cli";
-  await env.DB.prepare("UPDATE device_codes SET device_id = ?, device_name = ?, status = 'claimed' WHERE device_code = ?").bind(deviceId, deviceName, row.device_code).run();
-  return json({ ok: true, device_code: row.device_code, device_id: deviceId, user_code: row.user_code, expires_at: row.expires_at });
+  // One unique signing secret per pairing. The CLI saves it in its 0600
+  // account file and signs every later request with it.
+  const deviceSecret = randomHex(32);
+  await env.DB.prepare("UPDATE device_codes SET device_id = ?, device_name = ?, device_secret = ?, status = 'claimed' WHERE device_code = ?").bind(deviceId, deviceName, deviceSecret, row.device_code).run();
+  return json({ ok: true, device_code: row.device_code, device_id: deviceId, device_secret: deviceSecret, user_code: row.user_code, expires_at: row.expires_at });
 }
 
 // Browser-side status for a website-started pairing code.
@@ -5476,6 +5510,7 @@ async function handleDevicePoll(env, request) {
     return json({ ok: false, code: "SESSION_MISSING", message: "account not verified or suspended" }, 403);
   }
   const deviceHash = row.device_id;
+  const deviceSecret = cleanSecret(row.device_secret) || randomHex(32);
   const existing = await env.DB.prepare("SELECT * FROM devices WHERE device_hash = ?").bind(deviceHash).first();
   if (existing) {
     if (existing.user_id !== user.id) {
@@ -5484,19 +5519,18 @@ async function handleDevicePoll(env, request) {
     if (existing.revoked_at) {
       return json({ ok: false, code: "TIER_LOCKED", message: "device was revoked" }, 403);
     }
-    await env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE device_hash = ?").bind(nowIso(), deviceHash).run();
+    await env.DB.prepare("UPDATE devices SET last_seen_at = ?, device_secret = ? WHERE device_hash = ?").bind(nowIso(), deviceSecret, deviceHash).run();
   } else {
     const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM devices WHERE user_id = ? AND revoked_at IS NULL").bind(user.id).first();
     if (intOrZero(count && count.total) >= deviceLimitFor(user, cfg)) {
       return json({ ok: false, code: "TIER_LOCKED", message: "device limit reached" }, 403);
     }
-    await env.DB.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at) VALUES (?, ?, ?, 0, ?)").bind(deviceHash, user.id, String(row.device_name || "cli").slice(0, 60), nowIso()).run();
+    await env.DB.prepare("INSERT INTO devices (device_hash, user_id, device_name, trial_claimed, last_seen_at, device_secret) VALUES (?, ?, ?, 0, ?, ?)").bind(deviceHash, user.id, String(row.device_name || "cli").slice(0, 60), nowIso(), deviceSecret).run();
   }
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
   const tokenVersion = intOrZero(user.token_version) || 1;
-  const deviceToken = await hmacHex(secret, user.id + ":" + deviceHash + ":" + tokenVersion);
+  const deviceToken = await hmacHex(deviceSecret, user.id + ":" + deviceHash + ":" + tokenVersion);
   await env.DB.prepare("DELETE FROM device_codes WHERE device_code = ?").bind(deviceCode).run();
-  return json({ ok: true, status: "approved", device_token: deviceToken, email: user.email, plan: normalPlan(user.plan) });
+  return json({ ok: true, status: "approved", device_token: deviceToken, device_secret: deviceSecret, device_id: deviceHash, email: user.email, plan: normalPlan(user.plan) });
 }
 
 
@@ -5847,13 +5881,24 @@ async function adminGuard(env, request) {
       const expires = intOrZero(parts[1]);
       const epoch = intOrZero(parts[2]);
       const provided_sig = parts[3];
-      if (id && expires > Math.floor(Date.now() / 1000) && epoch === (adminVaultEpochs.get(id) || 0)) {
+      if (id && expires > Math.floor(Date.now() / 1000)) {
         const auth = await sessionUserDetailed(env, request);
         const owner = auth.code === "" ? auth.user : null;
         if (owner && owner.id === id && normalPlan(owner.plan) === "OWNER") {
           const version = intOrZero(owner.token_version) || 1;
           const expected = await hmacHex(secret, "admin:" + owner.id + ":" + version + ":" + epoch + ":" + expires);
-          if (timingSafeEqual(expected, provided_sig)) return "";
+          if (timingSafeEqual(expected, provided_sig)) {
+            // The vault lock marker lives in D1, not in Worker memory, because
+            // each request can reach a different isolate. A cookie issued
+            // before the last lock is rejected; everything else is valid.
+            let lockedAt = 0;
+            try {
+              const lockRow = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind("admin_vault_lock:" + owner.id).first();
+              lockedAt = intOrZero(lockRow && lockRow.value);
+            } catch (err) { lockedAt = 0; }
+            if (!lockedAt || epoch > lockedAt) return "";
+            return "admin session is locked";
+          }
         }
       }
     }
@@ -5906,7 +5951,12 @@ async function handleAdminUnlock(env, request) {
   adminLockouts.delete(ip);
   const expires = Math.floor(Date.now() / 1000) + 7200;
   const version = intOrZero(auth.user.token_version) || 1;
-  const epoch = Date.now();
+  let epoch = Date.now();
+  try {
+    const lockRow = await env.DB.prepare("SELECT value FROM meta WHERE key = ?").bind("admin_vault_lock:" + auth.user.id).first();
+    const lockedAt = intOrZero(lockRow && lockRow.value);
+    if (lockedAt >= epoch) epoch = lockedAt + 1;
+  } catch (err) {}
   adminVaultEpochs.set(auth.user.id, epoch);
   const signature = await hmacHex(secret, "admin:" + auth.user.id + ":" + version + ":" + epoch + ":" + expires);
   const cookie = "rs_admin_session=" + auth.user.id + "." + expires + "." + epoch + "." + signature + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=7200";
@@ -6010,7 +6060,14 @@ async function handleAdminLock(env, request) {
     const adminCookie = cookieValue(request, "rs_admin_session");
     if (adminCookie) ownerId = intOrZero(adminCookie.split(".")[0]);
   }
-  if (ownerId) adminVaultEpochs.set(ownerId, Date.now());
+  if (ownerId) {
+    adminVaultEpochs.set(ownerId, Date.now());
+    try {
+      await env.DB.prepare(
+        "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+      ).bind("admin_vault_lock:" + ownerId, String(Date.now()), nowIso()).run();
+    } catch (err) {}
+  }
   return json({ ok: true, locked: true }, 200, { "set-cookie": "rs_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
 }
 
@@ -6160,8 +6217,12 @@ async function handleAdmin(env, request, action) {
   }
   const denied = await adminGuard(env, request);
   if (denied) {
-    await recordAdminFailure(env, ip, action);
-    return json({ ok: false, error: denied }, 403);
+    // Only a supplied credential that fails counts toward the lockout. A plain
+    // signed-out page load is a normal 401 and must not lock anyone out.
+    const hasCredential = Boolean(String(request.headers.get("x-admin-secret") || "").trim() || cookieValue(request, "rs_admin_session"));
+    if (hasCredential && denied === "admin secret rejected") await recordAdminFailure(env, ip, action);
+    const code = !hasCredential ? "SESSION_MISSING" : denied === "admin session is locked" ? "ADMIN_SESSION_LOCKED" : "ADMIN_SECRET_REJECTED";
+    return json({ ok: false, code, error: denied }, 403);
   }
   if (adminLockouts.has(ip)) adminLockouts.delete(ip);
   const cfg = await runtimeConfig(env);
@@ -7576,9 +7637,9 @@ async function handleBranchSummary(env, request) {
 async function dncUser(env, request, body) {
   const session = await sessionUser(env, request);
   if (session) return session;
-  const secret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
-  if (!secret) return null;
   if (body && String(body.signature || "").trim()) {
+    const secret = await signingSecretFor(env, request, body);
+    if (!secret) return null;
     const expected = await hmacHex(secret, canonical(unsignedBody(body)));
     if (!constantEqual(expected, String(body.signature || "").trim())) return null;
     if (!signedTimestampFresh(body.timestamp)) return null;
@@ -7590,6 +7651,8 @@ async function dncUser(env, request, body) {
   }
   const url = new URL(request.url);
   if (String(url.searchParams.get("signature") || "").trim()) {
+    const secret = await signingSecretFor(env, request, url.searchParams);
+    if (!secret) return null;
     const denied = await verifyQuerySignature(url, secret, env);
     if (denied) return null;
     const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
@@ -8797,10 +8860,10 @@ async function handleApi(env, ctx, request) {
       if (!rateLimit(legacyIp, "legacy-consume", 30, 60000)) {
         return json({ ok: false, code: "RATE_LIMITED", error: "too many legacy quota calls, wait a minute", retry_after: 60 }, 429);
       }
-      const legacySecret = cleanSecret(env.SESSION_HMAC_SECRET || env.HMAC_SECRET);
       const legacySignature = String(body.signature || "").trim();
       if (legacySignature) {
-        if (!legacySecret) return json({ ok: false, error: "SESSION_HMAC_SECRET is not configured" }, 503);
+        const legacySecret = await signingSecretFor(env, request, body);
+        if (!legacySecret) return json({ ok: false, error: "Signing secret is not configured" }, 503);
         const expected = await hmacHex(legacySecret, canonical(unsignedBody(body)));
         if (!constantEqual(expected, legacySignature)) return json({ ok: false, error: "signature rejected" }, 401);
         if (!signedTimestampFresh(body.timestamp)) return json({ ok: false, error: "request timestamp outside the 15 minute window" }, 401);
@@ -9141,7 +9204,7 @@ async function handleApi(env, ctx, request) {
   if (request.method === "POST" && path === "/api/auth/device/approve") {
     return handleDeviceApprove(env, request);
   }
-  if (request.method === "POST" && path === "/api/auth/device/claim") {
+  if (request.method === "POST" && (path === "/api/auth/device/claim" || path === "/api/device/pair")) {
     return handleDeviceClaim(env, request);
   }
   if (request.method === "GET" && path === "/api/auth/device/status") {
@@ -9234,7 +9297,7 @@ let schemaReadyDb = null;
 const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, plan TEXT NOT NULL DEFAULT 'FREE', role TEXT NOT NULL DEFAULT 'member', branch_id INTEGER, max_devices INTEGER NOT NULL DEFAULT 2, token_version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', agency_name TEXT DEFAULT '', agency_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', api_key_hash TEXT, webhook_url TEXT DEFAULT '', license_key TEXT UNIQUE, allowed_countries TEXT DEFAULT '', daily_used INTEGER NOT NULL DEFAULT 0, daily_reset_at TEXT, monthly_used INTEGER NOT NULL DEFAULT 0, monthly_reset_at TEXT, god_tier_used INTEGER NOT NULL DEFAULT 0, referral_code TEXT UNIQUE, referred_by TEXT, referral_credited INTEGER NOT NULL DEFAULT 0, referrals_count INTEGER NOT NULL DEFAULT 0, bonus_unlocks INTEGER NOT NULL DEFAULT 0, god_bonus INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, custom_daily_limit INTEGER, custom_monthly_limit INTEGER, custom_god_limit INTEGER, feature_overrides_json TEXT DEFAULT '{}', payout_hold INTEGER NOT NULL DEFAULT 0, commission_pct REAL, admin_notes TEXT DEFAULT '', owner_password_hash TEXT, owner_totp_secret TEXT, owner_totp_enabled INTEGER NOT NULL DEFAULT 0, owner_totp_last_step INTEGER, owner_auth_updated_at TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS branches (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, name TEXT NOT NULL, region_code TEXT DEFAULT '', default_channels_json TEXT DEFAULT '[]', monthly_lead_cap INTEGER NOT NULL DEFAULT 0, branding_name TEXT DEFAULT '', branding_contact TEXT DEFAULT '', booking_url TEXT DEFAULT '', commission_split_pct REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, revoked_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS devices (id INTEGER PRIMARY KEY AUTOINCREMENT, device_hash TEXT UNIQUE, device_id TEXT, user_id INTEGER NOT NULL, device_name TEXT, trial_claimed INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL, device_secret TEXT, revoked_at TEXT)",
   "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, place_hash TEXT NOT NULL, proof_id TEXT, business_name TEXT, niche TEXT, country TEXT, zone TEXT, track TEXT, is_god_tier INTEGER NOT NULL DEFAULT 0, website TEXT, normalized_domain TEXT, phone TEXT, primary_channel TEXT DEFAULT 'none', channels_json TEXT DEFAULT '[]', email TEXT, social_url TEXT, rating REAL DEFAULT 0, reviews_count INTEGER DEFAULT 0, friction_score INTEGER DEFAULT 0, defect_flags_json TEXT DEFAULT '[]', score_breakdown_json TEXT DEFAULT '{}', ttfb_ms INTEGER DEFAULT 0, pipeline_status TEXT DEFAULT 'New', deal_value REAL DEFAULT 0, deal_currency TEXT DEFAULT '', pitched_at TEXT, notes TEXT, first_seen_at TEXT, last_audited_at TEXT, score_delta INTEGER DEFAULT 0, tier TEXT, capability_tier TEXT, leak_summary TEXT, status TEXT DEFAULT 'LOCKED', payload_json TEXT, proof_views INTEGER NOT NULL DEFAULT 0, last_viewed_at TEXT, phone_type TEXT DEFAULT 'UNKNOWN', reception_number TEXT, secondary_phone TEXT, tech_stack TEXT DEFAULT '', outreach_url TEXT DEFAULT '', money_leak_summary TEXT DEFAULT '', benchmark_line TEXT DEFAULT '', place_id TEXT, hot_view INTEGER NOT NULL DEFAULT 0, next_followup_at TEXT, followup_step INTEGER NOT NULL DEFAULT 0, owner_name TEXT, owner_title TEXT, owner_confidence TEXT, owner_profiles_json TEXT DEFAULT '[]', tags_json TEXT DEFAULT '[]', audit_history_json TEXT DEFAULT '[]', proof_removed_at TEXT, proof_expires_at TEXT, synced_at TEXT NOT NULL, UNIQUE (user_id, place_hash))",
   "CREATE TABLE IF NOT EXISTS dnc_list (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, normalized_domain TEXT, phone TEXT, reason TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, branch_id INTEGER, job_type TEXT NOT NULL, payload_json TEXT, status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -9244,7 +9307,7 @@ const SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, kind TEXT, detail TEXT, actor TEXT, action TEXT, meta_json TEXT, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS auth_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, email TEXT, code_hash TEXT NOT NULL, magic_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS device_codes (device_code TEXT PRIMARY KEY, code TEXT, user_code TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT, user_id INTEGER, approved_user_id INTEGER, approved_at TEXT, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT NOT NULL, created_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS device_codes (device_code TEXT PRIMARY KEY, code TEXT, user_code TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT, user_id INTEGER, approved_user_id INTEGER, approved_at TEXT, device_secret TEXT, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT NOT NULL, created_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS upgrade_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, email TEXT, plan TEXT NOT NULL, requested_plan TEXT, contact_handle TEXT, note TEXT, transaction_id TEXT, method TEXT, status TEXT NOT NULL DEFAULT 'PENDING', admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, reviewed_at TEXT)",
   "CREATE INDEX IF NOT EXISTS idx_leads_scope_domain ON leads(user_id, branch_id, normalized_domain)",
   "CREATE INDEX IF NOT EXISTS idx_leads_pipeline ON leads(user_id, branch_id, pipeline_status, pitched_at)",
@@ -9309,6 +9372,8 @@ const SCHEMA_ALTERS = [
   "ALTER TABLE leads ADD COLUMN score_delta INTEGER DEFAULT 0",
   "ALTER TABLE devices ADD COLUMN device_id TEXT",
   "ALTER TABLE devices ADD COLUMN revoked_at TEXT",
+  "ALTER TABLE devices ADD COLUMN device_secret TEXT",
+  "ALTER TABLE device_codes ADD COLUMN device_secret TEXT",
   "ALTER TABLE auth_tokens ADD COLUMN email TEXT",
   "ALTER TABLE device_codes ADD COLUMN code TEXT",
   "ALTER TABLE device_codes ADD COLUMN user_id INTEGER",

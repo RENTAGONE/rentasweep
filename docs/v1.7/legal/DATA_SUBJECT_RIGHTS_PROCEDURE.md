@@ -4,7 +4,7 @@ Internal operating procedure. Draft for legal and owner review. Not a public pro
 
 ## 1. Request channels
 
-- Privacy requests: [OWNER TO SUPPLY: monitored privacy email, or confirm `support@rentasweep.com`].
+- Privacy requests: [OWNER TO SUPPLY: monitored privacy email, or confirm `rentasweep.app@gmail.com`].
 - Do-not-contact and marketing objections: same address or the customer's workspace DNC route.
 - Security reports: [OWNER TO SUPPLY: security or abuse contact].
 - Public Proof Card removal: same privacy address, or the lead owner can delete or unpublish the lead.

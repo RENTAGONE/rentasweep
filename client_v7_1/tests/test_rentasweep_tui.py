@@ -615,7 +615,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_release_repo_and_brand(self):
         for text in (self.shell, self.ps1):
-            self.assertIn("RENTAGONE/rentasweep-releases", text)
+            self.assertIn("RENTAGONE/rentasweep", text)
+            self.assertIn("rentasweep-client.tar.gz", text)
             self.assertNotIn("renta" + "scout", text.lower())
             self.assertNotIn("rentagone.exe", text.lower())
 

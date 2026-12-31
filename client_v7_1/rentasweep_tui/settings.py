@@ -1,7 +1,8 @@
 """Configuration, account file and secret handling.
 
 Resolution order is always: flag, environment, config file, default.
-The HMAC secret never goes into the account file.
+A paired device keeps its own signing secret in the 0600 account file.
+The shared HMAC secret stays as an optional fallback for older setups.
 """
 
 import json
@@ -12,6 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+DEFAULT_API_URL = "https://rentasweep.re-edge.workers.dev"
 PLACEHOLDER_SECRETS = {"change-me", "placeholder", "secret", "your_hmac_secret"}
 URL_ENV_ORDER = ("RENTASWEEP_API_URL", "RENTAGONE_API_URL")
 SECRET_ENV_ORDER = ("RENTASWEEP_HMAC_SECRET", "RENTAGONE_HMAC_SECRET")
@@ -106,7 +108,7 @@ def resolve_base_url(flag=None, env=None, config=None, account=None):
             if url:
                 return url
             raise ValueError("API URL must start with http:// or https://")
-    return ""
+    return DEFAULT_API_URL
 
 
 def clean_secret(value):
@@ -133,12 +135,13 @@ def load_account(path):
     return data
 
 
-def save_account(path, email, plan, device_id, device_token, backend_url):
+def save_account(path, email, plan, device_id, device_token, backend_url, device_secret=""):
     data = {
         "email": email,
         "plan": plan,
         "device_id": device_id,
         "device_token": device_token,
+        "device_secret": device_secret,
         "backend_url": backend_url,
         "active": True,
         "source": "device_auth",
@@ -146,6 +149,11 @@ def save_account(path, email, plan, device_id, device_token, backend_url):
     }
     atomic_write_json(path, data, 0o600)
     return data
+
+
+def account_secret(account):
+    """The per-device signing secret issued at pairing, or an empty string."""
+    return clean_secret((account or {}).get("device_secret"))
 
 
 def new_device_id():

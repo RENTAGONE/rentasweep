@@ -6,8 +6,8 @@ Review draft. Prepared: 2026-12-23. NOT approved for publication.
 
 | Purpose | Current code default | Owner action |
 | --- | --- | --- |
-| General support | `support@rentasweep.com` appears in product copy, error messages and the default email sender fallback | Confirm the mailbox is monitored, owned by the operator and able to receive legal and privacy requests. Update the default sender address `EMAIL_FROM` and `SUPPORT_EMAIL` runtime setting before sending real email |
-| Privacy and data subject requests | No dedicated address in code | Supply a monitored privacy address or confirm `support@rentasweep.com` is used |
+| General support | `rentasweep.app@gmail.com` appears in product copy, error messages and the default email sender fallback | Confirm the mailbox is monitored, owned by the operator and able to receive legal and privacy requests. Update the default sender address `EMAIL_FROM` and `SUPPORT_EMAIL` runtime setting before sending real email |
+| Privacy and data subject requests | No dedicated address in code | Supply a monitored privacy address or confirm `rentasweep.app@gmail.com` is used |
 | Do-not-contact objections | Workspace DNC list and support address | Confirm process and response target |
 | Abuse and acceptable use reports | No dedicated address in code | Supply an abuse contact or confirm support handles it |
 | Security reports | No dedicated address in code | Supply a security contact |

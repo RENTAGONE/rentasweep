@@ -57,10 +57,11 @@ def classify(lead, server=None):
 
 
 class Engine:
-    def __init__(self, api, email, secret, store, provider, auditor, ui, sleep=time.sleep, flush_every=FLUSH_EVERY):
+    def __init__(self, api, email, secret, store, provider, auditor, ui, sleep=time.sleep, flush_every=FLUSH_EVERY, device_id=""):
         self.api = api
         self.email = email
         self.secret = secret
+        self.device_id = device_id
         self.store = store
         self.provider = provider
         self.auditor = auditor
@@ -122,7 +123,7 @@ class Engine:
     def _flush(self, batch, view, stats):
         view.note("syncing %d leads" % len(batch))
         try:
-            result = ingest.sync_leads(self.api, self.email, self.secret, [r.lead for r in batch], sleep=self.sleep)
+            result = ingest.sync_leads(self.api, self.email, self.secret, [r.lead for r in batch], sleep=self.sleep, device_id=self.device_id)
         except ApiError as err:
             for row in batch:
                 row.sync, row.final = "FAIL", True
@@ -146,7 +147,7 @@ class Engine:
     def _enrich(self, batch):
         """Read the server's own score, channel and phone type for the rows just synced."""
         try:
-            data = ingest.fetch_leads(self.api, self.email, self.secret, limit=100)
+            data = ingest.fetch_leads(self.api, self.email, self.secret, limit=100, device_id=self.device_id)
         except ApiError:
             for row in batch:
                 row.tag, _ = classify(row.lead)

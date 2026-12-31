@@ -28,7 +28,7 @@ These are not legal advice and do not by themselves make the service compliant.
 Search for `[OWNER TO SUPPLY` and `[OWNER TO CONFIRM` in this folder.
 
 1. Operator full legal name, legal form (individual or registered entity), country of establishment and lawful service address for notices, if required. RentaSweep is a brand name; no entity or address is invented here.
-2. Monitored privacy, support and abuse email addresses. Product code shows `support@rentasweep.com` as the default support address; the owner must confirm it is monitored and whether a separate privacy address exists.
+2. Monitored privacy, support and abuse email addresses. Product code shows `rentasweep.app@gmail.com` as the default support address; the owner must confirm it is monitored and whether a separate privacy address exists.
 3. Whether a data protection officer, local representative or EU/UK representative is required, and their details if so.
 4. Which payment rails are live in production, who is the merchant of record, how payment is confirmed, cancellation mechanics, taxes and currency. The application code supports manual rails (bKash, Nagad, USDT, Payoneer labels configured by the owner) and an optional LemonSqueezy webhook. Do not describe a rail as live unless the owner confirms it.
 5. Actual production configuration of Cloudflare (including D1 location), discovery providers, email provider, and whether any optional Discord ops webhook is enabled.

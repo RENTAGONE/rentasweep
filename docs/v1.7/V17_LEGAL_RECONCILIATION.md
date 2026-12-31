@@ -26,7 +26,7 @@ The source drafts in the V1.5 ZIP were extracted to workspace `scratch_v15/` for
 
 ## Live site state
 
-`/privacy`, `/terms`, `/refund` and `/cookies` are short customer-facing summaries rendered from `frontend/src/features/site/content.ts`. `/refund` and `/cookies` are new in V1.7 and linked from the footer and sitemap. Existing repository tests still require support@rentasweep.com, account deletion language, refund policy, 14 days, 7 days and 10 business days text. The full drafts are NOT yet published as separate pages. Acceptable use, DPA, subprocessor register, retention schedule, rights procedure, breach procedure and Proof Card notice are not published pages.
+`/privacy`, `/terms`, `/refund` and `/cookies` are short customer-facing summaries rendered from `frontend/src/features/site/content.ts`. `/refund` and `/cookies` are new in V1.7 and linked from the footer and sitemap. Existing repository tests still require rentasweep.app@gmail.com, account deletion language, refund policy, 14 days, 7 days and 10 business days text. The full drafts are NOT yet published as separate pages. Acceptable use, DPA, subprocessor register, retention schedule, rights procedure, breach procedure and Proof Card notice are not published pages.
 
 ## Facts reconciled against source
 
@@ -50,7 +50,7 @@ The source drafts in the V1.5 ZIP were extracted to workspace `scratch_v15/` for
 Search for `[OWNER TO SUPPLY` and `[OWNER TO CONFIRM` under `docs/v1.7/legal/`. The open items are:
 
 1. Operator full legal name, legal form, country of establishment and lawful service address.
-2. Monitored privacy, support and abuse email addresses; confirm support@rentasweep.com is monitored and whether a separate privacy address exists.
+2. Monitored privacy, support and abuse email addresses; confirm rentasweep.app@gmail.com is monitored and whether a separate privacy address exists.
 3. Whether a DPO, local representative or EU or UK representative is required and their details.
 4. Live payment rails in production, merchant of record, payment confirmation, cancellation mechanics, taxes and currency.
 5. Actual production configuration of Cloudflare, discovery providers, email provider and optional Discord ops webhook.

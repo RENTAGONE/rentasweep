@@ -5,7 +5,7 @@ import { useSession } from "../../state/session.tsx";
 import { Button, IconButton } from "../../ui/kit.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import type { IconName } from "../../ui/Icon.tsx";
-import { readTheme, saveTheme } from "../../lib/theme.ts";
+import { readTheme, switchTheme } from "../../lib/theme.ts";
 import type { Theme } from "../../lib/theme.ts";
 import { BrandLockup, BrandMark } from "../../ui/Brand.tsx";
 import { SUPPORT_EMAIL } from "./content.ts";
@@ -15,13 +15,8 @@ export function Brand({ to }: { to?: string }) {
   return to ? <Link to={to} className="brand" aria-label="RentaSweep home">{inner}</Link> : <span className="brand">{inner}</span>;
 }
 
-type ViewTransitionDoc = Document & {
-  startViewTransition?: (cb: () => void) => { ready: Promise<void> };
-};
-
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
-  const timer = useRef<number | null>(null);
   useEffect(() => {
     const sync = () => setTheme(readTheme());
     window.addEventListener("rs-theme-change", sync);
@@ -29,42 +24,10 @@ export function ThemeToggle() {
     return () => {
       window.removeEventListener("rs-theme-change", sync);
       window.removeEventListener("storage", sync);
-      if (timer.current !== null) window.clearTimeout(timer.current);
     };
   }, []);
   const next: Theme = theme === "dark" ? "light" : "dark";
-  const swap = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const root = document.documentElement;
-    const apply = () => {
-      saveTheme(next);
-      setTheme(next);
-      window.dispatchEvent(new CustomEvent("rs-theme-change"));
-    };
-    const doc = document as ViewTransitionDoc;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!doc.startViewTransition || reduce) {
-      // Fallback: short colour cross-fade on every surface.
-      root.classList.add("theme-swap");
-      apply();
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => root.classList.remove("theme-swap"), 460);
-      return;
-    }
-    // View Transitions: the new theme lifts up like a page turning, with no circle.
-    const transition = doc.startViewTransition(apply);
-    transition.ready
-      .then(() => {
-        root.animate(
-          { clipPath: ["inset(100% 0 0 0 round 22px 22px 0 0)", "inset(0% 0 0 0 round 0px 0px 0 0)"] },
-          { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" }
-        );
-        root.animate(
-          { opacity: [1, 0.82], transform: ["scale(1)", "scale(0.992)"] },
-          { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-old(root)" }
-        );
-      })
-      .catch(() => { /* transition skipped: the theme already applied */ });
-  };
+  const swap = () => switchTheme(next);
   return (
     <IconButton
       icon={theme === "dark" ? "sun" : "moon"}
@@ -139,6 +102,12 @@ export function SiteShell({ children, minimal }: { children: ReactNode; minimal?
         </div>
         {open ? (
           <nav id="pub-mobile" className="pub-mobile-nav" aria-label="Mobile">
+            <div className="site-m-top">
+              <Brand to="/" />
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close menu" onClick={() => { setOpen(false); menuBtn.current?.focus(); }}>
+                <Icon name="close" />
+              </button>
+            </div>
             <span className="site-m-label">Explore</span>
             {MENU_LINKS.map((l) => (
               <Link key={l.to} to={l.to} className="site-m-link" ariaCurrent={loc.path === l.to ? "page" : undefined} onNavigate={() => setOpen(false)}>

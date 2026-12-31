@@ -23,7 +23,8 @@ Add `--yes` to accept defaults without prompts, and `--compact` or `--wide` to c
 ## Commands
 
 `login`, `status`, `sweep`, `sync`, `leads`, `dnc list|add`, `export`, `logout`, plus `--doctor` and `--version`.
-Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--compact`, `--wide`, `--demo`, `--yes`.
+Global flags: `--api`, `--account`, `--serp-key`, `--json`, `--compact`, `--wide`, `--demo`, `--yes`.
+The default server is `https://rentasweep.re-edge.workers.dev`. Use `--api` or `RENTASWEEP_API_URL` only for a different server.
 
 `sweep --country uk_gb --zone "Harley Street" --niche roofers --limit 25` runs without the wizard.
 `--place "any city"` resolves offline from saved places, pack zones and city centers, otherwise it asks for coordinates once and remembers them in `markets/custom_places.json`.
@@ -32,8 +33,8 @@ Global flags: `--api`, `--account`, `--hmac-secret`, `--serp-key`, `--json`, `--
 
 - Scores, channels and phone types shown in the scan table are the server values, read back after each sync batch.
 - The Sniper Tag column is a label built from those server values: AD BURN, RICH NO SITE, DIRECT MOBILE, RECEPTION.
-- `dnc list` merges the device signed `GET /api/dnc` list into `rentasweep_state.json`. `dnc add` writes the local list first, then sends the same entry to `POST /api/dnc` when an account and HMAC secret are present. An offline add still works and stays local. Workspace DNC entries can be removed on the Tools page.
-- The HMAC secret comes from `--hmac-secret`, `RENTASWEEP_HMAC_SECRET` or the config file. It is never written to the account file.
+- `dnc list` merges the device signed `GET /api/dnc` list into `rentasweep_state.json`. `dnc add` writes the local list first, then sends the same entry to `POST /api/dnc` when a paired account is present. An offline add still works and stays local. Workspace DNC entries can be removed on the Tools page.
+- Pairing gives each device its own signing secret. `rentasweep login` (or `rentasweep pair <CODE>`) saves the device id and secret in the private account file with mode 0600, and every signed call uses them. No shared secret is asked for or saved in the config file.
 - `logout` removes the local account file only. It does not revoke the paired device on the server; revoke it on the Account page.
 - `--doctor` has no `--plain` flag. Before API, secret, and account setup it reports those missing items as FAIL. When setup is complete all checks pass and it exits 0.
 
@@ -52,9 +53,9 @@ The TUI signs every call the same way as `cloudflare_app/src/worker.js`:
 
 - `POST /api/leads/sync` for batched lead writes, with `/api/ingest` as the Worker alias and `/api/leads/batch` as the last fallback for older deployments. Bodies carry `email`, `leads`, `timestamp`, `nonce` and `signature`.
 - `GET /api/leads` with a signed query of `email`, `limit`, `offset`, `track`, `status`, `zone`, `q`, `timestamp`, `nonce` and `signature`.
-- `GET /api/dnc` and `POST /api/dnc` with the same device HMAC.
+- `GET /api/dnc` and `POST /api/dnc` with the same device signature.
 - Device pairing: `POST /api/auth/device/start`, then poll `POST /api/auth/device/poll`. Open the printed `/device?code=RS-XXXX` link to approve.
-- `--doctor` checks health, the HMAC secret, the account file, the signed session, the signed leads and DNC reads, and the export folder.
+- `--doctor` checks health, the paired device signing secret, the account file, the signed session, the signed leads and DNC reads, and the export folder.
 
 ## Tests
 

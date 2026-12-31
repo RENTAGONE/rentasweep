@@ -108,7 +108,7 @@ Scope reminder: **Phase 1 frontend integration audit. No production deploy. No s
 - **S-01:** PRO account can `POST /api/agency/profile` (200) even though the Agency UI is hidden for PRO. `proof_branding` capability is true for PRO, so this may be intended for Proof Card branding. Confirm.
 - **S-02:** Public header shows "Log in" / "Create account" even when `/api/config` reports `email_auth_enabled=false`; login page then disables the form. Confirm desired copy/state.
 - **S-03:** Follow-up semantics differ: list flag `followup_due` = "pitched at least 3 days ago"; status route schedules `next_followup_at` at +2 days (+5 with advance). UI labels both honestly; confirm this is the intended product rule.
-- **S-04:** Support email mismatch: legal pages use `support@rentasweep.com`, runtime config uses `rentasweep.app@gmail.com` (also in payment instructions). Owner decision pending (carried from Phase 1 notes).
+- **S-04:** Support email mismatch: legal pages use `rentasweep.app@gmail.com`, runtime config uses `rentasweep.app@gmail.com` (also in payment instructions). Owner decision pending (carried from Phase 1 notes).
 - **S-05:** `POST /api/leads/status` is still offered on the legacy workspace UI; legacy UI may omit note/deal value when changing status (not tested here). Check legacy clients against BUG-01.
 
 ## Verification gaps / release blockers (not code defects)

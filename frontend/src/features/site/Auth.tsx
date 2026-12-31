@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, appHref, siteHref, useRouter } from "../../router.tsx";
 import { approveDevice, ownerLogin, requestCode, signup, verifyCode } from "../../api/endpoints.ts";
-import { Banner, Button, ErrorBanner, TextField } from "../../ui/kit.tsx";
+import { Banner, Button, CopyButton, ErrorBanner, TextField } from "../../ui/kit.tsx";
 import { useSession } from "../../state/session.tsx";
 import { safeReturnPath } from "../../lib/safeUrl.ts";
 import { ApiError, describeError } from "../../lib/errors.ts";
@@ -334,6 +334,14 @@ export function Device() {
           <Button variant="primary" size="lg" type="submit" loading={busy}>{busy ? "Approving" : "Approve device"}</Button>
         </form>
       )}
+      <div className="stack-sm">
+        <span className="small muted">Pair from your terminal</span>
+        <div className="row">
+          <code className="wrap-any">rentasweep pair {code || "CODE"}</code>
+          {code ? <CopyButton text={`rentasweep pair ${code}`} label="Copy command" /> : null}
+        </div>
+        <p className="small muted">Default server: <code>https://rentasweep.re-edge.workers.dev</code>. Older CLI versions may need <code>--api https://rentasweep.re-edge.workers.dev</code>.</p>
+      </div>
       <a className="btn" href={appHref("/overview")}>Open workspace</a>
     </AuthCard>
   );

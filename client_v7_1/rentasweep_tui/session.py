@@ -65,6 +65,8 @@ def poll_pairing(api, device_code, interval=POLL_INTERVAL, max_polls=MAX_POLLS, 
         if status == "approved":
             if not data.get("device_token"):
                 raise ApiError("INTERNAL", "approval arrived without a device token", 200, None, data)
+            if not data.get("device_secret"):
+                raise ApiError("INTERNAL", "approval arrived without a device signing secret", 200, None, data)
             return data
         if on_tick:
             on_tick(count, max_polls)
@@ -95,7 +97,7 @@ def fetch_session(api, email, device_id, secret, requested_country=""):
     if not isinstance(payload, dict):
         raise ApiError("INTERNAL", "session response has no payload", 200, None, resp)
     if not canon.verify(canon.sign_payload(payload, secret), resp.get("signature", "")):
-        raise ApiError("INVALID_CODE", "session signature did not match, check the HMAC secret", 401, None, resp)
+        raise ApiError("INVALID_CODE", "session signature did not match. Pair this device again with rentasweep login.", 401, None, resp)
     return payload, resp.get("latest_version")
 
 

@@ -106,7 +106,7 @@ def chunks(items, size=SYNC_MAX):
         yield items[start:start + size]
 
 
-def sync_leads(api, email, secret, leads, sleep=time.sleep, nonce=canon.new_nonce, now=canon.iso_now):
+def sync_leads(api, email, secret, leads, sleep=time.sleep, nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """Send leads in batches of at most 100. Returns the server's own counts.
 
     Every attempt gets a fresh nonce. NONCE_REPLAY retries once. INTERNAL retries after
@@ -119,6 +119,8 @@ def sync_leads(api, email, secret, leads, sleep=time.sleep, nonce=canon.new_nonc
         attempt = 0
         while True:
             body = {"email": email, "leads": batch, "timestamp": now(), "nonce": nonce()}
+            if device_id:
+                body["device_id"] = str(device_id)
             body["signature"] = canon.sign_body(body, secret)
             try:
                 data = api.post(BATCH_PATHS[path_index], body)
@@ -142,9 +144,11 @@ def sync_leads(api, email, secret, leads, sleep=time.sleep, nonce=canon.new_nonc
 
 
 def fetch_leads(api, email, secret, limit=100, offset=0, track=None, status=None, zone=None, q=None,
-                nonce=canon.new_nonce, now=canon.iso_now):
+                nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """GET /api/leads with a signed query. Returns the response dict."""
     params = {"email": email, "limit": int(limit), "timestamp": now(), "nonce": nonce()}
+    if device_id:
+        params["device_id"] = str(device_id)
     if offset:
         params["offset"] = int(offset)
     if track:
@@ -159,56 +163,66 @@ def fetch_leads(api, email, secret, limit=100, offset=0, track=None, status=None
     return api.get("/api/leads", {k: str(v) for k, v in params.items()})
 
 
-def fetch_dnc(api, email, secret, nonce=canon.new_nonce, now=canon.iso_now):
+def fetch_dnc(api, email, secret, nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """GET /api/dnc with a signed query. The Worker checks signature and email."""
     params = {"email": email, "timestamp": now(), "nonce": nonce()}
+    if device_id:
+        params["device_id"] = str(device_id)
     params["signature"] = canon.sign_query(params, secret)
     return api.get("/api/dnc", {k: str(v) for k, v in params.items()})
 
 
-def push_dnc(api, email, secret, domain=None, phone=None, reason="cli", nonce=canon.new_nonce, now=canon.iso_now):
+def push_dnc(api, email, secret, domain=None, phone=None, reason="cli", nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """POST /api/dnc with a signed body. The Worker checks signature and timestamp."""
     body = {"email": email, "domain": normalize_domain(domain) if domain else "",
             "phone": normalize_phone(phone) if phone else "", "reason": reason,
             "timestamp": now(), "nonce": nonce()}
+    if device_id:
+        body["device_id"] = str(device_id)
     body["signature"] = canon.sign_body(body, secret)
     return api.post("/api/dnc", body)
 
 
-def fetch_jobs(api, email, secret, limit=10, nonce=canon.new_nonce, now=canon.iso_now):
+def fetch_jobs(api, email, secret, limit=10, nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """GET /api/discovery/jobs with a signed query. Returns the job list."""
     params = {"email": email, "limit": int(limit), "timestamp": now(), "nonce": nonce()}
+    if device_id:
+        params["device_id"] = str(device_id)
     params["signature"] = canon.sign_query(params, secret)
     return api.get("/api/discovery/jobs", {k: str(v) for k, v in params.items()})
 
 
-def fetch_job(api, email, secret, job_id, nonce=canon.new_nonce, now=canon.iso_now):
+def fetch_job(api, email, secret, job_id, nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """GET /api/discovery/jobs/<id> with a signed query."""
     params = {"email": email, "timestamp": now(), "nonce": nonce()}
+    if device_id:
+        params["device_id"] = str(device_id)
     params["signature"] = canon.sign_query(params, secret)
     return api.get("/api/discovery/jobs/%d" % int(job_id), {k: str(v) for k, v in params.items()})
 
 
-def post_signed(api, email, secret, path, body=None, nonce=canon.new_nonce, now=canon.iso_now):
+def post_signed(api, email, secret, path, body=None, nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """POST a body signed with the device HMAC. Used for discovery job actions."""
     data = dict(body or {})
     data.update({"email": email, "timestamp": now(), "nonce": nonce()})
+    if device_id:
+        data["device_id"] = str(device_id)
     data["signature"] = canon.sign_body(data, secret)
     return api.post(path, data)
 
 
-def job_action(api, email, secret, job_id, action, partition_ids=None, max_units=None):
+def job_action(api, email, secret, job_id, action, partition_ids=None, max_units=None, device_id=""):
     body = {}
     if partition_ids:
         body["partition_ids"] = list(partition_ids)
     if max_units:
         body["max_units"] = int(max_units)
-    return post_signed(api, email, secret, "/api/discovery/jobs/%d/%s" % (int(job_id), action), body)
+    return post_signed(api, email, secret, "/api/discovery/jobs/%d/%s" % (int(job_id), action), body, device_id=device_id)
 
 
-def start_server_discovery(api, email, secret, payload):
+def start_server_discovery(api, email, secret, payload, device_id=""):
     """Start or queue a discovery plan through the shared web/CLI Worker pipeline."""
-    return post_signed(api, email, secret, "/api/discovery/jobs", payload)
+    return post_signed(api, email, secret, "/api/discovery/jobs", payload, device_id=device_id)
 
 
 def server_view(row):

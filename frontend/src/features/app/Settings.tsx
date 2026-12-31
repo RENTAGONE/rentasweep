@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "../../router.tsx";
 import { deleteSavedView, loadSavedViews } from "../../lib/savedViews.ts";
 import type { SavedView } from "../../lib/savedViews.ts";
-import { readTheme, saveTheme } from "../../lib/theme.ts";
+import { readTheme, switchTheme } from "../../lib/theme.ts";
 import type { Theme } from "../../lib/theme.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
@@ -34,9 +34,8 @@ export function Settings() {
 
   const applyTheme = (value: string) => {
     const next: Theme = value === "light" ? "light" : "dark";
-    saveTheme(next);
     setTheme(next);
-    window.dispatchEvent(new CustomEvent("rs-theme-change"));
+    switchTheme(next);
   };
   const saveCountry = () => {
     try { window.localStorage.setItem(COUNTRY_KEY, country.trim().slice(0, 80)); } catch { /* local only */ }
