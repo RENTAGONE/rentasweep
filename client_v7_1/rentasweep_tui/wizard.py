@@ -50,6 +50,14 @@ def _resolve_custom(app, packs):
         if place:
             ui.info("Resolved %s via %s" % (place["name"], place["source"]))
             return place
+        hints = geo.suggest_places(text, packs)
+        if hints:
+            picked = ui.menu("No exact match. Did you mean:", [Option(label, place) for label, place in hints] + [Option("Search another place", "again", "0")], default=0)
+            if picked is None:
+                return None
+            if picked.value != "again":
+                return picked.value
+            continue
         ui.warn("No saved place or pack zone matches that.")
         ui.info("Enter coordinates once and it is remembered.")
         raw = ui.ask("Coordinates as lat,lng", "", validate=lambda v: None if geo.parse_coords(v) else "Use lat,lng, for example 51.52,-0.15")

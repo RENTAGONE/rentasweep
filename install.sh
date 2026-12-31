@@ -156,5 +156,7 @@ echo "Installed to $launcher"
 echo "Commands: rentasweep (alias: rentagone)"
 # Show the installed version so a stale or broken download is visible at once.
 "$VENV/bin/python" "$CLI" version 2>/dev/null || echo "Warning: the CLI did not start. Run: rentasweep --doctor"
-echo "Next: rentasweep login (or run rentasweep for the numbered menu)"
+echo "Next: rentasweep login"
+echo "Pairing opens the numbered menu automatically. Start it any time with: rentasweep"
 echo "Then check the setup: rentasweep --doctor"
+echo "The CLI updates itself on start. Manual update: rentasweep update"

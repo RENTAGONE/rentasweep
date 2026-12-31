@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import DEFAULT_BRAND, __version__
 from . import canonical as canon
-from . import demo, geo, ingest, session, settings
+from . import demo, geo, ingest, session, settings, update as selfupdate
 from .audit import audit_site
 from .discovery import FREE_RATE_LIMIT_MESSAGE, FreeProvider, SerpApiProvider
 from .engine import Engine
@@ -134,7 +134,8 @@ def build_parser():
     sub = p.add_subparsers(dest="command")
     for name, text in (("login", "pair this device"), ("status", "account and quota"),
                        ("logout", "forget this device"), ("packs", "list packs unlocked for this account"),
-                       ("version", "print the client version"), ("diagnostics", "check the whole chain")):
+                       ("version", "print the client version"), ("diagnostics", "check the whole chain"),
+                       ("update", "download the latest CLI build now")):
         _common(sub.add_parser(name, help=text), True)
     pr = sub.add_parser("pair", help="pair with a one-time code created on the website")
     _common(pr, True)
@@ -591,7 +592,11 @@ def _resolve_plan_place(app, location, saved):
             place = geo.geocode_custom(raw, [pack], saved)
             if place:
                 return place, None
-            return None, "Location \"%s\" was not found in the %s pack. Pick a listed zone or use coordinates." % (raw, geo.pack_label(pack))
+            hints = geo.suggest_places(raw, [pack])
+            message = "Location \"%s\" was not found in the %s pack. Pick a listed zone or use coordinates." % (raw, geo.pack_label(pack))
+            if hints:
+                message = "Location \"%s\" was not found in the %s pack. Did you mean \"%s\"?" % (raw, geo.pack_label(pack), hints[0][1].get("name", ""))
+            return None, message
         zone = (pack.get("zones") or [None])[0]
         if zone:
             return geo.zone_place(pack, zone), None
@@ -867,6 +872,16 @@ def cmd_sweep(app):
     return run_scan(app, params)
 
 
+def _open_menu_after_pair(app):
+    """Tell the user how to start the menu, then open it once on an interactive terminal."""
+    if getattr(app.args, "json", False) or app.demo or app.auto:
+        return
+    app.ui.say("Start this menu any time with: rentasweep", "rs.subtle")
+    if app.ui.can_prompt and not getattr(app, "_in_home", False):
+        app.ui.info("Opening the RentaSweep menu now.")
+        home(app)
+
+
 def cmd_login(app):
     code = ensure_ready(app, need_session=False)
     if code:
@@ -877,6 +892,8 @@ def cmd_login(app):
     choose_search_provider(app)
     if getattr(app.args, "json", False):
         emit(app, {"ok": True, "email": app.email, "plan": app.plan, "device_id": app.device_id})
+    else:
+        _open_menu_after_pair(app)
     return 0
 
 
@@ -895,7 +912,26 @@ def cmd_pair(app):
         choose_search_provider(app)
     if getattr(app.args, "json", False):
         emit(app, {"ok": True, "email": app.email, "plan": app.plan, "device_id": app.device_id})
+    else:
+        _open_menu_after_pair(app)
     return 0
+
+
+def cmd_update(app):
+    base = ""
+    try:
+        base = settings.resolve_base_url(getattr(app.args, "api", None), app.env, app.config, app.account)
+    except ValueError:
+        base = settings.DEFAULT_API_URL
+    status, build, message = selfupdate.update_now(base)
+    if getattr(app.args, "json", False):
+        emit(app, {"ok": status in ("current", "updated"), "status": status, "build": build, "message": message})
+        return 0 if status in ("current", "updated") else 1
+    if status in ("current", "updated"):
+        app.ui.good(message)
+        return 0
+    app.ui.warn(message)
+    return 1
 
 
 def cmd_handoff(app):
@@ -1186,6 +1222,7 @@ def cmd_leads(app):
                                   track=getattr(app.args, "track", None), status=getattr(app.args, "status", None),
                                   zone=getattr(app.args, "zone", None), q=getattr(app.args, "query_text", None),
                                   sort=getattr(app.args, "sort", None), website=getattr(app.args, "website", None),
+                                  min_rating=getattr(app.args, "min_rating", None),
                                   min_reviews=getattr(app.args, "min_reviews", None), whatsapp=getattr(app.args, "whatsapp", None),
                                   reception=getattr(app.args, "reception", None), email_filter=getattr(app.args, "email", None),
                                   device_id=app.device_id)
@@ -1436,33 +1473,97 @@ def _refresh_quota(app):
 
 
 def _leads_menu(app):
-    """Pick sort and filters, then list leads. Works from the home menu."""
+    """One Add filter box: open a scrollable list, add filters or sort, then list leads."""
     ui = app.ui
     if not ui.can_prompt or app.auto:
         return cmd_leads(app)
+    yn = [Option("Any", "", "1"), Option("Yes", "yes", "2"), Option("No", "no", "3")]
     sorts = [Option("Highest friction", "", "1"), Option("Newest", "newest", "2"),
              Option("Most Proof Card views", "views_desc", "3"), Option("Follow-up soonest", "followup", "4"),
              Option("Most reviews", "reviews_desc", "5"), Option("Highest rating", "rating_desc", "6"),
              Option("Lowest friction first", "friction_asc", "7")]
-    choice = ui.menu("Sort leads by", sorts, default=0)
-    if choice is None:
-        return 0
-    app.args.sort = choice.value or None
-    yn = [Option("Any", "", "1"), Option("Yes", "yes", "2"), Option("No", "no", "3")]
-    for key, label in (("website", "Website present"), ("whatsapp", "WhatsApp verified"),
-                       ("reception", "Reception or landline"), ("email", "Email found")):
-        picked = ui.menu(label, yn, default=0)
-        setattr(app.args, key, (picked.value or None) if picked else None)
-    raw = ui.ask("Minimum reviews (blank for any)", "")
-    app.args.min_reviews = int(raw) if str(raw).strip().isdigit() else None
-    text = ui.ask("Search text (blank for any)", "")
-    app.args.query_text = str(text).strip() or None
-    app.args.limit = getattr(app.args, "limit", None) or 50
+    a = app.args
+    a.sort = getattr(a, "sort", None)
+    _set = ("website", "whatsapp", "reception", "email")
+    for key in _set:
+        if not hasattr(a, key):
+            setattr(a, key, None)
+    if not hasattr(a, "min_rating"):
+        a.min_rating = None
+    if not hasattr(a, "min_reviews"):
+        a.min_reviews = None
+    if not hasattr(a, "query_text"):
+        a.query_text = None
+
+    def summary():
+        parts = []
+        if a.sort:
+            parts.append("sort=" + str(a.sort))
+        for key in _set:
+            if getattr(a, key, None):
+                parts.append("%s=%s" % (key.replace("_", " "), getattr(a, key)))
+        if a.min_rating:
+            parts.append("min rating=%s" % a.min_rating)
+        if a.min_reviews:
+            parts.append("min reviews=%s" % a.min_reviews)
+        if a.query_text:
+            parts.append("search=%s" % a.query_text)
+        return ", ".join(parts) if parts else "none"
+
+    kind = None
+    while kind is None:
+        ui.say("Active filters: %s" % summary(), "rs.subtle")
+        top = ui.menu("Leads: add filters", [Option("+ Add filter or sort", "add", "1"), Option("Show leads", "show", "2"),
+                                              Option("Clear all filters", "clear", "3"), Option("Back", "back", "4")], default=0)
+        if top is None or top.value == "back":
+            return 0
+        if top.value == "clear":
+            a.sort = None
+            for key in _set:
+                setattr(a, key, None)
+            a.min_rating = None
+            a.min_reviews = None
+            a.query_text = None
+            continue
+        if top.value == "show":
+            kind = "show"
+            break
+        pick = ui.menu("Add filter or sort", [Option("Sort order", "sort", "1"), Option("Website present", "website", "2"),
+                                              Option("WhatsApp verified", "whatsapp", "3"), Option("Reception or landline", "reception", "4"),
+                                              Option("Email found", "email", "5"), Option("Minimum rating", "min_rating", "6"),
+                                              Option("Minimum reviews", "min_reviews", "7"), Option("Search text", "query_text", "8")],
+                            filterable=True, default=0, hint="scroll or type to filter")
+        if pick is None:
+            continue
+        chosen = pick.value
+        if chosen == "sort":
+            picked = ui.menu("Sort leads by", sorts, default=0)
+            if picked is not None:
+                a.sort = picked.value or None
+        elif chosen in _set:
+            picked = ui.menu(pick.label, yn, default=0)
+            if picked is not None:
+                setattr(a, chosen, picked.value or None)
+        elif chosen == "min_rating":
+            raw = ui.ask("Minimum rating 0 to 5 (blank for any)", "")
+            try:
+                value = float(raw)
+                a.min_rating = round(value, 1) if 0 < value <= 5 else None
+            except (TypeError, ValueError):
+                a.min_rating = None
+        elif chosen == "min_reviews":
+            raw = ui.ask("Minimum reviews (blank for any)", "")
+            a.min_reviews = int(raw) if str(raw).strip().isdigit() else None
+        elif chosen == "query_text":
+            text = ui.ask("Search text (blank for any)", "")
+            a.query_text = str(text).strip() or None
+    a.limit = getattr(a, "limit", None) or 50
     return cmd_leads(app)
 
 
 def home(app):
     """The menu a non technical user sees when no command is given."""
+    app._in_home = True
     code = ensure_ready(app)
     if code:
         return code
@@ -1514,7 +1615,7 @@ def home(app):
 COMMANDS = {"login": cmd_login, "pair": cmd_pair, "handoff": cmd_handoff, "status": cmd_status, "sweep": cmd_sweep, "discover": cmd_sweep, "plan": cmd_plan, "sync": cmd_sync,
             "leads": cmd_leads, "dnc": cmd_dnc, "export": cmd_export, "logout": cmd_logout, "packs": cmd_packs,
             "config": cmd_config, "jobs": cmd_jobs, "audits": cmd_audits, "diagnostics": cmd_doctor,
-            "version": cmd_version}
+            "version": cmd_version, "update": cmd_update}
 
 
 def main(argv=None, env=None, keysrc="auto", stream=None):
@@ -1533,6 +1634,12 @@ def main(argv=None, env=None, keysrc="auto", stream=None):
     ui = make_ui(args, env, keysrc, stream)
     app = App(args, env, ui, keysrc)
     try:
+        if not app.demo and not getattr(args, "json", False) and getattr(args, "command", None) != "update":
+            try:
+                app.base_url = settings.resolve_base_url(getattr(args, "api", None), env, app.config, app.account)
+            except ValueError:
+                app.base_url = ""
+            selfupdate.maybe_auto_update(app)
         if args.doctor:
             return cmd_doctor(app)
         if args.command:

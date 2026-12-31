@@ -144,7 +144,7 @@ def sync_leads(api, email, secret, leads, sleep=time.sleep, nonce=canon.new_nonc
 
 
 def fetch_leads(api, email, secret, limit=100, offset=0, track=None, status=None, zone=None, q=None,
-                sort=None, website=None, min_reviews=None, whatsapp=None, reception=None, email_filter=None,
+                sort=None, website=None, min_rating=None, min_reviews=None, whatsapp=None, reception=None, email_filter=None,
                 nonce=canon.new_nonce, now=canon.iso_now, device_id=""):
     """GET /api/leads with a signed query. Returns the response dict."""
     params = {"email": email, "limit": int(limit), "timestamp": now(), "nonce": nonce()}
@@ -164,6 +164,8 @@ def fetch_leads(api, email, secret, limit=100, offset=0, track=None, status=None
         params["sort"] = sort
     if website:
         params["website"] = website
+    if min_rating:
+        params["min_rating"] = float(min_rating)
     if min_reviews:
         params["min_reviews"] = int(min_reviews)
     if whatsapp:

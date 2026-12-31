@@ -115,7 +115,15 @@ export async function request<T>(method: string, path: string, options: RequestO
       typeof record.message === "string" ? record.message : typeof record.error === "string" && record.error !== "INTERNAL_ERROR" ? record.error : "";
     const retryAfter = typeof record.retry_after === "number" ? record.retry_after : Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : null;
     const status = res.ok ? 400 : res.status;
-    const err = new ApiError({ status, code, message, retryAfter });
+    const suggestions = Array.isArray(record.suggestions)
+      ? (record.suggestions as unknown[]).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object").map((item) => ({
+          name: typeof item.name === "string" ? item.name : undefined,
+          label: typeof item.label === "string" ? item.label : undefined,
+          value: typeof item.value === "string" ? item.value : undefined,
+          country_code: typeof item.country_code === "string" ? item.country_code : undefined,
+        }))
+      : [];
+    const err = new ApiError({ status, code, message, retryAfter, suggestions, query: typeof record.query === "string" ? record.query : "" });
     if (err.kind === "unauthenticated" && options.coordinate401 !== false && !signalled) {
       signalled = true;
       unauthenticatedHandler?.();

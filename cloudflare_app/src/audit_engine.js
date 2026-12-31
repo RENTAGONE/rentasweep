@@ -288,7 +288,7 @@ export function whatsappState(input = {}) {
 export function businessProfileUrl(placeId) {
   const id = String(placeId || "").trim();
   if (!id) return "";
-  return "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(id);
+  return "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(id).replace(/%3A/gi, ":");
 }
 
 // Global fallback, used when no country pack matches. Direct mobile first.

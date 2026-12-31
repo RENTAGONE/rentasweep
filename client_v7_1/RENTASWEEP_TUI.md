@@ -2,7 +2,11 @@
 
 Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`. The requirements file installs `rich`, `requests`, and `openpyxl`. The one-line installer adds `rentasweep` and alias `rentagone`; it does not install `rg`.
 
-No flags are needed. With no command it opens a menu: account and status, run a job, run plan sent from the website, leads with sort and filters, sync, jobs, Do Not Contact list, export, pairing and doctor. Pick an item by number or arrow keys. The header shows `no cap` for plans without a lead limit.
+No flags are needed. With no command it opens a menu: account and status, run a job, run plan sent from the website, leads with sort and filters, sync, jobs, Do Not Contact list, export, pairing and doctor. Pick an item by number or arrow keys. The header shows `no cap` for plans without a lead limit. Pairing opens the menu automatically and prints the `rentasweep` command to open it again.
+
+The Leads menu has one `Add filter or sort` box. It opens a scrollable list (sort, website, WhatsApp, reception, email, minimum rating, minimum reviews, search text). Add one filter, then pick another or show the leads. The active filters stay on screen.
+
+The CLI checks `/api/cli/version` on start. When the server has a newer build, the installed CLI downloads it, checks the SHA-256, replaces its own files under `~/.rentasweep/src` and restarts with the same arguments. Set `RENTASWEEP_NO_AUTO_UPDATE=1` to turn this off. Run `rentasweep update` to update by hand.
 
 ## Layouts
 

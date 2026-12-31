@@ -25,7 +25,7 @@ import type {
 } from "../../api/types.ts";
 import { COUNTRIES, countryByCode } from "../../lib/countries.ts";
 import { formatDate, formatDateTime } from "../../lib/format.ts";
-import { ApiError } from "../../lib/errors.ts";
+import { ApiError, type PlaceSuggestion } from "../../lib/errors.ts";
 import { useSession } from "../../state/session.tsx";
 import { useToast } from "../../state/toast.tsx";
 import { Banner, Button, CopyButton, EmptyState, ErrorBanner, PageHead, ScoreBadge, Select, Skeleton, TextField } from "../../ui/kit.tsx";
@@ -606,6 +606,41 @@ export function Discovery() {
     } catch (e) { setError(e); } finally { setJobBusy(false); }
   };
 
+  const placeError = previewError instanceof ApiError && previewError.suggestions.length
+    ? previewError
+    : error instanceof ApiError && error.suggestions.length ? error : null;
+  const placeHints: PlaceSuggestion[] = placeError ? placeError.suggestions : [];
+  const applyPlaceHint = (s: PlaceSuggestion) => {
+    let replacement = s.value || s.label || s.name || "";
+    if (countries.length <= 1 && s.country_code) {
+      if (!countries.length || s.country_code !== countries[0]) updateCountries([s.country_code]);
+      replacement = s.name || s.value || s.label || "";
+    }
+    if (!replacement) return;
+    const typed = (placeError?.query || "").trim().toLowerCase();
+    const swap = (text: string): string => {
+      const lines = text.split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if ((typed && line.toLowerCase() === typed) || (!typed && line && line.toLowerCase() === (s.name || "").toLowerCase())) {
+          lines[i] = replacement;
+          return lines.join("\n");
+        }
+      }
+      return text;
+    };
+    const nextLoc = swap(locationText);
+    if (nextLoc !== locationText) setLocationText(nextLoc);
+    else {
+      const nextCity = swap(cityText);
+      if (nextCity !== cityText) setCityText(nextCity);
+      else setLocationText((locationText.trim() ? locationText.replace(/\n?$/, "\n") : "") + replacement);
+    }
+    setError(null);
+    setPreviewError(null);
+    clearPreview();
+  };
+
   const planProblem = (): string => {
     if (!countries.length) return "Select at least one country.";
     if (!niches.length) return "Enter at least one niche or category.";
@@ -876,6 +911,18 @@ export function Discovery() {
         {runIn === "cli" ? <p className="small muted">Send to CLI creates one queued job. No paired device yet? <a href="/cli">Install and pair the CLI</a>, then run the handoff command.</p> : null}
         {error ? <ErrorBanner error={error} /> : null}
         {previewError ? <ErrorBanner error={previewError} /> : null}
+        {placeHints.length ? (
+          <div className="stack-sm" role="status">
+            <span className="small secondary">Did you mean:</span>
+            <div className="chips">
+              {placeHints.map((s) => (
+                <button key={s.label || s.name || s.value} type="button" className="chip" style={{ cursor: "pointer" }} onClick={() => applyPlaceHint(s)}>
+                  {s.label || s.name || s.value}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {preview && planning ? (
           <div className="card stack" aria-label="Plan preview">

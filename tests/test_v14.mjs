@@ -251,7 +251,8 @@ const siteFetch = async (target) => {
   const badCountry = await post("/api/discovery/plan", { ...previewBody, countries: ["Atlantis"] }, cookie);
   check("unknown country is rejected with INVALID_COUNTRY", badCountry.status === 400 && (await badCountry.json()).code === "INVALID_COUNTRY", String(badCountry.status));
   const mismatch = await post("/api/discovery/plan", { ...previewBody, locations: [{ raw_input: "New York", country_code: "US" }] }, cookie);
-  check("location outside selected countries is rejected with LOCATION_COUNTRY_MISMATCH", mismatch.status === 400 && (await mismatch.json()).code === "LOCATION_COUNTRY_MISMATCH", String(mismatch.status));
+  const mismatchBody = await mismatch.json();
+  check("location outside selected countries is rejected with LOCATION_COUNTRY_MISMATCH", mismatch.status === 400 && mismatchBody.code === "LOCATION_COUNTRY_MISMATCH", String(mismatch.status));
   const multiCountry = await post("/api/discovery/plan", { countries: ["GB", "US"], niches: ["dentist"] }, cookie);
   const mc = await multiCountry.json();
   check("country-wide search creates one partition per country", multiCountry.status === 200 && mc.plan.partitions.length === 2 && mc.plan.partitions.every((p) => p.location.type === "country"), JSON.stringify(mc.plan && mc.plan.partitions));
@@ -310,6 +311,7 @@ const siteFetch = async (target) => {
   const job = jobBody.job || {};
   check("v1 discovery job completes with partitions and target summary", jobRes.status === 200 && job.status === "completed" && (job.partitions || []).length === 2 && job.target_summary && job.target_summary.max_intended === 4, JSON.stringify({ status: jobRes.status, code: jobBody.code, jobStatus: job.status, parts: job.partitions && job.partitions.length }));
   check("v1 job dedupes results, records counts and audits candidates", job.counts && job.counts.found === 4 && job.counts.unique === 2 && job.counts.accepted === 2 && job.counts.audited === 2 && (job.candidates || []).every((c) => c.partition_id && c.location === "London"), JSON.stringify({ counts: job.counts, candidates: (job.candidates || []).map((c) => ({ p: c.partition_id, l: c.location, cat: c.category })) }));
+  check("business profile links keep a readable place_id colon", (job.candidates || []).every((c) => !c.business_profile_url || (c.business_profile_url.startsWith("https://www.google.com/maps/place/?q=place_id:") && !c.business_profile_url.includes("%3A"))), JSON.stringify((job.candidates || []).map((c) => c.business_profile_url)));
   check("v1 job candidates belong to the right niche partitions", (job.candidates || []).map((c) => c.category).sort().join(",") === "dentist,orthodontist", JSON.stringify((job.candidates || []).map((c) => c.category)));
   const jobGet = await request("/api/discovery/jobs/" + job.id, { headers: { cookie } });
   const jg = await jobGet.json();
@@ -457,7 +459,12 @@ const siteFetch = async (target) => {
   const jobsAfter = db.prepare("SELECT COUNT(*) AS c FROM jobs WHERE user_id = ?").get(packUser.id).c;
   check("discovery job creation rejects the mismatch before provider work", crossJob.status === 400 && crossJobBody.code === "LOCATION_COUNTRY_MISMATCH" && jobsAfter === jobsBefore, JSON.stringify({ status: crossJob.status, code: crossJobBody.code, jobsBefore, jobsAfter }));
   const legacyCross = await post("/api/discovery/jobs", { location: "New York", category: "dentist", country: "United Kingdom", mode: "free" }, packCookie);
-  check("legacy discovery job creation rejects the same mismatch", legacyCross.status === 400 && (await legacyCross.json()).code === "LOCATION_COUNTRY_MISMATCH", String(legacyCross.status));
+  const legacyCrossBody = await legacyCross.json();
+  check("legacy discovery job creation rejects the same mismatch", legacyCross.status === 400 && legacyCrossBody.code === "LOCATION_COUNTRY_MISMATCH", String(legacyCross.status));
+  check("country mismatch carries a did-you-mean suggestion", Array.isArray(legacyCrossBody.suggestions) && legacyCrossBody.suggestions.some((s) => s.country_code === "US" && /New York/.test(s.label || "")), JSON.stringify(legacyCrossBody.suggestions));
+  const typo = await post("/api/discovery/plan", { countries: ["United Kingdom"], locations: [{ raw_input: "Londn", country_code: "GB" }], niches: ["dentist"], target: { scope: "job_total_unique", value: 5 } }, packCookie);
+  const typoBody = await typo.json();
+  check("a near-miss location returns LOCATION_NOT_FOUND with the correct name", typo.status === 400 && typoBody.code === "LOCATION_NOT_FOUND" && /Did you mean/.test(typoBody.message) && Array.isArray(typoBody.suggestions) && typoBody.suggestions.some((s) => s.name === "London" && s.country_code === "GB"), JSON.stringify({ status: typo.status, code: typoBody.code, message: typoBody.message, suggestions: typoBody.suggestions }));
 }
 
 console.log("\nv14 tests passed: " + passed);

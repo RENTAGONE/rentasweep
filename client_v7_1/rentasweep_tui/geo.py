@@ -238,6 +238,45 @@ def geocode_custom(text, packs, custom_places=None):
     return None
 
 
+def suggest_places(text, packs, limit=3):
+    """Closest zone or city names for a typed place that did not match. Returns [(label, place)]."""
+    from difflib import SequenceMatcher
+    q = str(text or "").strip().lower()
+    if not q:
+        return []
+    scored = []
+    for pack in packs:
+        label_base = pack_label(pack)
+        entries = [(str(zone.get("name", "")), zone) for zone in pack.get("zones") or []]
+        city = str(pack.get("city", "")).strip()
+        if city and not any(city.lower() == name.lower() for name, _ in entries):
+            center = _center_coords(pack)
+            if center:
+                entries.append((city, {"number": 0, "name": city + " center", "city": city, "coords": center, "tier": "Tier-2"}))
+        for name, zone in entries:
+            if not name:
+                continue
+            low = name.lower()
+            ratio = SequenceMatcher(None, q, low).ratio()
+            if low.startswith(q) or (len(q) >= 3 and q in low):
+                ratio = max(ratio, 0.8)
+            if ratio >= 0.6:
+                scored.append((ratio, name, pack, zone))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    out, seen = [], set()
+    for _ratio, name, pack, zone in scored:
+        key = (name.lower(), str(pack.get("slug") or pack_iso(pack)))
+        if key in seen:
+            continue
+        seen.add(key)
+        place = zone_place(pack, zone)
+        place["name"] = name
+        out.append(("%s | %s" % (name, label_base), place))
+        if len(out) >= limit:
+            break
+    return out
+
+
 def custom_entry(name, lat, lng, iso, radius_km=5, city=""):
     """A place built from explicit user coordinates."""
     coords = coords_text(lat, lng, zoom_for_radius(radius_km))

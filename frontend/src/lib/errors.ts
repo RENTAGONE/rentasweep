@@ -32,6 +32,17 @@ export interface ApiErrorInit {
   retryAfter?: number | null;
   /** True when a mutation may or may not have reached the server. */
   outcomeUnknown?: boolean;
+  /** Place name suggestions for a near-miss location error. */
+  suggestions?: PlaceSuggestion[];
+  /** The typed location the server did not find. */
+  query?: string;
+}
+
+export interface PlaceSuggestion {
+  name?: string;
+  label?: string;
+  value?: string;
+  country_code?: string;
 }
 
 export class ApiError extends Error {
@@ -40,6 +51,8 @@ export class ApiError extends Error {
   kind: ErrorKind;
   retryAfter: number | null;
   outcomeUnknown: boolean;
+  suggestions: PlaceSuggestion[];
+  query: string;
 
   constructor(init: ApiErrorInit) {
     super(init.message);
@@ -48,6 +61,8 @@ export class ApiError extends Error {
     this.code = init.code;
     this.retryAfter = init.retryAfter ?? null;
     this.outcomeUnknown = Boolean(init.outcomeUnknown);
+    this.suggestions = Array.isArray(init.suggestions) ? init.suggestions : [];
+    this.query = init.query || "";
     this.kind = classify(init.status, init.code);
   }
 }
@@ -126,6 +141,8 @@ const SAFE_DETAIL = new Set([
   "EMAIL_NOT_CONFIGURED",
   "WEBHOOK_FAILED",
   "NOT_FOUND",
+  "LOCATION_NOT_FOUND",
+  "LOCATION_COUNTRY_MISMATCH",
 ]);
 
 export function describeError(err: unknown): ErrorView {

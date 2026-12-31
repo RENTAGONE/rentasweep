@@ -19,6 +19,9 @@
  * carries a factual friction score and the verified defect list only.
  */
 
+// CLI auto-update identity. Update both values together with the packaged bundle.
+const CLI_BUILD_ID = "2026-12-31.1";
+const CLI_BUNDLE_SHA256 = "a525fc163df511907fdcc97640cd3f0b58f322ddb13ff5240defe56d52b72419";
 const PLANS = ["FREE", "PRO", "AGENCY", "OWNER"];
 const FREE_DAILY = 15;
 const PRO_MONTHLY = 1500;
@@ -2430,7 +2433,7 @@ const ADVANCED_LEAD_SORTS = ["reviews_desc", "rating_desc", "friction_asc"];
 // under Features, so the owner decides which plans get them.
 async function leadQueryGate(env, url, user, plan) {
   const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
-  const wantsFilters = ["website", "whatsapp", "reception", "has_email", "min_reviews"].some((key) => String(url.searchParams.get(key) || "").trim() !== "");
+  const wantsFilters = ["website", "whatsapp", "reception", "has_email", "min_reviews", "min_rating"].some((key) => String(url.searchParams.get(key) || "").trim() !== "");
   const sort = String(url.searchParams.get("sort") || "").trim().toLowerCase();
   const wantsSort = ADVANCED_LEAD_SORTS.includes(sort);
   if (!wantsFilters && !wantsSort) return "";
@@ -2526,6 +2529,11 @@ function leadFilterFor(url, user) {
     clauses.push("COALESCE(reviews_count, 0) >= ?");
     binds.push(minReviews);
   }
+  const minRating = Number(url.searchParams.get("min_rating") || 0);
+  if (Number.isFinite(minRating) && minRating > 0) {
+    clauses.push("COALESCE(rating, 0) >= ?");
+    binds.push(Math.min(5, minRating));
+  }
   const emailFilter = String(url.searchParams.get("has_email") || "").trim().toLowerCase();
   if (emailFilter === "yes") {
     clauses.push("(email IS NOT NULL AND TRIM(email) <> '')");
@@ -2611,7 +2619,9 @@ function shapeLeadRows(rows, plan, quota, godLimit) {
     shaped.rules_version = auditInfo.rules_version || payload.rules_version || AUDIT_RULES_VERSION;
     shaped.audited_at = auditInfo.audited_at || row.last_audited_at || null;
     shaped.audit_history = hide ? [] : auditHistory;
-    shaped.business_profile_url = hide ? "" : (payload.business_profile_url || businessProfileUrl(row.place_id));
+    const profileFromId = businessProfileUrl(row.place_id || (payload && payload.place_id) || shaped.place_id || "");
+    const storedProfile = String((payload && payload.business_profile_url) || "").replace(/place_id%3A/gi, "place_id:");
+    shaped.business_profile_url = hide ? "" : (profileFromId || storedProfile);
     shaped.god_explanation = godTierExplanation(shaped, intOrZero(shaped.score) || 0);
     return shaped;
   });
@@ -4106,6 +4116,35 @@ function discoveryPackCountry(pack) {
 // Reject a location that an active country pack lists under another country.
 // This catches the reported UK selection with a New York location before any
 // provider call. Unknown custom places pass through as written.
+function discoveryEditDistance(a, b) {
+  const s = String(a || "");
+  const t = String(b || "");
+  const m = s.length;
+  const n = t.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (s[i - 1] === t[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function discoveryNameScore(query, candidate) {
+  if (!query || !candidate) return 0;
+  if (query === candidate) return 1;
+  const max = Math.max(query.length, candidate.length);
+  const sim = 1 - discoveryEditDistance(query, candidate) / max;
+  if (query.length >= 3 && candidate.startsWith(query)) return Math.max(sim, 0.82);
+  if (candidate.length >= 3 && query.startsWith(candidate)) return Math.max(sim, 0.82);
+  return sim;
+}
+
 async function discoveryPackLocationError(env, ctx, allowed, locations) {
   let packs = [];
   try {
@@ -4113,27 +4152,70 @@ async function discoveryPackLocationError(env, ctx, allowed, locations) {
   } catch (err) {
     return null;
   }
+  // Real place names per country: pack city, pack name, region and every zone.
   const index = new Map();
+  const byCountry = new Map();
+  const addName = (code, name) => {
+    const display = discoveryClean(name, 80);
+    const key = display.toLowerCase();
+    if (!display || !key) return;
+    if (!index.has(key)) index.set(key, new Set());
+    index.get(key).add(code);
+    if (!byCountry.has(code)) byCountry.set(code, new Map());
+    if (!byCountry.get(code).has(key)) byCountry.get(code).set(key, display);
+  };
   for (const pack of packs) {
     const code = discoveryPackCountry(pack);
     if (!code) continue;
+    addName(code, pack.city);
+    addName(code, pack.name);
+    addName(code, pack.country);
+    addName(code, pack.region);
     for (const zone of pack.zones || []) {
-      const names = [zone && zone.name, zone && zone.label].concat(Array.isArray(zone && zone.aliases) ? zone.aliases : []);
-      for (const name of names) {
-        const key = discoveryClean(name, 80).toLowerCase();
-        if (!key) continue;
-        if (!index.has(key)) index.set(key, new Set());
-        index.get(key).add(code);
-      }
+      const names = [zone && zone.name, zone && zone.label, zone && zone.city].concat(Array.isArray(zone && zone.aliases) ? zone.aliases : []);
+      for (const name of names) addName(code, name);
     }
   }
+  const entries = [];
+  byCountry.forEach((names, code) => {
+    names.forEach((display, key) => entries.push({ key, display, cc: code }));
+  });
   for (const loc of locations || []) {
     if (!loc || !loc.raw_input || loc.type === "country") continue;
-    const owners = index.get(String(loc.raw_input).trim().toLowerCase());
-    if (!owners || !owners.size || !loc.country_code || owners.has(loc.country_code)) continue;
-    const ownerList = Array.from(owners).sort().join(", ");
-    const message = "Location \"" + loc.raw_input + "\" is listed in the " + ownerList + " country pack, not " + loc.country_code + ". Pick the matching country or change the location.";
-    return { code: "LOCATION_COUNTRY_MISMATCH", field: "locations", message, owners: Array.from(owners).sort() };
+    const raw = String(loc.raw_input).trim();
+    const key = raw.toLowerCase();
+    const code = String(loc.country_code || "").toUpperCase();
+    if (!key) continue;
+    const owners = index.get(key);
+    if (owners && owners.size) {
+      if (!code || owners.has(code)) continue;
+      const ownerList = Array.from(owners).sort();
+      const suggestions = ownerList.map((cc) => ({ name: raw, country_code: cc, label: raw + ", " + cc, value: raw + ", " + cc }));
+      const message = "Location \"" + raw + "\" is listed in the " + ownerList.join(", ") + " country pack, not " + code + ". Did you mean \"" + suggestions[0].label + "\"? Pick the matching country or change the location.";
+      return { code: "LOCATION_COUNTRY_MISMATCH", field: "locations", message, query: raw, owners: ownerList, suggestions };
+    }
+    // A near miss is reported as a suggestion instead of a silent custom place.
+    const scored = [];
+    for (const entry of entries) {
+      const score = discoveryNameScore(key, entry.key);
+      if (score >= 0.62) scored.push({ ...entry, score: score + (entry.cc === code ? 0.15 : 0) });
+    }
+    scored.sort((a, b) => b.score - a.score || a.display.localeCompare(b.display) || a.cc.localeCompare(b.cc));
+    const picked = [];
+    const seen = new Set();
+    for (const item of scored) {
+      const id = item.display.toLowerCase() + "|" + item.cc;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const label = item.display + ", " + item.cc;
+      picked.push({ name: item.display, country_code: item.cc, label, value: item.cc === code ? item.display : label });
+      if (picked.length >= 3) break;
+    }
+    if (picked.length) {
+      const where = code || "the selected country";
+      const message = "Location \"" + raw + "\" was not found in " + where + ". Did you mean \"" + picked[0].label + "\"?";
+      return { code: "LOCATION_NOT_FOUND", field: "locations", message, query: raw, country_code: code, suggestions: picked };
+    }
   }
   return null;
 }
@@ -4159,7 +4241,7 @@ async function handleDiscoveryPlan(env, ctx, request) {
   }
   const packError = await discoveryPackLocationError(env, ctx, String(user.allowed_countries || ""), normalized.plan.locations);
   if (packError) {
-    return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], warnings: normalized.warnings, preview: true }, 400);
+    return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], suggestions: packError.suggestions || [], query: packError.query || "", warnings: normalized.warnings, preview: true }, 400);
   }
   if (discoveryFiltersActive(normalized.plan.filters) && !(await discoveryFiltersAllowed(env, user, planName))) {
     return json({ ok: false, code: "FEATURE_DISABLED", message: DISCOVERY_FILTER_LOCK_MESSAGE }, 403);
@@ -4207,7 +4289,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   }
   const packError = await discoveryPackLocationError(env, ctx, String(user.allowed_countries || ""), normalized.plan.locations);
   if (packError) {
-    return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], warnings: normalized.warnings }, 400);
+    return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], suggestions: packError.suggestions || [], query: packError.query || "", warnings: normalized.warnings }, 400);
   }
   const plan = normalized.plan;
   const filters = plan.filters || normalizeDiscoveryFilters(payload.filters, []);
@@ -4470,7 +4552,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
   const legacyCountryCode = country ? discoveryCountryCode(country) : "";
   if (location) {
     const packError = await discoveryPackLocationError(env, ctx, String(user.allowed_countries || ""), [{ raw_input: location, type: "locality", country_code: legacyCountryCode }]);
-    if (packError) return json({ ok: false, code: packError.code, message: packError.message, errors: [packError] }, 400);
+    if (packError) return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], suggestions: packError.suggestions || [], query: packError.query || "" }, 400);
   }
   const rawMode = payload.mode == null || payload.mode === "" ? "hybrid" : String(payload.mode).trim().toLowerCase();
   if (!DISCOVERY_MODES.includes(rawMode)) {
@@ -7348,7 +7430,7 @@ async function handleAdmin(env, request, action) {
     if (statusFilter === "revoked") clauses.push("d.revoked_at IS NOT NULL");
     else if (statusFilter === "active") clauses.push("d.revoked_at IS NULL");
     const rows = await env.DB.prepare(
-      "SELECT d.id, d.device_hash, d.device_id, d.device_name, d.user_id, d.trial_claimed, d.last_seen_at, d.revoked_at, u.email, u.plan, u.status AS account_status FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE " + clauses.join(" AND ") + " ORDER BY d.last_seen_at DESC LIMIT ?"
+      "SELECT d.device_hash, d.device_id, d.device_name, d.user_id, d.trial_claimed, d.last_seen_at, d.revoked_at, u.email, u.plan, u.status AS account_status FROM devices d LEFT JOIN users u ON u.id = d.user_id WHERE " + clauses.join(" AND ") + " ORDER BY d.last_seen_at DESC LIMIT ?"
     ).bind(...binds, limit).all();
     let pendingCodes = 0;
     let revokedSessions = 0;
@@ -8924,6 +9006,9 @@ async function handleApi(env, ctx, request) {
 
   if (request.method === "GET" && path === "/api/health") {
     return json({ ok: true, service: "rentasweep", version: String(env.LATEST_VERSION || "1.1.0"), sandbox: "ok" });
+  }
+  if (request.method === "GET" && path === "/api/cli/version") {
+    return json({ ok: true, build: CLI_BUILD_ID, version: String(env.LATEST_VERSION || "1.0.0"), url: "/cli/rentasweep-client.tar.gz", sha256: CLI_BUNDLE_SHA256 });
   }
   if (request.method === "GET" && path === "/api/config") {
     const proPrice = String(cfg.PRICE_PRO || "$29/mo");
