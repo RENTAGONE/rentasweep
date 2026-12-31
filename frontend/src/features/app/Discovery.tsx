@@ -57,6 +57,30 @@ const COUNTRY_ALIASES: Record<string, string> = {
   uae: "AE", "united arab emirates": "AE", holland: "NL", "the netherlands": "NL",
 };
 
+const WEBSITE_FILTER_OPTIONS = [
+  { value: "any", label: "Any website" },
+  { value: "no", label: "No website only" },
+  { value: "yes", label: "Has a website" },
+] as const;
+
+type RecentPlace = { name: string; country: string; kind: "area" | "city" };
+const RECENT_PLACES_KEY = "rs_recent_places";
+
+function loadRecentPlaces(): RecentPlace[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_PLACES_KEY) || "[]";
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((p) => p && typeof p.name === "string" && p.name).slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentPlaces(list: RecentPlace[]) {
+  try { window.localStorage.setItem(RECENT_PLACES_KEY, JSON.stringify(list.slice(0, 12))); } catch { /* local-only knowledge base */ }
+}
+
 const STATUS_LABEL: Record<string, string> = {
   queued: "Queued",
   running: "Running",
@@ -113,17 +137,53 @@ function NicheRules({ query }: { query: string }) {
   );
 }
 
+const SUGGEST_CACHE_KEY = "rs_suggest_cache_v1";
+
+function suggestCacheKey(kind: string, query: string, country?: string): string {
+  return `${kind}|${country || ""}|${query.trim().toLowerCase()}`;
+}
+
+function readSuggestCache(key: string): { value: string; label: string }[] {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(SUGGEST_CACHE_KEY) || "{}");
+    const items = all && all[key];
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSuggestCache(key: string, items: { value: string; label: string }[]) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(SUGGEST_CACHE_KEY) || "{}") || {};
+    all[key] = items;
+    const keys = Object.keys(all);
+    for (const old of keys.slice(0, Math.max(0, keys.length - 40))) delete all[old];
+    window.localStorage.setItem(SUGGEST_CACHE_KEY, JSON.stringify(all));
+  } catch { /* local-only suggestion knowledge */ }
+}
+
 function Suggestions({ kind, query, country, onPick }: { kind: "niche" | "place"; query: string; country?: string; onPick: (v: string) => void }) {
-  const [items, setItems] = useState<{ value: string; label: string }[]>([]);
+  const trimmed = query.trim();
+  const cacheKey = suggestCacheKey(kind, trimmed, country);
+  const [items, setItems] = useState<{ value: string; label: string }[]>(() => (trimmed ? readSuggestCache(cacheKey) : []));
   useEffect(() => {
+    if (!trimmed) { setItems([]); return undefined; }
     let live = true;
+    const cached = readSuggestCache(cacheKey);
+    if (cached.length) setItems(cached);
     const timer = window.setTimeout(() => {
-      getSuggestions(kind, query, country)
-        .then((r) => { if (live) setItems(r.suggestions || []); })
-        .catch(() => { if (live) setItems([]); });
+      getSuggestions(kind, trimmed, country)
+        .then((r) => {
+          if (!live) return;
+          const next = r.suggestions || [];
+          setItems(next);
+          writeSuggestCache(cacheKey, next);
+        })
+        .catch(() => { if (live && !cached.length) setItems([]); });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [kind, query, country]);
+  }, [kind, trimmed, country, cacheKey]);
   if (!items.length) return null;
   return (
     <div className="chips" style={{ marginTop: 6 }} aria-label={kind === "niche" ? "Suggested niches" : "Suggested locations"}>
@@ -210,6 +270,16 @@ function auditLabel(candidate: DiscoveryCandidate): string {
     case "unreachable": return "Website unreachable";
     default: return "Not audited";
   }
+}
+
+function discoveryFilterLabel(filters: { website?: string; min_rating?: number; min_reviews?: number } | undefined): string {
+  if (!filters) return "";
+  const parts: string[] = [];
+  if (filters.website === "no") parts.push("no website");
+  if (filters.website === "yes") parts.push("has a website");
+  if (Number(filters.min_rating || 0) > 0) parts.push(`rating ${filters.min_rating}+`);
+  if (Number(filters.min_reviews || 0) > 0) parts.push(`${filters.min_reviews}+ reviews`);
+  return parts.join(", ");
 }
 
 function candidateKey(candidate: DiscoveryCandidate): string {
@@ -322,6 +392,11 @@ export function Discovery() {
   const [handoff, setHandoff] = useState<CliHandoffResponse | null>(null);
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [locationText, setLocationText] = useState("");
+  const [cityText, setCityText] = useState("");
+  const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>(loadRecentPlaces);
+  const [websiteFilter, setWebsiteFilter] = useState("any");
+  const [minRating, setMinRating] = useState("");
+  const [minReviews, setMinReviews] = useState("");
   const [nicheText, setNicheText] = useState("");
   const [searchMode, setSearchMode] = useState("balanced");
   const [fetchMode, setFetchMode] = useState("hybrid");
@@ -359,24 +434,64 @@ export function Discovery() {
   };
   const niches = useMemo(() => Array.from(new Set(splitList(nicheText))), [nicheText]);
   const locationLines = useMemo(() => locationText.split("\n").map((line) => line.trim()).filter(Boolean), [locationText]);
+  const cityLines = useMemo(() => cityText.split("\n").map((line) => line.trim()).filter(Boolean), [cityText]);
+  const placeLines = useMemo(
+    () => [...locationLines.map((line) => ({ line, type: "locality" })), ...cityLines.map((line) => ({ line, type: "city" }))],
+    [locationLines, cityLines],
+  );
 
   // Each line is either a place name (single selected country) or "Place, CC".
-  // With several countries, a location line must carry its own country code.
+  // With several countries, a place line must carry its own country code.
   const parsedLocations = useMemo(() => {
     const out: { raw_input: string; country_code?: string; type?: string }[] = [];
-    for (const line of locationLines) {
-      const match = line.match(/^(.*?)[,\s]+([A-Za-z]{2})$/);
+    for (const item of placeLines) {
+      const match = item.line.match(/^(.*?)[,\s]+([A-Za-z]{2})$/);
       if (countries.length > 1) {
         const code = match ? countryCode(match[2]) : "";
         if (!code) return [];
-        out.push({ raw_input: match ? match[1].trim() : line, country_code: code, type: "locality" });
+        out.push({ raw_input: match ? match[1].trim() : item.line, country_code: code, type: item.type });
       } else {
-        const bare = match && !line.includes(",") && line.length <= 2 ? line : null;
-        out.push({ raw_input: bare ? "" : line, country_code: countries[0], type: countries.length === 1 ? "locality" : "locality" });
+        const bare = match && !item.line.includes(",") && item.line.length <= 2 ? item.line : null;
+        out.push({ raw_input: bare ? "" : item.line, country_code: countries[0], type: item.type });
       }
     }
     return out;
-  }, [locationLines, countries]);
+  }, [placeLines, countries]);
+
+  const rememberPlaces = (places: { raw_input: string; country_code?: string; type?: string }[]) => {
+    const next = [...recentPlaces];
+    for (const place of places) {
+      const name = String(place.raw_input || "").trim();
+      if (!name) continue;
+      const country = String(place.country_code || "");
+      const kind: "area" | "city" = place.type === "city" ? "city" : "area";
+      const key = (p: RecentPlace) => `${p.kind}|${p.name.toLowerCase()}|${p.country}`;
+      const entry: RecentPlace = { name, country, kind };
+      const rest = next.filter((p) => key(p) !== key(entry));
+      next.splice(0, next.length, entry, ...rest);
+    }
+    setRecentPlaces(next.slice(0, 12));
+    saveRecentPlaces(next);
+  };
+
+  const recentlyUsed = useMemo(() => {
+    const visible = recentPlaces.filter((p) => !p.country || !countries.length || countries.includes(p.country));
+    return (visible.length ? visible : recentPlaces).slice(0, 8);
+  }, [recentPlaces, countries]);
+
+  const addRecentPlace = (p: RecentPlace) => {
+    const label = p.country && countries.length !== 1 ? `${p.name}, ${p.country}` : p.name;
+    if (p.kind === "city") {
+      const lines = cityText.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (!lines.some((l) => l.toLowerCase() === label.toLowerCase())) lines.push(label);
+      setCityText(lines.join("\n"));
+    } else {
+      const lines = locationText.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (!lines.some((l) => l.toLowerCase() === label.toLowerCase())) lines.push(label);
+      setLocationText(lines.join("\n"));
+    }
+    clearPreview();
+  };
 
   const planBody = useMemo(() => {
     const body: Record<string, unknown> = {
@@ -384,10 +499,13 @@ export function Discovery() {
       niches,
       search: searchMode === "custom" ? { mode: searchMode, fetch_mode: fetchMode } : { mode: searchMode },
       target: { scope: targetScope, value: Number(targetValue) || 0, include_existing: includeExisting },
+      filters: { website: websiteFilter, min_rating: Number(minRating) || 0, min_reviews: Number(minReviews) || 0 },
     };
     if (parsedLocations.length) body.locations = parsedLocations;
     return body;
-  }, [countries, niches, searchMode, fetchMode, targetScope, targetValue, includeExisting, parsedLocations]);
+  }, [countries, niches, searchMode, fetchMode, targetScope, targetValue, includeExisting, parsedLocations, websiteFilter, minRating, minReviews]);
+
+  const filtersActive = websiteFilter !== "any" || Number(minRating) > 0 || Number(minReviews) > 0;
 
   const refreshPreview = async () => {
     if (previewing) return;
@@ -395,6 +513,7 @@ export function Discovery() {
     try {
       const res = await previewDiscoveryPlan(planBody);
       setPreview(res);
+      rememberPlaces(parsedLocations);
     } catch (e) {
       setPreview(null);
       setPreviewError(e);
@@ -407,14 +526,15 @@ export function Discovery() {
     if (busy) return;
     if (!countries.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country." })); return; }
     if (!niches.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one niche or category." })); return; }
-    if (countries.length > 1 && locationLines.length && !parsedLocations.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search." }));
+    if (countries.length > 1 && placeLines.length && !parsedLocations.length) {
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty for country-wide search." }));
       return;
     }
     setError(null); setBusy(true); setJob(null); setSavedKeys(new Set());
     try {
       const res = await startDiscovery(planBody);
       setJob(res.job);
+      rememberPlaces(parsedLocations);
       const count = res.job.candidates?.length || 0;
       if (res.job.status === "failed") toast.push("error", "The discovery run failed. Review the job state and try again.");
       else if (res.job.status === "partial") toast.push("info", res.job.error_summary || "Some partitions failed. Completed partitions are shown.");
@@ -451,8 +571,8 @@ export function Discovery() {
       setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country and enter one niche before queuing a job." }));
       return;
     }
-    if (countries.length > 1 && locationLines.length && !parsedLocations.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty." }));
+    if (countries.length > 1 && placeLines.length && !parsedLocations.length) {
+      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty." }));
       return;
     }
     setError(null); setJobBusy(true);
@@ -468,7 +588,7 @@ export function Discovery() {
   const planProblem = (): string => {
     if (!countries.length) return "Select at least one country.";
     if (!niches.length) return "Enter at least one niche or category.";
-    if (countries.length > 1 && locationLines.length && !parsedLocations.length) return "With several countries, write each location line as \"Place, CC\" (for example \"London, GB\") or leave locations empty for country-wide search.";
+    if (countries.length > 1 && placeLines.length && !parsedLocations.length) return "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty for country-wide search.";
     return "";
   };
 
@@ -556,15 +676,15 @@ export function Discovery() {
   const cliCommand = useMemo(() => {
     if (!countries.length || countries.length > 1) return "";
     if (niches.length !== 1) return "";
-    if (!parsedLocations.length && locationLines.length) return "";
+    if (!parsedLocations.length && placeLines.length) return "";
     if (parsedLocations.length > 1) return "";
-    if (targetScope !== "job_total_unique" || includeExisting) return "";
+    if (targetScope !== "job_total_unique" || includeExisting || filtersActive) return "";
     const providerMode = searchMode === "precise" ? "serp" : searchMode === "expanded" ? "free" : searchMode === "custom" ? (fetchMode === "api" ? "serp" : fetchMode) : "auto";
     const parts = ["rentasweep", "sweep", "--country", shellQuote(countries[0]), "--niche", shellQuote(niches[0]), "--limit", String(Number(targetValue) || 10), "--mode", providerMode];
     if (parsedLocations.length === 1 && parsedLocations[0].raw_input) parts.push("--place", shellQuote(parsedLocations[0].raw_input));
     parts.push("--yes");
     return parts.join(" ");
-  }, [countries, niches, parsedLocations, locationLines, targetScope, includeExisting, searchMode, fetchMode, targetValue]);
+  }, [countries, niches, parsedLocations, placeLines, targetScope, includeExisting, searchMode, fetchMode, targetValue, filtersActive]);
 
   const downloadPlan = () => {
     if (!preview) return;
@@ -640,23 +760,54 @@ export function Discovery() {
             }} />
             <NicheRules query={nicheText} />
           </div>
-          <div className="span-2">
-            <label className="label" htmlFor="disc-locations">Locations (optional)</label>
-            <textarea id="disc-locations" className="input" rows={2} value={locationText} onChange={(e) => { setLocationText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
-            <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(locationText.split("\n").pop() || "").trim()} onPick={(v) => {
-              const lines = locationText.split("\n").map((l) => l.trim()).filter(Boolean);
-              const typed = (locationText.split("\n").pop() || "").trim();
-              if (typed && lines.length) lines.pop();
-              if (!lines.some((l) => l.toLowerCase() === v.toLowerCase())) lines.push(v);
-              setLocationText(lines.join("\n"));
-              clearPreview();
-            }} />
-            <p className="small muted">One place per line. Leave empty to search each selected country as a whole. With several countries, write each line as "Place, CC" (for example "London, GB").</p>
+          <div className="span-2 form-grid two">
+            <div>
+              <label className="label" htmlFor="disc-locations">Area or region (optional)</label>
+              <textarea id="disc-locations" className="input" rows={2} value={locationText} onChange={(e) => { setLocationText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
+              <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(locationText.split("\n").pop() || "").trim()} onPick={(v) => {
+                const lines = locationText.split("\n").map((l) => l.trim()).filter(Boolean);
+                const typed = (locationText.split("\n").pop() || "").trim();
+                if (typed && lines.length) lines.pop();
+                if (!lines.some((l) => l.toLowerCase() === v.toLowerCase())) lines.push(v);
+                setLocationText(lines.join("\n"));
+                clearPreview();
+              }} />
+              <p className="small muted">Pick a zone from your country packs or type your own. One area per line.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="disc-cities">City (optional)</label>
+              <textarea id="disc-cities" className="input" rows={2} value={cityText} onChange={(e) => { setCityText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
+              <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(cityText.split("\n").pop() || "").trim()} onPick={(v) => {
+                const lines = cityText.split("\n").map((l) => l.trim()).filter(Boolean);
+                const typed = (cityText.split("\n").pop() || "").trim();
+                if (typed && lines.length) lines.pop();
+                if (!lines.some((l) => l.toLowerCase() === v.toLowerCase())) lines.push(v);
+                setCityText(lines.join("\n"));
+                clearPreview();
+              }} />
+              <p className="small muted">Use this box for city searches. One city per line.</p>
+            </div>
+            <p className="small muted span-2" style={{ margin: 0 }}>Both place boxes are optional. Leave both empty to search each selected country as a whole. With several countries, write each line as "Place, CC" (for example "London, GB").</p>
+            {recentlyUsed.length ? (
+              <div className="stack-sm span-2">
+                <span className="label">Recent places</span>
+                <div className="chips" aria-label="Recent places">
+                  {recentlyUsed.map((p) => (
+                    <button key={`${p.kind}|${p.name}|${p.country}`} type="button" className="chip" style={{ cursor: "pointer" }} onClick={() => addRecentPlace(p)}>
+                      {p.name}{p.country ? `, ${p.country}` : ""} <span className="muted">({p.kind === "city" ? "city" : "area"})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
           <Select label="Search mode" value={searchMode} options={SEARCH_MODE_OPTIONS} onChange={(v) => { setSearchMode(v); clearPreview(); }} />
           {searchMode === "custom" ? <Select label="Provider order" value={fetchMode} options={FETCH_MODE_OPTIONS} onChange={(v) => { setFetchMode(v); clearPreview(); }} /> : <div />}
           <Select label="Target counts" value={targetScope} options={TARGET_SCOPE_OPTIONS} onChange={(v) => { setTargetScope(v); clearPreview(); }} />
           <TextField label="Target value" required value={targetValue} onChange={(v) => { setTargetValue(v.replace(/[^0-9]/g, "").slice(0, 3)); clearPreview(); }} placeholder="10" maxLength={3} help="1 to 500 leads. A ceiling, not a guaranteed count." />
+          <Select label="Website" value={websiteFilter} options={WEBSITE_FILTER_OPTIONS} onChange={(v) => { setWebsiteFilter(v); clearPreview(); }} />
+          <TextField label="Minimum rating" value={minRating} onChange={(v) => { setMinRating(v.replace(/[^0-9.]/g, "").slice(0, 3)); clearPreview(); }} inputMode="decimal" placeholder="Any" maxLength={3} help="0 to 5 stars. Applies when the provider returns ratings." />
+          <TextField label="Minimum reviews" value={minReviews} onChange={(v) => { setMinReviews(v.replace(/[^0-9]/g, "").slice(0, 6)); clearPreview(); }} inputMode="numeric" placeholder="Any" maxLength={6} help="Businesses with fewer reviews are skipped before auditing." />
           <label className="row small" style={{ alignItems: "center", gap: 8 }}>
             <input type="checkbox" checked={includeExisting} onChange={(e) => { setIncludeExisting(e.target.checked); clearPreview(); }} />
             Count already saved leads toward the target
@@ -699,6 +850,7 @@ export function Discovery() {
               <Button onClick={downloadPlan}>Download plan JSON</Button>
             </div>
             <TargetSummaryLine summary={preview.target_summary || planning.target_summary} />
+            {discoveryFilterLabel(preview.plan.filters) ? <p className="small secondary">Lead filters: {discoveryFilterLabel(preview.plan.filters)}.</p> : null}
             <p className="small secondary">
               Provider mode: {preview.coverage_summary?.provider_mode || planning.search.fetch_mode}
               {preview.coverage_summary && preview.coverage_summary.provider_available === false ? " (no paid provider configured; api mode will be rejected)" : ""}.
@@ -790,7 +942,7 @@ export function Discovery() {
           {job.target_summary ? <TargetSummaryLine summary={job.target_summary} /> : null}
           {job.status !== "failed" && counts ? (
             <p className="small secondary">
-              Provider: {modeUsed || "none"}. Found {counts.found ?? 0}, unique {counts.unique ?? 0}, accepted {counts.accepted ?? candidates.length}, audited {counts.audited ?? 0}, Do Not Contact skipped {counts.dnc_skipped ?? 0}, already saved {counts.already_saved ?? 0}
+              Provider: {modeUsed || "none"}. Found {counts.found ?? 0}, unique {counts.unique ?? 0}, accepted {counts.accepted ?? candidates.length}, audited {counts.audited ?? 0}, filtered out {counts.filtered_skipped ?? 0}, Do Not Contact skipped {counts.dnc_skipped ?? 0}, already saved {counts.already_saved ?? 0}
               {counts.partitions_total ? `, partitions ${counts.partitions_total - (counts.partitions_failed ?? 0)} of ${counts.partitions_total} completed` : ""}.
             </p>
           ) : null}

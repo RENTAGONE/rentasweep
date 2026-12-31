@@ -49,7 +49,11 @@ def _trim(num):
 
 
 def pack_iso(pack):
-    """ISO alpha-2 derived from the slug: uk_gb gives GB, us_general gives US."""
+    """ISO alpha-2 from the pack fields first, then from the slug: uk_gb gives GB, us_general gives US."""
+    for key in ("iso", "iso2", "iso_code", "country_iso"):
+        value = str(pack.get(key) or "").strip().upper()
+        if len(value) == 2 and value.isalpha():
+            return value
     tokens = str(pack.get("slug", "")).lower().split("_")
     if tokens and len(tokens[-1]) == 2:
         return tokens[-1].upper()
@@ -83,6 +87,10 @@ def find_pack(packs, query):
                  str(pack.get("city", "")).lower()}
         if q in names:
             return pack
+    if len(q) == 2:
+        # A two letter query is an ISO code. Do not substring match it inside
+        # names such as Germany, because MA would wrongly pick that pack.
+        return None
     for pack in packs:
         if q and (q in str(pack.get("name", "")).lower() or q in str(pack.get("country", "")).lower()):
             return pack

@@ -3690,6 +3690,66 @@ function discoveryIsV1(payload) {
   );
 }
 
+const DISCOVERY_FILTER_WEBSITE = ["any", "yes", "no"];
+const DISCOVERY_FILTER_LIMITS = { min_rating: 5, min_reviews: 1000000 };
+
+// Optional lead filters for the businesses a discovery plan returns. They are
+// applied to provider results before dedupe and the target budget, so filtered
+// out businesses do not use the target ceiling or the audit budget.
+function normalizeDiscoveryFilters(raw, errors) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const out = { website: "any", min_rating: 0, min_reviews: 0 };
+  const website = String(src.website == null || src.website === "" ? "any" : src.website).trim().toLowerCase();
+  if (!DISCOVERY_FILTER_WEBSITE.includes(website)) {
+    errors.push({ code: "INVALID_FILTER", field: "filters.website", message: "filters.website must be any, yes or no." });
+  } else {
+    out.website = website;
+  }
+  if (src.min_rating != null && src.min_rating !== "") {
+    const rating = Number(src.min_rating);
+    if (!Number.isFinite(rating) || rating < 0 || rating > DISCOVERY_FILTER_LIMITS.min_rating) {
+      errors.push({ code: "INVALID_FILTER", field: "filters.min_rating", message: "filters.min_rating must be a number from 0 to 5." });
+    } else {
+      out.min_rating = Math.round(rating * 10) / 10;
+    }
+  }
+  if (src.min_reviews != null && src.min_reviews !== "") {
+    const reviews = Number(src.min_reviews);
+    if (!Number.isFinite(reviews) || reviews < 0 || reviews > DISCOVERY_FILTER_LIMITS.min_reviews || Math.floor(reviews) !== reviews) {
+      errors.push({ code: "INVALID_FILTER", field: "filters.min_reviews", message: "filters.min_reviews must be a whole number from 0 to 1000000." });
+    } else {
+      out.min_reviews = reviews;
+    }
+  }
+  return out;
+}
+
+function discoveryFiltersActive(filters) {
+  const f = filters || {};
+  return Boolean((f.website && f.website !== "any") || Number(f.min_rating || 0) > 0 || intOrZero(f.min_reviews) > 0);
+}
+
+function discoveryFilterSummary(filters) {
+  const f = filters || {};
+  const parts = [];
+  if (f.website === "no") parts.push("no website");
+  if (f.website === "yes") parts.push("has a website");
+  if (Number(f.min_rating || 0) > 0) parts.push("rating " + f.min_rating + "+");
+  if (intOrZero(f.min_reviews) > 0) parts.push(intOrZero(f.min_reviews) + "+ reviews");
+  return parts.length ? parts.join(", ") : "none";
+}
+
+function discoveryPlacePassesFilters(place, filters) {
+  const f = filters || {};
+  const website = String((place && place.website) || "").trim();
+  const hasWebsite = Boolean(website) && website.toLowerCase() !== "none";
+  if (f.website === "yes" && !hasWebsite) return false;
+  if (f.website === "no" && hasWebsite) return false;
+  if (Number(f.min_rating || 0) > 0 && Number((place && place.rating) || 0) < Number(f.min_rating)) return false;
+  if (intOrZero(f.min_reviews) > 0 && Number((place && place.reviews) || 0) < intOrZero(f.min_reviews)) return false;
+  return true;
+}
+
 function normalizeDiscoveryPlan(payload) {
   const errors = [];
   const warnings = [];
@@ -3762,6 +3822,7 @@ function normalizeDiscoveryPlan(payload) {
       errors.push({ code: "NICHE_EMPTY", field: "niches", message: "Choose at least one niche or enter a custom niche phrase." });
     }
   }
+  const filters = normalizeDiscoveryFilters(payload.filters, errors);
   if (!rawLocations.length && isV1) {
     // No explicit location: search each selected country as a whole.
     for (const code of countries) rawLocations.push({ country_code: code, raw_input: "", name: code, type: "country" });
@@ -3915,10 +3976,14 @@ function normalizeDiscoveryPlan(payload) {
     fetch_ceiling: fetchCeiling,
     explanation: "At most " + targetValue + " unique leads " + scopeLabel + ". Duplicates across partitions are removed before the target is applied. Existing saved leads are " + (includeExisting ? "included in the target count." : "not counted toward the target."),
   };
+  if (discoveryFiltersActive(filters)) {
+    targetSummary.explanation += " Lead filters applied: " + discoveryFilterSummary(filters) + ". Rating and review limits use the provider data when it is present.";
+  }
   const plan = {
     plan_version: DISCOVERY_PLAN_VERSION,
     source_shape: isV1 ? "v1" : "legacy",
     search: { mode: searchMode, fetch_mode: fetchMode },
+    filters,
     target: { scope, value: targetValue, include_existing: includeExisting },
     countries,
     locations: locations.map((loc) => ({ location_id: loc.location_id, raw_input: loc.raw_input, name: loc.name, label: loc.label, type: loc.type, country_code: loc.country_code })),
@@ -4058,6 +4123,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
     return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], warnings: normalized.warnings }, 400);
   }
   const plan = normalized.plan;
+  const filters = plan.filters || normalizeDiscoveryFilters(payload.filters, []);
   const mode = plan.search.fetch_mode;
   const userKeys = await discoveryUserKeys(env, user.id);
   const providers = discoveryProviders(env, userKeys);
@@ -4105,6 +4171,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   let providerUsed = null;
   let found = 0;
   let dncSkipped = 0;
+  let filteredSkipped = 0;
   let failedPartitions = 0;
   let status = "failed";
   let errorSummary = "Discovery failed before it could finish.";
@@ -4136,6 +4203,10 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
         found += places.length;
         const fresh = [];
         for (const place of places) {
+          if (!discoveryPlacePassesFilters(place, filters)) {
+            filteredSkipped += 1;
+            continue;
+          }
           const domain = normalizedDomain(place.website || "");
           const digits = String(place.phone || "").replace(/\D/g, "");
           if ((domain && dncDomains.has(domain)) || (digits && dncPhoneDigits.has(digits))) {
@@ -4224,6 +4295,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
       unique: seen.size,
       accepted: candidates.length,
       dnc_skipped: dncSkipped,
+      filtered_skipped: filteredSkipped,
       already_saved: candidates.filter((c) => c.already_saved).length,
       audited: candidates.filter((c) => c.audit_status === "audited").length,
       partitions_total: plan.partitions.length,
@@ -4310,6 +4382,11 @@ async function handleDiscoveryCreate(env, ctx, request) {
     return json({ ok: false, code: "INVALID_INPUT", message: "Mode must be api, hybrid or free." }, 400);
   }
   const mode = rawMode;
+  const legacyFilterErrors = [];
+  const legacyFilters = normalizeDiscoveryFilters(payload.filters, legacyFilterErrors);
+  if (legacyFilterErrors.length) {
+    return json({ ok: false, code: legacyFilterErrors[0].code, message: legacyFilterErrors[0].message }, 400);
+  }
   const limit = Math.max(DISCOVERY_MIN_LIMIT, Math.min(DISCOVERY_MAX_LIMIT, intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT));
   const legacyUserKeys = await discoveryUserKeys(env, user.id);
   const providers = discoveryProviders(env, legacyUserKeys);
@@ -4317,7 +4394,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
     return json({ ok: false, code: "PROVIDER_NOT_CONFIGURED", message: "No paid discovery provider is configured. Use hybrid/free mode or add a server provider key." }, 503);
   }
   const query = category + " in " + location + (country ? ", " + country : "");
-  const context = { location, category, country, mode, limit, query };
+  const context = { location, category, country, mode, limit, query, filters: legacyFilters };
   const now = nowIso();
   const jobId = Date.now() * 1000 + secureRandomInt(1000);
   const branchId = intOrZero(user.branch_id) || null;
@@ -4351,6 +4428,10 @@ async function handleDiscoveryCreate(env, ctx, request) {
       const unique = [];
       let dncSkipped = 0;
       for (const place of safeList(search.places)) {
+        if (!discoveryPlacePassesFilters(place, legacyFilters)) {
+          filteredSkipped += 1;
+          continue;
+        }
         const domain = normalizedDomain(place.website || "");
         const digits = String(place.phone || "").replace(/\D/g, "");
         if ((domain && dncDomains.has(domain)) || (digits && dncPhoneDigits.has(digits))) {
@@ -4363,6 +4444,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
         unique.push(place);
       }
       const capped = unique.slice(0, limit);
+      let filteredSkipped = 0;
       const candidates = await mapDiscoveryLimit(capped, DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
         try {
           return await buildDiscoveryCandidate(env, user, place, context, { domains: dncDomains, phones: dncPhoneDigits });
@@ -4400,6 +4482,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
           found: safeList(search.places).length,
           unique: unique.length,
           dnc_skipped: dncSkipped,
+          filtered_skipped: filteredSkipped,
           already_saved: candidates.filter((c) => c.already_saved).length,
           audited: candidates.filter((c) => c.audit_status === "audited").length,
         },
@@ -4463,11 +4546,11 @@ function discoveryLegacyPlan(context) {
     state: "queued",
   };
   const value = intOrZero(context.limit) || DISCOVERY_DEFAULT_LIMIT;
-  return { plan_version: DISCOVERY_PLAN_VERSION, source_shape: "legacy", search: { mode: "custom", fetch_mode: context.mode || "hybrid" }, target: { scope: "job_total_unique", value, include_existing: false }, countries: code ? [code] : [], locations: [part.location], niches: [part.niche], partitions: [part], warnings: [], target_summary: { scope: "job_total_unique", value, partitions: 1, max_intended: value } };
+  return { plan_version: DISCOVERY_PLAN_VERSION, source_shape: "legacy", search: { mode: "custom", fetch_mode: context.mode || "hybrid" }, filters: normalizeDiscoveryFilters(context.filters, []), target: { scope: "job_total_unique", value, include_existing: false }, countries: code ? [code] : [], locations: [part.location], niches: [part.niche], partitions: [part], warnings: [], target_summary: { scope: "job_total_unique", value, partitions: 1, max_intended: value } };
 }
 
 function discoveryEmptyCounts(plan) {
-  return { found: 0, unique: 0, accepted: 0, dnc_skipped: 0, already_saved: 0, audited: 0, partitions_total: plan.partitions.length, partitions_failed: 0, partitions_completed: 0, partitions_skipped: 0 };
+  return { found: 0, unique: 0, accepted: 0, dnc_skipped: 0, filtered_skipped: 0, already_saved: 0, audited: 0, partitions_total: plan.partitions.length, partitions_failed: 0, partitions_completed: 0, partitions_skipped: 0 };
 }
 
 async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
@@ -4503,6 +4586,7 @@ async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
     result.checkpoint = Object.assign({}, result.checkpoint, { retries: intOrZero(result.checkpoint && result.checkpoint.retries) + 1 });
   }
   const mode = (plan.search && plan.search.fetch_mode) || payload.mode || "hybrid";
+  const filters = plan.filters || normalizeDiscoveryFilters(payload.filters, []);
   const userKeys = await discoveryUserKeys(env, user.id);
   const target = plan.target || { scope: "job_total_unique", value: intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT };
   const maxUnits = Math.max(1, intOrZero(options.maxUnits) || 1000);
@@ -4553,6 +4637,7 @@ async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
       } else {
         const fresh = [];
         for (const place of places) {
+          if (!discoveryPlacePassesFilters(place, filters)) { result.counts.filtered_skipped = intOrZero(result.counts.filtered_skipped) + 1; continue; }
           const domain = normalizedDomain(place.website || "");
           const digits = String(place.phone || "").replace(/\D/g, "");
           if ((domain && dncDomains.has(domain)) || (digits && dncPhoneDigits.has(digits))) { result.counts.dnc_skipped = intOrZero(result.counts.dnc_skipped) + 1; continue; }
@@ -4592,6 +4677,7 @@ async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
     counts.already_saved = result.candidates.filter((c) => c.already_saved).length;
     counts.audited = result.candidates.filter((c) => c.audit_status === "audited").length;
     counts.dnc_skipped = intOrZero(result.counts.dnc_skipped);
+    counts.filtered_skipped = intOrZero(result.counts.filtered_skipped);
     for (const p of result.partitions) {
       counts.found += intOrZero(p.found);
       counts.unique += intOrZero(p.unique);
@@ -8795,7 +8881,7 @@ async function handleApi(env, ctx, request) {
       matched.sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || a.localeCompare(b));
       return json({ ok: true, kind, suggestions: matched.slice(0, 12).map((x) => ({ value: x, label: x })) });
     }
-    if (kind === "place") {
+    if (kind === "place" || kind === "city" || kind === "area") {
       const packs = (await env.DB.prepare("SELECT slug, name, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')").all()).results || [];
       const pool = [];
       for (const row of packs) {
@@ -8814,8 +8900,8 @@ async function handleApi(env, ctx, request) {
       const matched = pool.filter((x) => !q || x.name.toLowerCase().includes(q));
       matched.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
       const seen = new Set();
-      const suggestions = matched.filter((x) => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12).map((x) => ({ value: x.label, label: x.label, country: x.code }));
-      return json({ ok: true, kind, suggestions });
+      const suggestions = matched.filter((x) => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20).map((x) => ({ value: x.label, label: x.label, country: x.code }));
+      return json({ ok: true, kind: "place", suggestions });
     }
     return json({ ok: true, kind, suggestions: [] });
   }

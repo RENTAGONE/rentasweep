@@ -527,6 +527,7 @@ export interface DiscoveryCounts {
   unique?: number;
   accepted?: number;
   dnc_skipped?: number;
+  filtered_skipped?: number;
   already_saved?: number;
   audited?: number;
   partitions_total?: number;
@@ -592,6 +593,7 @@ export interface DiscoveryPlan {
   plan_version?: string;
   source_shape?: string;
   search: { mode: string; fetch_mode: string };
+  filters?: { website?: string; min_rating?: number; min_reviews?: number };
   target: { scope: string; value: number; include_existing?: boolean };
   countries: string[];
   locations: DiscoveryPlanLocation[];

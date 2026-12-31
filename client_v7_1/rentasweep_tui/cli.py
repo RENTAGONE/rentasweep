@@ -118,6 +118,9 @@ def _add_sweep_args(parser):
     parser.add_argument("--scope", choices=["job_total_unique", "per_location", "per_niche", "per_location_niche"], help="target scope")
     parser.add_argument("--search-mode", dest="search_mode", choices=["precise", "balanced", "expanded", "custom"], help="server search mode")
     parser.add_argument("--queue", action="store_true", help="queue the server job and return without waiting")
+    parser.add_argument("--website", choices=["any", "yes", "no"], default=None, help="lead requirement: any website, with a website, or no website")
+    parser.add_argument("--min-rating", dest="min_rating", type=float, default=None, help="lead requirement: minimum rating from 0 to 5")
+    parser.add_argument("--min-reviews", dest="min_reviews", type=int, default=None, help="lead requirement: minimum review count")
 
 
 def build_parser():
@@ -374,7 +377,62 @@ def choose_search_provider(app):
         app.ui.good("Default search mode saved: %s" % choice.value)
 
 
+def _lead_filter_args(app):
+    a = app.args
+    website = str(getattr(a, "website", None) or "any").strip().lower()
+    try:
+        min_rating = float(getattr(a, "min_rating", None) or 0)
+    except (TypeError, ValueError):
+        min_rating = 0.0
+    try:
+        min_reviews = int(getattr(a, "min_reviews", None) or 0)
+    except (TypeError, ValueError):
+        min_reviews = 0
+    return {"website": website if website in ("any", "yes", "no") else "any",
+            "min_rating": max(0.0, min(5.0, min_rating)), "min_reviews": max(0, min_reviews)}
+
+
+def _filter_active(filters):
+    return filters.get("website", "any") != "any" or filters.get("min_rating", 0) > 0 or filters.get("min_reviews", 0) > 0
+
+
+def _passes_lead_filters(business, filters):
+    website = str(business.get("website") or "").strip()
+    has_site = bool(website) and website.lower() != "none"
+    if filters.get("website") == "yes" and not has_site:
+        return False
+    if filters.get("website") == "no" and has_site:
+        return False
+    if float(filters.get("min_rating") or 0) > 0 and float(business.get("rating") or 0) < float(filters["min_rating"]):
+        return False
+    if int(filters.get("min_reviews") or 0) > 0 and int(business.get("reviews") or 0) < int(filters["min_reviews"]):
+        return False
+    return True
+
+
+class _FilteredProvider:
+    """Apply the lead requirement flags to local sweep results."""
+
+    def __init__(self, inner, filters):
+        self.inner = inner
+        self.filters = filters
+        self.name = getattr(inner, "name", "provider")
+
+    def search(self, niche, coords, limit, place=None):
+        for business in self.inner.search(niche, coords, limit, place=place):
+            if _passes_lead_filters(business, self.filters):
+                yield business
+
+
 def provider_for(app):
+    provider = _provider_for(app)
+    if provider is None:
+        return None
+    filters = _lead_filter_args(app)
+    return _FilteredProvider(provider, filters) if _filter_active(filters) else provider
+
+
+def _provider_for(app):
     if app.demo:
         return demo.DemoProvider(delay=0.02 if app.auto else 0.12)
     mode = "free" if getattr(app.args, "free", False) else str(getattr(app.args, "mode", "auto") or "auto")
@@ -681,6 +739,7 @@ def _server_plan_payload(app, params=None):
             "niches": [{"custom_phrase": item, "name": item} for item in _split_csv(getattr(a, "niches", "") or getattr(a, "niche", ""))],
             "target": {"scope": getattr(a, "scope", None) or "job_total_unique", "value": int(getattr(a, "target", None) or getattr(a, "limit", None) or 25)},
             "search": {"mode": getattr(a, "search_mode", None) or "balanced"},
+            "filters": _lead_filter_args(app),
             "queue": bool(getattr(a, "queue", False)),
         }
     place = (params.place if params else {}) or {}
@@ -696,6 +755,7 @@ def _server_plan_payload(app, params=None):
         mode = "hybrid"
     return {"location": location, "category": category, "country": country,
             "limit": max(1, min(100, int(getattr(a, "limit", None) or 25))), "mode": mode,
+            "filters": _lead_filter_args(app),
             "queue": bool(getattr(a, "queue", False))}
 
 
@@ -1355,9 +1415,10 @@ def home(app):
     ui = app.ui
     while True:
         ui.header(app.header_info())
-        choice = ui.menu("What now?", [Option("Guided scan", "sweep", "1"), Option("Sync queued leads", "sync", "2"),
-                                       Option("Account status", "status", "3"), Option("Pair again", "pair", "4"),
-                                       Option("Quit", "quit", "5")], default=0)
+        choice = ui.menu("What now?", [Option("Guided scan", "sweep", "1"), Option("Run plan sent from the website", "handoff", "2"),
+                                       Option("Sync queued leads", "sync", "3"), Option("Account status", "status", "4"),
+                                       Option("Discovery jobs", "jobs", "5"), Option("Pair again", "pair", "6"),
+                                       Option("Quit", "quit", "7")], default=0)
         if choice is None or choice.value == "quit":
             return 0
         if choice.value == "sweep":
@@ -1366,10 +1427,15 @@ def home(app):
             if params:
                 run_scan(app, params)
                 _refresh_quota(app)
+        elif choice.value == "handoff":
+            cmd_handoff(app)
+            _refresh_quota(app)
         elif choice.value == "sync":
             cmd_sync(app)
         elif choice.value == "status":
             cmd_status(app)
+        elif choice.value == "jobs":
+            cmd_jobs(app)
         elif choice.value == "pair":
             try:
                 pair(app)

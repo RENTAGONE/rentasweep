@@ -125,7 +125,7 @@ def run_wizard(app):
                 continue
             batch = choice.value
             remaining = app.remaining
-            if isinstance(remaining, int) and remaining < batch:
+            if isinstance(remaining, int) and 0 <= remaining < batch:
                 ui.warn("Only %d left in your quota. Extra leads may arrive locked." % remaining)
             ui.rule("READY")
             country_label = ""

@@ -2,7 +2,7 @@
 
 Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`. The requirements file installs `rich`, `requests`, and `openpyxl`. The one-line installer adds `rentasweep` and alias `rentagone`; it does not install `rg`.
 
-No flags are needed. With no command it opens a menu, pairs the device if needed, and walks you through a scan.
+No flags are needed. With no command it opens a menu with guided scan, run plan sent from the website, sync, status, jobs and pairing. The header shows `no cap` for plans without a lead limit.
 
 ## Layouts
 
@@ -28,6 +28,15 @@ The default server is `https://rentasweep.re-edge.workers.dev`. Use `--api` or `
 
 `sweep --country uk_gb --zone "Harley Street" --niche roofers --limit 25` runs without the wizard.
 `--place "any city"` resolves offline from saved places, pack zones and city centers, otherwise it asks for coordinates once and remembers them in `markets/custom_places.json`.
+`--country MA` matches an ISO code exactly. A two letter code never substring matches a country name.
+
+Lead requirement flags work in local sweeps and in `--server` plans:
+
+- `--website yes|no|any` keeps leads with a website or only leads without one.
+- `--min-rating 4.2` keeps leads at or above that rating.
+- `--min-reviews 50` keeps leads at or above that review count.
+
+Rating and review limits use provider data when it is present. Free search results without rating or review data do not match a non-zero limit.
 
 ## Notes
 

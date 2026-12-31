@@ -92,7 +92,12 @@ class UI:
         """info keys: plan, device_id, remaining, limit, api_host."""
         plan = str(info.get("plan") or "UNPAIRED").upper()
         remaining = info.get("remaining")
-        left = "--" if remaining is None else str(remaining)
+        if remaining is None:
+            left = "--"
+        elif isinstance(remaining, int) and remaining < 0:
+            left = "no cap"
+        else:
+            left = str(remaining)
         if self.compact:
             w = self.profile.width
             self.console.print(Text(clip("%s // %s // %s left" % (self.brand.upper(), plan, left), w),
@@ -102,7 +107,10 @@ class UI:
                                     style="rs.dim", no_wrap=True))
             return
         limit = info.get("limit")
-        quota = left if limit in (None, "") else "%s / %s" % (left, limit)
+        if left == "no cap" or limit in (None, "", -1):
+            quota = left
+        else:
+            quota = "%s / %s" % (left, limit)
         panels = [
             self._tile("ACCOUNT TIER", plan),
             self._tile("PAIRED DEVICE ID", (info.get("device_id") or "not paired")[:12]),

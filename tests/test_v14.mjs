@@ -264,6 +264,11 @@ const siteFetch = async (target) => {
   const legacyPreview = await post("/api/discovery/plan", { location: "Banani", category: "dentist", country: "Bangladesh", limit: 5, mode: "hybrid" }, cookie);
   const lp = await legacyPreview.json();
   check("legacy discovery body still previews with the same provider mode", legacyPreview.status === 200 && lp.plan.search.fetch_mode === "hybrid" && lp.plan.partitions.length === 1, JSON.stringify(lp.plan && lp.plan.search));
+  const filtered = await post("/api/discovery/plan", { ...previewBody, filters: { website: "no", min_reviews: 25, min_rating: 4.2 } }, cookie);
+  const fb = await filtered.json();
+  check("plan preview keeps lead requirement filters", filtered.status === 200 && fb.plan.filters && fb.plan.filters.website === "no" && fb.plan.filters.min_reviews === 25 && fb.plan.filters.min_rating === 4.2 && String(fb.target_summary.explanation).includes("Lead filters applied"), JSON.stringify({ status: filtered.status, filters: fb.plan && fb.plan.filters, ex: fb.target_summary && fb.target_summary.explanation }));
+  const badFilter = await post("/api/discovery/plan", { ...previewBody, filters: { website: "maybe" } }, cookie);
+  check("unknown website filter is rejected with INVALID_FILTER", badFilter.status === 400 && (await badFilter.json()).code === "INVALID_FILTER", String(badFilter.status));
   const forbidden = await post("/api/discovery/plan", previewBody, null);
   check("plan preview requires a session", forbidden.status === 401, String(forbidden.status));
 
@@ -294,6 +299,24 @@ const siteFetch = async (target) => {
   const jobGet = await request("/api/discovery/jobs/" + job.id, { headers: { cookie } });
   const jg = await jobGet.json();
   check("job detail returns the normalized plan and partitions", jobGet.status === 200 && jg.job.normalized_plan && jg.job.normalized_plan.partitions.length === 2, JSON.stringify({ status: jobGet.status, hasPlan: Boolean(jg.job.normalized_plan) }));
+  // Lead requirement filters drop non-matching businesses before audit.
+  const filterMock = async (target) => {
+    if (String(target) === "https://google.serper.dev/maps") {
+      return jsonResponse({ places: [
+        { title: "No Site Many Reviews", address: "London", phoneNumber: "+44123456001", placeId: "v14-filter-1", rating: 4.6, ratingCount: 120 },
+        { title: "Has Site Few Reviews", address: "London", phoneNumber: "+44123456002", website: "https://filter-site.example", placeId: "v14-filter-2", rating: 3.1, ratingCount: 4 },
+      ] });
+    }
+    if (String(target).startsWith("https://filter-site")) return new Response(siteHtml, { status: 200, headers: { "content-type": "text/html" } });
+    throw new Error("unexpected fetch " + target);
+  };
+  const filterRes = await runWithFetch(filterMock, () => post("/api/discovery/jobs", {
+    countries: ["GB"], niches: ["dentist"], search: { mode: "precise" }, target: { scope: "job_total_unique", value: 5 },
+    filters: { website: "no", min_reviews: 50, min_rating: 4.0 },
+  }, cookie));
+  const filterBody = await filterRes.json();
+  const filterJob = filterBody.job || {};
+  check("discovery applies lead requirements before audit", filterRes.status === 200 && filterJob.status === "completed" && filterJob.counts && filterJob.counts.found === 2 && filterJob.counts.filtered_skipped === 1 && filterJob.counts.unique === 1 && (filterJob.candidates || []).length === 1 && filterJob.candidates[0].business_name === "No Site Many Reviews", JSON.stringify({ status: filterRes.status, counts: filterJob.counts, names: (filterJob.candidates || []).map((c) => c.business_name) }));
   const noKeysEnv = { ...env, SERPER_API_KEY: "", SERPAPI_API_KEY: "" };
   const apiNoKeys = await request("/api/discovery/jobs", {
     method: "POST", env: noKeysEnv,
