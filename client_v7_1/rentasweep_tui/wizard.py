@@ -10,7 +10,7 @@ BATCH_SIZES = (10, 25, 50)
 CUSTOM_HOTKEY = "0"
 
 
-def command_string(place, niche, batch, pack=None):
+def command_string(place, niche, batch, pack=None, filters=None):
     """The equivalent flag command, so a run can be repeated without the wizard."""
     parts = ["rentasweep", "sweep"]
     if place.get("source") == "country_packs" and pack:
@@ -20,6 +20,13 @@ def command_string(place, niche, batch, pack=None):
     else:
         parts += ["--place", place.get("raw_input") or place.get("name", "")]
     parts += ["--niche", niche, "--limit", str(batch)]
+    filters = filters or {}
+    for key, flag in (("website", "--website"), ("min_rating", "--min-rating"), ("min_reviews", "--min-reviews"),
+                      ("whatsapp", "--whatsapp"), ("reception", "--reception"), ("email", "--email")):
+        value = filters.get(key)
+        if value in (None, "", "any", 0, 0.0):
+            continue
+        parts += [flag, str(value)]
     return " ".join(shlex.quote(p) if i >= 2 else p for i, p in enumerate(parts))
 
 
@@ -70,9 +77,10 @@ def run_wizard(app):
     step = 1
     niche = prefill.get("niche", "")
     batch = int(prefill.get("limit") or 25)
+    filters = {}
     while True:
         if step == 1:
-            ui.rule("1 OF 4 // WHERE")
+            ui.rule("1 OF 5 // WHERE")
             opts = [Option("Custom Area Worldwide", "custom", CUSTOM_HOTKEY, "any city on Earth")]
             opts += [_pack_option(ui, p) for p in packs]
             choice = ui.menu("Pick a country pack", opts, filterable=True, default=1 if len(opts) > 1 else 0,
@@ -90,7 +98,7 @@ def run_wizard(app):
                 step = 2
         elif step == 2:
             if pack is not None:
-                ui.rule("2 OF 4 // ZONE")
+                ui.rule("2 OF 5 // ZONE")
                 zones = pack.get("zones") or []
                 opts = [Option("%2d %s" % (int(z.get("number", i + 1) or i + 1), z.get("name", "")), z,
                                hint=str(z.get("tier", ""))) for i, z in enumerate(zones)]
@@ -100,7 +108,7 @@ def run_wizard(app):
                     continue
                 place = geo.zone_place(pack, choice.value)
             else:
-                ui.rule("2 OF 4 // RADIUS")
+                ui.rule("2 OF 5 // RADIUS")
                 radius = ui.ask("Search radius in km", str(place.get("radius_km") or 5),
                                 validate=lambda v: None if _is_radius(v) else "Enter a number from 1 to 50")
                 place = dict(place)
@@ -110,13 +118,13 @@ def run_wizard(app):
                     place["coords"] = geo.coords_text(parsed[0], parsed[1], geo.zoom_for_radius(radius))
             step = 3
         elif step == 3:
-            ui.rule("3 OF 4 // NICHE")
+            ui.rule("3 OF 5 // NICHE")
             ui.info("Any niche works" if ui.compact else "Any keyword works: roofers, salons, HVAC, law firms")
             niche = ui.ask("Target niche", niche or ("roofers" if app.auto else ""),
                            validate=lambda v: None if v.strip() and len(v.strip()) <= 80 else "Enter 1 to 80 characters").strip()
             step = 4
         elif step == 4:
-            ui.rule("4 OF 4 // BATCH")
+            ui.rule("4 OF 5 // BATCH")
             opts = [Option("%d leads" % n, n, str(i + 1)) for i, n in enumerate(BATCH_SIZES)]
             default = BATCH_SIZES.index(batch) if batch in BATCH_SIZES else 1
             choice = ui.menu("Batch size", opts, default=default)
@@ -127,6 +135,42 @@ def run_wizard(app):
             remaining = app.remaining
             if isinstance(remaining, int) and 0 <= remaining < batch:
                 ui.warn("Only %d left in your quota. Extra leads may arrive locked." % remaining)
+            step = 5
+        elif step == 5:
+            ui.rule("5 OF 5 // LEAD REQUIREMENTS")
+            req = ui.menu("Lead requirements", [Option("Any lead", "any", "1"), Option("No website only", "no_site", "2"),
+                                                Option("Has a website", "has_site", "3"), Option("Custom requirements", "custom", "4")], default=0)
+            value = req.value if req else "any"
+            filters = {}
+            if value == "no_site":
+                filters = {"website": "no"}
+            elif value == "has_site":
+                filters = {"website": "yes"}
+            elif value == "custom":
+                yn = [Option("Any", "any", "1"), Option("Yes", "yes", "2"), Option("No", "no", "3")]
+                def pick_yn(label):
+                    picked = ui.menu(label, yn, default=0)
+                    picked_value = (picked.value if picked else "any") or "any"
+                    return "" if picked_value == "any" else picked_value
+                site = pick_yn("Website")
+                if site:
+                    filters["website"] = site
+                rating = ui.ask("Minimum rating 0 to 5 (blank for any)", "")
+                try:
+                    rating_value = float(rating)
+                    if 0 < rating_value <= 5:
+                        filters["min_rating"] = round(rating_value, 1)
+                except (TypeError, ValueError):
+                    pass
+                reviews = ui.ask("Minimum reviews (blank for any)", "")
+                if str(reviews).strip().isdigit() and int(reviews) > 0:
+                    filters["min_reviews"] = int(reviews)
+                for key, label in (("whatsapp", "WhatsApp verified"), ("reception", "Reception or landline"), ("email", "Email found")):
+                    picked = pick_yn(label)
+                    if picked:
+                        filters[key] = picked
+            step = 6
+        elif step == 6:
             ui.rule("READY")
             country_label = ""
             if pack:
@@ -136,16 +180,19 @@ def run_wizard(app):
             ui.say("%s | %s" % (clip(place.get("name", ""), ui.profile.width - 12), place.get("source", "")), "rs.text")
             ui.say("country: %s | coords: %s" % (clip(country_label, ui.profile.width - 20), place.get("coords", "")), "rs.subtle")
             ui.say("niche: %s | batch: %d" % (clip(niche, ui.profile.width - 18), batch), "rs.subtle")
+            if filters:
+                ui.say("requirements: %s" % clip(", ".join("%s=%s" % (k, v) for k, v in filters.items()), ui.profile.width - 14), "rs.subtle")
             go = ui.menu("Launch?", [Option("Launch scan", "go", "1"), Option("Start over", "again", "2"),
                                      Option("Cancel", "quit", "3")], default=0)
             if go is None or go.value == "quit":
                 return None
             if go.value == "again":
                 step = 1
+                filters = {}
                 continue
             coords = place.get("coords") or ""
-            app.last_command = command_string(place, niche, batch, pack)
-            return Params(niche=niche, coords=coords, batch=batch, place=place)
+            app.last_command = command_string(place, niche, batch, pack, filters)
+            return Params(niche=niche, coords=coords, batch=batch, place=place, filters=filters)
 
 
 def _is_radius(value):

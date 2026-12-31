@@ -269,6 +269,21 @@ const siteFetch = async (target) => {
   check("plan preview keeps lead requirement filters", filtered.status === 200 && fb.plan.filters && fb.plan.filters.website === "no" && fb.plan.filters.min_reviews === 25 && fb.plan.filters.min_rating === 4.2 && String(fb.target_summary.explanation).includes("Lead filters applied"), JSON.stringify({ status: filtered.status, filters: fb.plan && fb.plan.filters, ex: fb.target_summary && fb.target_summary.explanation }));
   const badFilter = await post("/api/discovery/plan", { ...previewBody, filters: { website: "maybe" } }, cookie);
   check("unknown website filter is rejected with INVALID_FILTER", badFilter.status === 400 && (await badFilter.json()).code === "INVALID_FILTER", String(badFilter.status));
+  const badWhatsapp = await post("/api/discovery/plan", { ...previewBody, filters: { whatsapp: "sometimes" } }, cookie);
+  check("unknown WhatsApp filter is rejected with INVALID_FILTER", badWhatsapp.status === 400 && (await badWhatsapp.json()).code === "INVALID_FILTER", String(badWhatsapp.status));
+  const freeUser = addUser("v14-disc-free@staging.rentasweep.invalid", "FREE");
+  const freeCookie = await cookieFor(freeUser);
+  const freeLocked = await post("/api/discovery/plan", { ...previewBody, filters: { min_reviews: 10 } }, freeCookie);
+  check("lead requirements are locked by the HQ Features rollout for Free", freeLocked.status === 403 && (await freeLocked.json()).code === "FEATURE_DISABLED", String(freeLocked.status));
+  const freePlain = await post("/api/discovery/plan", previewBody, freeCookie);
+  check("discovery without lead requirements still works for Free", freePlain.status === 200, String(freePlain.status));
+  const knowPlan = { countries: ["GB"], locations: [{ raw_input: "v14knowntown", country_code: "GB", type: "city" }], niches: ["v14knowniche"], target: { scope: "job_total_unique", value: 2 } };
+  const knowPost = await post("/api/discovery/plan", knowPlan, cookie);
+  const placeSuggest = await (await request("/api/suggest?kind=place&q=v14known&country=GB")).json();
+  const nicheSuggest = await (await request("/api/suggest?kind=niche&q=v14knowniche")).json();
+  const knowRows = db.prepare("SELECT kind, value, uses FROM search_knowledge WHERE value IN ('v14knowntown','v14knowniche') ORDER BY kind").all();
+  check("discovery searches are stored in the shared knowledge table", knowPost.status === 200 && knowRows.length === 2 && knowRows.every((r) => r.uses >= 1), JSON.stringify(knowRows));
+  check("place and niche suggestions read the shared knowledge for any user", placeSuggest.suggestions.some((s) => s.value.includes("v14knowntown")) && nicheSuggest.suggestions.some((s) => s.value === "v14knowniche"), JSON.stringify({ placeSuggest: placeSuggest.suggestions, nicheSuggest: nicheSuggest.suggestions }));
   const forbidden = await post("/api/discovery/plan", previewBody, null);
   check("plan preview requires a session", forbidden.status === 401, String(forbidden.status));
 
@@ -317,6 +332,25 @@ const siteFetch = async (target) => {
   const filterBody = await filterRes.json();
   const filterJob = filterBody.job || {};
   check("discovery applies lead requirements before audit", filterRes.status === 200 && filterJob.status === "completed" && filterJob.counts && filterJob.counts.found === 2 && filterJob.counts.filtered_skipped === 1 && filterJob.counts.unique === 1 && (filterJob.candidates || []).length === 1 && filterJob.candidates[0].business_name === "No Site Many Reviews", JSON.stringify({ status: filterRes.status, counts: filterJob.counts, names: (filterJob.candidates || []).map((c) => c.business_name) }));
+  // Audited requirements: WhatsApp link, email and reception come from the website audit.
+  const reachHtml = '<html><head><meta name="viewport" content="width=device-width"><title>Reach</title></head><body><a href="https://wa.me/44123456002">WhatsApp</a> <a href="mailto:owner@reach.example">Email</a><a href="tel:+44123456002">Call</a><form></form></body></html>';
+  const reachMock = async (target) => {
+    if (String(target) === "https://google.serper.dev/maps") {
+      return jsonResponse({ places: [
+        { title: "Reach With Contact", address: "London", phoneNumber: "+442071234002", website: "https://reach-site.example", placeId: "v14-reach-1", rating: 4.5, ratingCount: 90 },
+        { title: "Plain No Contact", address: "London", phoneNumber: "+447700900123", placeId: "v14-reach-2", rating: 4.1, ratingCount: 12 },
+      ] });
+    }
+    if (String(target).startsWith("https://reach-site")) return new Response(reachHtml, { status: 200, headers: { "content-type": "text/html" } });
+    throw new Error("unexpected fetch " + target);
+  };
+  const reachRes = await runWithFetch(reachMock, () => post("/api/discovery/jobs", {
+    countries: ["GB"], niches: ["dentist"], search: { mode: "precise" }, target: { scope: "job_total_unique", value: 5 },
+    filters: { email: "yes", whatsapp: "yes" },
+  }, cookie));
+  const reachBody = await reachRes.json();
+  const reachJob = reachBody.job || {};
+  check("email and WhatsApp requirements apply after the audit", reachRes.status === 200 && reachJob.counts && reachJob.counts.filtered_skipped === 1 && (reachJob.candidates || []).length === 1 && reachJob.candidates[0].business_name === "Reach With Contact" && reachJob.candidates[0].email === "owner@reach.example" && reachJob.candidates[0].whatsapp_verified === true, JSON.stringify({ status: reachRes.status, counts: reachJob.counts, candidates: (reachJob.candidates || []).map((c) => ({ n: c.business_name, e: c.email, w: c.whatsapp_verified })) }));
   const noKeysEnv = { ...env, SERPER_API_KEY: "", SERPAPI_API_KEY: "" };
   const apiNoKeys = await request("/api/discovery/jobs", {
     method: "POST", env: noKeysEnv,

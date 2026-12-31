@@ -3,7 +3,7 @@ import { Link, useRouter } from "../../router.tsx";
 import { addManualLead, bulkLeads, deleteLeads, exportLeads, getLead, listLeads, pushWebhook } from "../../api/endpoints.ts";
 import type { AddManualResponse, Lead } from "../../api/types.ts";
 import { ApiError } from "../../lib/errors.ts";
-import { ALL_SORT_OPTIONS, CHANNEL_FILTERS, PAGE_SIZES, RECEPTION_FILTERS, SNIPER_FILTERS, SORT_OPTIONS, STATUS_FILTERS, WEBSITE_FILTERS, WHATSAPP_FILTERS, activeFilterCount, clearFilters, pageCount, queryFromParams, queryToParams, stripGatedFilters, withFilter } from "../../lib/filters.ts";
+import { ALL_SORT_OPTIONS, CHANNEL_FILTERS, EMAIL_FILTERS, PAGE_SIZES, RECEPTION_FILTERS, SNIPER_FILTERS, SORT_OPTIONS, STATUS_FILTERS, WEBSITE_FILTERS, WHATSAPP_FILTERS, activeFilterCount, clearFilters, pageCount, queryFromParams, queryToParams, stripGatedFilters, withFilter } from "../../lib/filters.ts";
 import type { LeadQuery } from "../../lib/filters.ts";
 import { formatDate, hostOf, quotaView } from "../../lib/format.ts";
 import { normaliseWebsiteInput } from "../../lib/safeUrl.ts";
@@ -62,10 +62,11 @@ function FiltersBar({ query, onChange, views, onApplyView, onSaveView, canFilter
                 <Select label="Website" value={query.website} options={WEBSITE_FILTERS} onChange={(v) => onChange(withFilter(query, { website: v }))} />
                 <Select label="WhatsApp" value={query.whatsapp} options={WHATSAPP_FILTERS} onChange={(v) => onChange(withFilter(query, { whatsapp: v }))} />
                 <Select label="Reception" value={query.reception} options={RECEPTION_FILTERS} onChange={(v) => onChange(withFilter(query, { reception: v }))} />
+                <Select label="Email" value={query.email} options={EMAIL_FILTERS} onChange={(v) => onChange(withFilter(query, { email: v }))} />
                 <TextField className="smart-reviews" hideOptional label="Min reviews" value={query.minReviews} onChange={(v) => onChange(withFilter(query, { minReviews: v.replace(/[^0-9]/g, "").slice(0, 6) }))} inputMode="numeric" placeholder="Any" maxLength={6} />
               </>
             ) : (
-              <p className="smart-lock"><Icon name="lock" size={16} /> <span>Website gap, review count, WhatsApp and reception filters are on Pro and Agency.</span> <Link to="/billing">See plans</Link></p>
+              <p className="smart-lock"><Icon name="lock" size={16} /> <span>Website gap, review count, WhatsApp, reception and email filters are not included in your plan right now.</span> <Link to="/billing">See plans</Link></p>
             )}
           </div>
           {!canSort ? <p className="small muted smart-sort-note">Sort by most reviews, highest rating or lowest friction first on Pro and Agency. <Link to="/billing">See plans</Link></p> : null}

@@ -403,3 +403,15 @@ CREATE TABLE IF NOT EXISTS cli_handoffs (
   expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cli_handoffs_user ON cli_handoffs(user_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS search_knowledge (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  value TEXT NOT NULL,
+  country_code TEXT NOT NULL DEFAULT '',
+  uses INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(kind, value, country_code)
+);
+CREATE INDEX IF NOT EXISTS idx_search_knowledge_kind ON search_knowledge(kind, uses DESC);

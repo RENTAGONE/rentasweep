@@ -593,7 +593,7 @@ export interface DiscoveryPlan {
   plan_version?: string;
   source_shape?: string;
   search: { mode: string; fetch_mode: string };
-  filters?: { website?: string; min_rating?: number; min_reviews?: number };
+  filters?: { website?: string; min_rating?: number; min_reviews?: number; whatsapp?: string; reception?: string; email?: string };
   target: { scope: string; value: number; include_existing?: boolean };
   countries: string[];
   locations: DiscoveryPlanLocation[];

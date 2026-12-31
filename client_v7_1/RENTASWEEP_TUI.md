@@ -2,7 +2,7 @@
 
 Run it: `python rentasweep_cli.py` (or `python -m rentasweep_tui`). Install: `pip install -r requirements.txt`. The requirements file installs `rich`, `requests`, and `openpyxl`. The one-line installer adds `rentasweep` and alias `rentagone`; it does not install `rg`.
 
-No flags are needed. With no command it opens a menu with guided scan, run plan sent from the website, sync, status, jobs and pairing. The header shows `no cap` for plans without a lead limit.
+No flags are needed. With no command it opens a menu: account and status, run a job, run plan sent from the website, leads with sort and filters, sync, jobs, Do Not Contact list, export, pairing and doctor. Pick an item by number or arrow keys. The header shows `no cap` for plans without a lead limit.
 
 ## Layouts
 
@@ -35,8 +35,11 @@ Lead requirement flags work in local sweeps and in `--server` plans:
 - `--website yes|no|any` keeps leads with a website or only leads without one.
 - `--min-rating 4.2` keeps leads at or above that rating.
 - `--min-reviews 50` keeps leads at or above that review count.
+- `--whatsapp yes|no|any` checks a verified WhatsApp link on the audited website (server plan).
+- `--reception yes|no|any` checks a reception or landline number (server plan).
+- `--email yes|no|any` checks an email address found on the audited website (server plan).
 
-Rating and review limits use provider data when it is present. Free search results without rating or review data do not match a non-zero limit.
+The guided wizard asks for lead requirements too. `leads` accepts the same filters plus `--sort newest|views_desc|followup|reviews_desc|rating_desc|friction_asc`. Rating and review limits use provider data when it is present. Free search results without rating or review data do not match a non-zero limit. WhatsApp, reception and email checks use audited website data, so run those with `--server`. The owner sets who gets lead requirements per plan in HQ under Features (lead filters).
 
 ## Notes
 

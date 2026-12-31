@@ -31,6 +31,7 @@ class Params:
     coords: str
     batch: int
     place: dict
+    filters: dict = field(default_factory=dict)
 
 
 def classify(lead, server=None):

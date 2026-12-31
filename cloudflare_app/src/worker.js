@@ -1856,7 +1856,7 @@ const FEATURE_CATALOG = [
   { key: "webhooks", label: "Webhooks", description: "Send new lead events to your own URL.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
   { key: "hunt_owner", label: "Decision maker lookup", description: "Find public decision maker profiles.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
   { key: "branches", label: "Agency branches and members", description: "Branch profiles, team seats and booking links.", tiers: { FREE: "off", PRO: "off", AGENCY: "live" } },
-  { key: "lead_filters", label: "Advanced lead filters", description: "Filter leads by website gap (has or has no website), minimum review count, WhatsApp verified and reception or landline.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
+  { key: "lead_filters", label: "Advanced lead filters", description: "Lead requirements for Discovery and lead filters: website gap, minimum rating, minimum review count, WhatsApp verified, reception or landline and email found. Set a plan to Live, Paused, Coming later or Not included here.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
   { key: "lead_sort", label: "Advanced lead sorting", description: "Sort leads by most reviews, highest rating or lowest friction first.", tiers: { FREE: "off", PRO: "live", AGENCY: "live" } },
 ];
 let featureRolloutCache = { db: null, at: 0, value: null };
@@ -2430,7 +2430,7 @@ const ADVANCED_LEAD_SORTS = ["reviews_desc", "rating_desc", "friction_asc"];
 // under Features, so the owner decides which plans get them.
 async function leadQueryGate(env, url, user, plan) {
   const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
-  const wantsFilters = ["website", "whatsapp", "reception", "min_reviews"].some((key) => String(url.searchParams.get(key) || "").trim() !== "");
+  const wantsFilters = ["website", "whatsapp", "reception", "has_email", "min_reviews"].some((key) => String(url.searchParams.get(key) || "").trim() !== "");
   const sort = String(url.searchParams.get("sort") || "").trim().toLowerCase();
   const wantsSort = ADVANCED_LEAD_SORTS.includes(sort);
   if (!wantsFilters && !wantsSort) return "";
@@ -2525,6 +2525,12 @@ function leadFilterFor(url, user) {
   if (minReviews > 0) {
     clauses.push("COALESCE(reviews_count, 0) >= ?");
     binds.push(minReviews);
+  }
+  const emailFilter = String(url.searchParams.get("has_email") || "").trim().toLowerCase();
+  if (emailFilter === "yes") {
+    clauses.push("(email IS NOT NULL AND TRIM(email) <> '')");
+  } else if (emailFilter === "no") {
+    clauses.push("(email IS NULL OR TRIM(email) = '')");
   }
   const whatsappFilter = String(url.searchParams.get("whatsapp") || "").trim().toLowerCase();
   if (whatsappFilter === "yes" || whatsappFilter === "no") {
@@ -3479,6 +3485,7 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
     alreadySaved = Boolean(existing);
   } catch (err) {}
   const preset = channelsForCountry(country);
+  let emailAddress = "";
   let auditStatus = "no_website";
   let score = 100;
   let band = "critical";
@@ -3516,6 +3523,8 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
         defects = [];
       } else {
         const links = facts.channel_links || {};
+        const emailMatch = String((live && live.html) || "").match(/mailto:([^"'<>\s?]+)/i);
+        if (emailMatch && /@/.test(emailMatch[1])) emailAddress = emailMatch[1].trim().slice(0, 200);
         primary = pickPrimaryChannel(links, preset, phoneInfo.type);
         const input = {
           ...facts, name: place.name, business_name: place.name, niche: context.category,
@@ -3564,6 +3573,7 @@ async function buildDiscoveryCandidate(env, user, place, context, dnc) {
     phone: phoneValue,
     website,
     normalized_domain: domain,
+    email: emailAddress,
     rating: place.rating,
     reviews: place.reviews,
     source_provider: place.source_provider || "",
@@ -3692,18 +3702,28 @@ function discoveryIsV1(payload) {
 
 const DISCOVERY_FILTER_WEBSITE = ["any", "yes", "no"];
 const DISCOVERY_FILTER_LIMITS = { min_rating: 5, min_reviews: 1000000 };
+const DISCOVERY_FILTER_TRI = ["whatsapp", "reception", "email"];
 
-// Optional lead filters for the businesses a discovery plan returns. They are
-// applied to provider results before dedupe and the target budget, so filtered
-// out businesses do not use the target ceiling or the audit budget.
+// Optional lead requirements for a discovery plan. Website, rating and review
+// limits apply to provider results before dedupe, the target budget and the
+// audit. WhatsApp, reception and email are audited facts, so they apply after
+// the audit and rejected businesses do not use the target budget.
 function normalizeDiscoveryFilters(raw, errors) {
   const src = raw && typeof raw === "object" ? raw : {};
-  const out = { website: "any", min_rating: 0, min_reviews: 0 };
+  const out = { website: "any", min_rating: 0, min_reviews: 0, whatsapp: "any", reception: "any", email: "any" };
   const website = String(src.website == null || src.website === "" ? "any" : src.website).trim().toLowerCase();
   if (!DISCOVERY_FILTER_WEBSITE.includes(website)) {
     errors.push({ code: "INVALID_FILTER", field: "filters.website", message: "filters.website must be any, yes or no." });
   } else {
     out.website = website;
+  }
+  for (const key of DISCOVERY_FILTER_TRI) {
+    const value = String(src[key] == null || src[key] === "" ? "any" : src[key]).trim().toLowerCase();
+    if (!DISCOVERY_FILTER_WEBSITE.includes(value)) {
+      errors.push({ code: "INVALID_FILTER", field: "filters." + key, message: "filters." + key + " must be any, yes or no." });
+    } else {
+      out[key] = value;
+    }
   }
   if (src.min_rating != null && src.min_rating !== "") {
     const rating = Number(src.min_rating);
@@ -3726,7 +3746,8 @@ function normalizeDiscoveryFilters(raw, errors) {
 
 function discoveryFiltersActive(filters) {
   const f = filters || {};
-  return Boolean((f.website && f.website !== "any") || Number(f.min_rating || 0) > 0 || intOrZero(f.min_reviews) > 0);
+  return Boolean((f.website && f.website !== "any") || Number(f.min_rating || 0) > 0 || intOrZero(f.min_reviews) > 0
+    || DISCOVERY_FILTER_TRI.some((key) => f[key] && f[key] !== "any"));
 }
 
 function discoveryFilterSummary(filters) {
@@ -3736,6 +3757,12 @@ function discoveryFilterSummary(filters) {
   if (f.website === "yes") parts.push("has a website");
   if (Number(f.min_rating || 0) > 0) parts.push("rating " + f.min_rating + "+");
   if (intOrZero(f.min_reviews) > 0) parts.push(intOrZero(f.min_reviews) + "+ reviews");
+  if (f.whatsapp === "yes") parts.push("WhatsApp verified");
+  if (f.whatsapp === "no") parts.push("no verified WhatsApp");
+  if (f.reception === "yes") parts.push("reception or landline");
+  if (f.reception === "no") parts.push("no reception or landline");
+  if (f.email === "yes") parts.push("email found");
+  if (f.email === "no") parts.push("no email found");
   return parts.length ? parts.join(", ") : "none";
 }
 
@@ -3749,6 +3776,62 @@ function discoveryPlacePassesFilters(place, filters) {
   if (intOrZero(f.min_reviews) > 0 && Number((place && place.reviews) || 0) < intOrZero(f.min_reviews)) return false;
   return true;
 }
+
+function discoveryCandidatePassesFilters(candidate, filters) {
+  const f = filters || {};
+  const c = candidate || {};
+  const codes = Array.isArray(c.defect_codes) ? c.defect_codes : [];
+  const verifiedWhatsapp = c.whatsapp_verified === true || c.phone_state === "VERIFIED_WHATSAPP";
+  if (f.whatsapp === "yes" && !verifiedWhatsapp) return false;
+  if (f.whatsapp === "no" && verifiedWhatsapp) return false;
+  const reception = String(c.primary_channel || "").toLowerCase() === "call" || c.phone_state === "RECEPTION_LANDLINE" || codes.includes("RECEPTION");
+  if (f.reception === "yes" && !reception) return false;
+  if (f.reception === "no" && reception) return false;
+  const hasEmail = Boolean(String(c.email || "").trim());
+  if (f.email === "yes" && !hasEmail) return false;
+  if (f.email === "no" && hasEmail) return false;
+  return true;
+}
+
+async function discoveryFiltersAllowed(env, user, plan) {
+  const rollout = await readFeatureRollout(env);
+  const paid = plan === "PRO" || plan === "AGENCY" || plan === "OWNER";
+  return featureAllowedFor(user, plan, "lead_filters", rollout, paid);
+}
+
+// Shared search knowledge. Discovery plans store their country, place and
+// niche terms without any user identity. Every plan read and every suggestion
+// request uses the same pool, so the service improves from real searches.
+async function recordSearchKnowledge(env, plan) {
+  if (!plan) return;
+  try {
+    const now = nowIso();
+    const rows = [];
+    for (const code of plan.countries || []) if (code) rows.push(["country", String(code).trim().toLowerCase().slice(0, 40), String(code).trim().toUpperCase().slice(0, 8)]);
+    for (const loc of plan.locations || []) {
+      const name = String((loc && (loc.raw_input || loc.label)) || "").trim().toLowerCase();
+      if (!name || (loc && loc.type === "country")) continue;
+      rows.push([loc && loc.type === "city" ? "city" : "place", name.slice(0, 120), String((loc && loc.country_code) || "").toUpperCase().slice(0, 8)]);
+    }
+    for (const niche of plan.niches || []) {
+      const phrase = String((niche && (niche.phrase || niche.name || niche.custom_phrase)) || "").trim().toLowerCase();
+      if (phrase) rows.push(["niche", phrase.slice(0, 120), ""]);
+    }
+    const seen = new Set();
+    for (const [kind, value, cc] of rows) {
+      const key = kind + "|" + value + "|" + cc;
+      if (!value || seen.has(key)) continue;
+      seen.add(key);
+      try {
+        await env.DB.prepare(
+          "INSERT INTO search_knowledge (kind, value, country_code, uses, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT(kind, value, country_code) DO UPDATE SET uses = uses + 1, updated_at = excluded.updated_at"
+        ).bind(kind, value, cc, now, now).run();
+      } catch (err) {}
+    }
+  } catch (err) {}
+}
+
+const DISCOVERY_FILTER_LOCK_MESSAGE = "Lead requirements (website, rating, review count, WhatsApp, reception and email) are not included in your plan.";
 
 function normalizeDiscoveryPlan(payload) {
   const errors = [];
@@ -4078,6 +4161,10 @@ async function handleDiscoveryPlan(env, ctx, request) {
   if (packError) {
     return json({ ok: false, code: packError.code, message: packError.message, errors: [packError], warnings: normalized.warnings, preview: true }, 400);
   }
+  if (discoveryFiltersActive(normalized.plan.filters) && !(await discoveryFiltersAllowed(env, user, planName))) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: DISCOVERY_FILTER_LOCK_MESSAGE }, 403);
+  }
+  await recordSearchKnowledge(env, normalized.plan);
   const warnings = normalized.warnings.slice();
   const usage = await usageSnapshot(env, planName, user, cfg);
   if (usage.remaining === 0) warnings.push({ code: "ENTITLEMENT_LIMIT", message: "Your current lead allowance is used up. You can preview a plan, but saving new leads needs an upgrade or a new allowance period." });
@@ -4124,6 +4211,10 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
   }
   const plan = normalized.plan;
   const filters = plan.filters || normalizeDiscoveryFilters(payload.filters, []);
+  if (discoveryFiltersActive(filters) && !(await discoveryFiltersAllowed(env, user, normalPlan(user.plan)))) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: DISCOVERY_FILTER_LOCK_MESSAGE }, 403);
+  }
+  await recordSearchKnowledge(env, plan);
   const mode = plan.search.fetch_mode;
   const userKeys = await discoveryUserKeys(env, user.id);
   const providers = discoveryProviders(env, userKeys);
@@ -4225,6 +4316,7 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
         budgets.set(budgetKey, used + take);
         const picked = fresh.slice(0, take);
         const partContext = { location: part.location.label, category: part.niche.phrase, country: part.country_code, mode, limit: part.fetch_limit, query: part.query };
+        const auditBudgetKey = budgetKey;
         const audited = await mapDiscoveryLimit(picked, DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
           try {
             return await buildDiscoveryCandidate(env, user, place, partContext, { domains: dncDomains, phones: dncPhoneDigits });
@@ -4253,13 +4345,16 @@ async function handleDiscoveryCreateV1(env, ctx, request, payload) {
             };
           }
         });
-        for (const item of audited) {
+        const kept = audited.filter((item) => discoveryCandidatePassesFilters(item, filters));
+        filteredSkipped += audited.length - kept.length;
+        budgets.set(auditBudgetKey, used + kept.length);
+        for (const item of kept) {
           item.partition_id = part.partition_id;
           item.location = partContext.location;
           item.category = partContext.category;
           candidates.push(item);
         }
-        pResult.candidates = audited.length;
+        pResult.candidates = kept.length;
         pResult.state = places.length ? "completed" : "empty";
       } catch (err) {
         pResult.state = "failed";
@@ -4387,6 +4482,10 @@ async function handleDiscoveryCreate(env, ctx, request) {
   if (legacyFilterErrors.length) {
     return json({ ok: false, code: legacyFilterErrors[0].code, message: legacyFilterErrors[0].message }, 400);
   }
+  if (discoveryFiltersActive(legacyFilters) && !(await discoveryFiltersAllowed(env, user, normalPlan(user.plan)))) {
+    return json({ ok: false, code: "FEATURE_DISABLED", message: DISCOVERY_FILTER_LOCK_MESSAGE }, 403);
+  }
+  await recordSearchKnowledge(env, { countries: legacyCountryCode ? [legacyCountryCode] : [], locations: [{ raw_input: location, label: location, type: "locality", country_code: legacyCountryCode }], niches: [{ phrase: category }] });
   const limit = Math.max(DISCOVERY_MIN_LIMIT, Math.min(DISCOVERY_MAX_LIMIT, intOrZero(payload.limit) || DISCOVERY_DEFAULT_LIMIT));
   const legacyUserKeys = await discoveryUserKeys(env, user.id);
   const providers = discoveryProviders(env, legacyUserKeys);
@@ -4427,6 +4526,7 @@ async function handleDiscoveryCreate(env, ctx, request) {
       const seen = new Set();
       const unique = [];
       let dncSkipped = 0;
+      let filteredSkipped = 0;
       for (const place of safeList(search.places)) {
         if (!discoveryPlacePassesFilters(place, legacyFilters)) {
           filteredSkipped += 1;
@@ -4444,7 +4544,6 @@ async function handleDiscoveryCreate(env, ctx, request) {
         unique.push(place);
       }
       const capped = unique.slice(0, limit);
-      let filteredSkipped = 0;
       const candidates = await mapDiscoveryLimit(capped, DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
         try {
           return await buildDiscoveryCandidate(env, user, place, context, { domains: dncDomains, phones: dncPhoneDigits });
@@ -4474,17 +4573,19 @@ async function handleDiscoveryCreate(env, ctx, request) {
           };
         }
       });
+      const keptCandidates = candidates.filter((item) => discoveryCandidatePassesFilters(item, legacyFilters));
+      filteredSkipped += candidates.length - keptCandidates.length;
       result = {
         provider_used: search.provider_used || null,
         provider_attempts: attempts,
-        candidates,
+        candidates: keptCandidates,
         counts: {
           found: safeList(search.places).length,
           unique: unique.length,
           dnc_skipped: dncSkipped,
           filtered_skipped: filteredSkipped,
-          already_saved: candidates.filter((c) => c.already_saved).length,
-          audited: candidates.filter((c) => c.audit_status === "audited").length,
+          already_saved: keptCandidates.filter((c) => c.already_saved).length,
+          audited: keptCandidates.filter((c) => c.audit_status === "audited").length,
         },
         error_summary: safeList(search.places).length ? "" : "No businesses were returned for this query. Try a wider category or location.",
       };
@@ -4652,6 +4753,7 @@ async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
         const take = Math.max(0, Math.min(fresh.length, intOrZero(target.value) - used));
         budgets.set(budgetKey, used + take);
         const partContext = { location: (part.location && part.location.label) || payload.location || "", category: (part.niche && part.niche.phrase) || payload.category || "", country: part.country_code || payload.country || "", mode, limit: part.fetch_limit, query: part.query };
+        const auditBudgetKey = budgetKey;
         const audited = await mapDiscoveryLimit(fresh.slice(0, take), DISCOVERY_AUDIT_CONCURRENCY, async (place) => {
           try {
             return await buildDiscoveryCandidate(env, user, place, partContext, { domains: dncDomains, phones: dncPhoneDigits });
@@ -4659,13 +4761,16 @@ async function processDiscoveryJob(env, ctx, user, cfg, jobId, options = {}) {
             return { place_id: place.place_id || "", business_name: place.name || "Unnamed business", category: partContext.category, address: place.address || "", location: partContext.location, country: partContext.country, phone: place.phone || "", website: place.website || "", normalized_domain: normalizedDomain(place.website || ""), rating: place.rating || 0, reviews: place.reviews || 0, source_provider: place.source_provider || "", audit_status: "unreachable", friction_score: null, friction_band: null, leak_summary: "Candidate audit failed before it could finish.", defect_codes: [], money_leaks: [], primary_channel: "none", already_saved: false };
           }
         });
-        for (const item of audited) {
+        const kept = audited.filter((item) => discoveryCandidatePassesFilters(item, filters));
+        result.counts.filtered_skipped = intOrZero(result.counts.filtered_skipped) + (audited.length - kept.length);
+        budgets.set(auditBudgetKey, used + kept.length);
+        for (const item of kept) {
           item.partition_id = part.partition_id;
           item.location = partContext.location;
           item.category = partContext.category;
           result.candidates.push(item);
         }
-        part.candidates = audited.length;
+        part.candidates = kept.length;
         part.state = places.length ? "completed" : "empty";
       }
     } catch (err) {
@@ -8871,19 +8976,36 @@ async function handleApi(env, ctx, request) {
     if (kind === "niche") {
       await ensureTaxonomySeed(env);
       const rows = (await env.DB.prepare("SELECT item_key, label FROM taxonomy_items WHERE COALESCE(status,'active') = 'active' ORDER BY label").all()).results || [];
-      const pool = [...NICHE_SUGGESTIONS, ...rows.map((row) => String(row.label || ""))];
+      let known = [];
+      try {
+        known = (await env.DB.prepare("SELECT value, uses FROM search_knowledge WHERE kind = 'niche' ORDER BY uses DESC, updated_at DESC LIMIT 300").all()).results || [];
+      } catch (err) { known = []; }
+      const uses = new Map();
+      for (const row of known) uses.set(String(row.value || "").toLowerCase(), intOrZero(row.uses));
+      const pool = [...known.map((row) => String(row.value || "")), ...NICHE_SUGGESTIONS, ...rows.map((row) => String(row.label || ""))];
       for (const row of rows) {
         for (const kw of safeList(INDUSTRY_KEYWORDS[row.item_key] || [])) if (String(kw).length >= 5) pool.push(String(kw));
       }
       const seen = new Set();
       const unique = pool.filter((x) => { const k = x.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; });
       const matched = unique.filter((x) => !q || x.toLowerCase().includes(q));
-      matched.sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || a.localeCompare(b));
+      matched.sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || (uses.get(b.toLowerCase()) || 0) - (uses.get(a.toLowerCase()) || 0) || a.localeCompare(b));
       return json({ ok: true, kind, suggestions: matched.slice(0, 12).map((x) => ({ value: x, label: x })) });
     }
     if (kind === "place" || kind === "city" || kind === "area") {
       const packs = (await env.DB.prepare("SELECT slug, name, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')").all()).results || [];
+      let known = [];
+      try {
+        known = (await env.DB.prepare("SELECT kind, value, country_code, uses FROM search_knowledge WHERE kind IN ('place','city','country') ORDER BY uses DESC, updated_at DESC LIMIT 300").all()).results || [];
+      } catch (err) { known = []; }
       const pool = [];
+      for (const row of known) {
+        const code = String(row.country_code || "").toUpperCase();
+        if (cc && code !== cc) continue;
+        const name = String(row.value || "").trim();
+        if (!name) continue;
+        pool.push({ name, code: code.length === 2 ? code : "", label: "", uses: intOrZero(row.uses) + 1000 });
+      }
       for (const row of packs) {
         let pack = {};
         try { pack = JSON.parse(row.pack_json || "{}") || {}; } catch (err) { pack = {}; }
@@ -8896,13 +9018,20 @@ async function handleApi(env, ctx, request) {
         for (const zone of (pack.zones || [])) {
           const name = String((zone && zone.name) || "").trim();
           if (!name) continue;
-          pool.push({ name, code, label: cc ? name : name + ", " + code });
+          pool.push({ name, code, label: "", uses: 0 });
         }
       }
       const matched = pool.filter((x) => !q || x.name.toLowerCase().includes(q));
-      matched.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
+      matched.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) || (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name));
       const seen = new Set();
-      const suggestions = matched.filter((x) => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20).map((x) => ({ value: x.label, label: x.label, country: x.code }));
+      const suggestions = matched.filter((x) => {
+        const label = x.label || (cc || !x.code ? x.name : x.name + ", " + x.code);
+        const k = label.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        x.label = label;
+        return true;
+      }).slice(0, 20).map((x) => ({ value: x.label, label: x.label, country: x.code }));
       return json({ ok: true, kind: "place", suggestions });
     }
     return json({ ok: true, kind, suggestions: [] });
@@ -9422,6 +9551,8 @@ const SCHEMA_STATEMENTS = [
   "CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_user ON scheduled_jobs(user_id, created_at)",
   "CREATE TABLE IF NOT EXISTS cli_handoffs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, job_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', device_hash TEXT, created_at TEXT NOT NULL, acknowledged_at TEXT, started_at TEXT, expires_at TEXT NOT NULL)",
   "CREATE INDEX IF NOT EXISTS idx_cli_handoffs_user ON cli_handoffs(user_id, status, created_at)",
+  "CREATE TABLE IF NOT EXISTS search_knowledge (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, value TEXT NOT NULL, country_code TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(kind, value, country_code))",
+  "CREATE INDEX IF NOT EXISTS idx_search_knowledge_kind ON search_knowledge(kind, uses DESC)",
 ];
 
 // Columns added after the first release. ALTERs are best effort: a fresh D1 gets

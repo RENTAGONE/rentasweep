@@ -63,6 +63,12 @@ const WEBSITE_FILTER_OPTIONS = [
   { value: "yes", label: "Has a website" },
 ] as const;
 
+const ANY_YES_NO_OPTIONS = [
+  { value: "any", label: "Any" },
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+] as const;
+
 type RecentPlace = { name: string; country: string; kind: "area" | "city" };
 const RECENT_PLACES_KEY = "rs_recent_places";
 
@@ -272,13 +278,19 @@ function auditLabel(candidate: DiscoveryCandidate): string {
   }
 }
 
-function discoveryFilterLabel(filters: { website?: string; min_rating?: number; min_reviews?: number } | undefined): string {
+function discoveryFilterLabel(filters: { website?: string; min_rating?: number; min_reviews?: number; whatsapp?: string; reception?: string; email?: string } | undefined): string {
   if (!filters) return "";
   const parts: string[] = [];
   if (filters.website === "no") parts.push("no website");
   if (filters.website === "yes") parts.push("has a website");
   if (Number(filters.min_rating || 0) > 0) parts.push(`rating ${filters.min_rating}+`);
   if (Number(filters.min_reviews || 0) > 0) parts.push(`${filters.min_reviews}+ reviews`);
+  if (filters.whatsapp === "yes") parts.push("WhatsApp verified");
+  if (filters.whatsapp === "no") parts.push("no verified WhatsApp");
+  if (filters.reception === "yes") parts.push("reception or landline");
+  if (filters.reception === "no") parts.push("no reception or landline");
+  if (filters.email === "yes") parts.push("email found");
+  if (filters.email === "no") parts.push("no email found");
   return parts.join(", ");
 }
 
@@ -395,8 +407,12 @@ export function Discovery() {
   const [cityText, setCityText] = useState("");
   const [recentPlaces, setRecentPlaces] = useState<RecentPlace[]>(loadRecentPlaces);
   const [websiteFilter, setWebsiteFilter] = useState("any");
+  const [whatsappFilter, setWhatsappFilter] = useState("any");
+  const [receptionFilter, setReceptionFilter] = useState("any");
+  const [emailFilter, setEmailFilter] = useState("any");
   const [minRating, setMinRating] = useState("");
   const [minReviews, setMinReviews] = useState("");
+  const canFilters = Boolean(caps.leadFilters);
   const [nicheText, setNicheText] = useState("");
   const [searchMode, setSearchMode] = useState("balanced");
   const [fetchMode, setFetchMode] = useState("hybrid");
@@ -499,13 +515,18 @@ export function Discovery() {
       niches,
       search: searchMode === "custom" ? { mode: searchMode, fetch_mode: fetchMode } : { mode: searchMode },
       target: { scope: targetScope, value: Number(targetValue) || 0, include_existing: includeExisting },
-      filters: { website: websiteFilter, min_rating: Number(minRating) || 0, min_reviews: Number(minReviews) || 0 },
     };
+    if (canFilters) {
+      body.filters = {
+        website: websiteFilter, min_rating: Number(minRating) || 0, min_reviews: Number(minReviews) || 0,
+        whatsapp: whatsappFilter, reception: receptionFilter, email: emailFilter,
+      };
+    }
     if (parsedLocations.length) body.locations = parsedLocations;
     return body;
-  }, [countries, niches, searchMode, fetchMode, targetScope, targetValue, includeExisting, parsedLocations, websiteFilter, minRating, minReviews]);
+  }, [countries, niches, searchMode, fetchMode, targetScope, targetValue, includeExisting, parsedLocations, websiteFilter, whatsappFilter, receptionFilter, emailFilter, minRating, minReviews, canFilters]);
 
-  const filtersActive = websiteFilter !== "any" || Number(minRating) > 0 || Number(minReviews) > 0;
+  const filtersActive = canFilters && (websiteFilter !== "any" || whatsappFilter !== "any" || receptionFilter !== "any" || emailFilter !== "any" || Number(minRating) > 0 || Number(minReviews) > 0);
 
   const refreshPreview = async () => {
     if (previewing) return;
@@ -805,9 +826,22 @@ export function Discovery() {
           {searchMode === "custom" ? <Select label="Provider order" value={fetchMode} options={FETCH_MODE_OPTIONS} onChange={(v) => { setFetchMode(v); clearPreview(); }} /> : <div />}
           <Select label="Target counts" value={targetScope} options={TARGET_SCOPE_OPTIONS} onChange={(v) => { setTargetScope(v); clearPreview(); }} />
           <TextField label="Target value" required value={targetValue} onChange={(v) => { setTargetValue(v.replace(/[^0-9]/g, "").slice(0, 3)); clearPreview(); }} placeholder="10" maxLength={3} help="1 to 500 leads. A ceiling, not a guaranteed count." />
-          <Select label="Website" value={websiteFilter} options={WEBSITE_FILTER_OPTIONS} onChange={(v) => { setWebsiteFilter(v); clearPreview(); }} />
-          <TextField label="Minimum rating" value={minRating} onChange={(v) => { setMinRating(v.replace(/[^0-9.]/g, "").slice(0, 3)); clearPreview(); }} inputMode="decimal" placeholder="Any" maxLength={3} help="0 to 5 stars. Applies when the provider returns ratings." />
-          <TextField label="Minimum reviews" value={minReviews} onChange={(v) => { setMinReviews(v.replace(/[^0-9]/g, "").slice(0, 6)); clearPreview(); }} inputMode="numeric" placeholder="Any" maxLength={6} help="Businesses with fewer reviews are skipped before auditing." />
+          <div className="span-2 stack-sm">
+            <span className="label">Lead requirements</span>
+            {canFilters ? (
+              <div className="smart-filters" role="group" aria-label="Lead requirements">
+                <Select label="Website" value={websiteFilter} options={WEBSITE_FILTER_OPTIONS} onChange={(v) => { setWebsiteFilter(v); clearPreview(); }} />
+                <Select label="WhatsApp verified" value={whatsappFilter} options={ANY_YES_NO_OPTIONS} onChange={(v) => { setWhatsappFilter(v); clearPreview(); }} />
+                <Select label="Reception or landline" value={receptionFilter} options={ANY_YES_NO_OPTIONS} onChange={(v) => { setReceptionFilter(v); clearPreview(); }} />
+                <Select label="Email found" value={emailFilter} options={ANY_YES_NO_OPTIONS} onChange={(v) => { setEmailFilter(v); clearPreview(); }} />
+                <TextField className="smart-reviews" hideOptional label="Min rating" value={minRating} onChange={(v) => { setMinRating(v.replace(/[^0-9.]/g, "").slice(0, 3)); clearPreview(); }} inputMode="decimal" placeholder="Any" maxLength={3} />
+                <TextField className="smart-reviews" hideOptional label="Min reviews" value={minReviews} onChange={(v) => { setMinReviews(v.replace(/[^0-9]/g, "").slice(0, 6)); clearPreview(); }} inputMode="numeric" placeholder="Any" maxLength={6} />
+              </div>
+            ) : (
+              <p className="smart-lock"><Icon name="lock" size={16} /> <span>Lead requirements (website, rating, review count, WhatsApp, reception and email) are not included in your plan right now.</span> <Link to="/billing">See plans</Link></p>
+            )}
+            {canFilters ? <p className="small muted" style={{ margin: 0 }}>Website, rating and review limits use provider data. WhatsApp, reception and email are checked during the website audit. Free search results without rating or review data do not match a non-zero limit.</p> : null}
+          </div>
           <label className="row small" style={{ alignItems: "center", gap: 8 }}>
             <input type="checkbox" checked={includeExisting} onChange={(e) => { setIncludeExisting(e.target.checked); clearPreview(); }} />
             Count already saved leads toward the target

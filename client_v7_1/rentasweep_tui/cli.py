@@ -121,6 +121,9 @@ def _add_sweep_args(parser):
     parser.add_argument("--website", choices=["any", "yes", "no"], default=None, help="lead requirement: any website, with a website, or no website")
     parser.add_argument("--min-rating", dest="min_rating", type=float, default=None, help="lead requirement: minimum rating from 0 to 5")
     parser.add_argument("--min-reviews", dest="min_reviews", type=int, default=None, help="lead requirement: minimum review count")
+    parser.add_argument("--whatsapp", choices=["any", "yes", "no"], default=None, help="lead requirement: verified WhatsApp link on the website (server plan)")
+    parser.add_argument("--reception", choices=["any", "yes", "no"], default=None, help="lead requirement: reception or landline number (server plan)")
+    parser.add_argument("--email", choices=["any", "yes", "no"], default=None, help="lead requirement: email found on the website (server plan)")
 
 
 def build_parser():
@@ -174,6 +177,12 @@ def build_parser():
     ld.add_argument("--zone")
     ld.add_argument("--q", dest="query_text")
     ld.add_argument("--limit", type=int, default=50)
+    ld.add_argument("--sort", choices=["", "newest", "views_desc", "followup", "reviews_desc", "rating_desc", "friction_asc"], default=None)
+    ld.add_argument("--website", choices=["", "yes", "no"], default=None)
+    ld.add_argument("--min-reviews", dest="min_reviews", type=int, default=None)
+    ld.add_argument("--whatsapp", choices=["", "yes", "no"], default=None)
+    ld.add_argument("--reception", choices=["", "yes", "no"], default=None)
+    ld.add_argument("--email", choices=["", "yes", "no"], default=None)
     dn = sub.add_parser("dnc", help="local do not contact list")
     _common(dn, True)
     dn.add_argument("action", choices=["list", "add"])
@@ -388,12 +397,20 @@ def _lead_filter_args(app):
         min_reviews = int(getattr(a, "min_reviews", None) or 0)
     except (TypeError, ValueError):
         min_reviews = 0
-    return {"website": website if website in ("any", "yes", "no") else "any",
-            "min_rating": max(0.0, min(5.0, min_rating)), "min_reviews": max(0, min_reviews)}
+    out = {"website": website if website in ("any", "yes", "no") else "any",
+           "min_rating": max(0.0, min(5.0, min_rating)), "min_reviews": max(0, min_reviews)}
+    for key in ("whatsapp", "reception", "email"):
+        value = str(getattr(a, key, None) or "any").strip().lower()
+        out[key] = value if value in ("any", "yes", "no") else "any"
+    return out
 
 
 def _filter_active(filters):
     return filters.get("website", "any") != "any" or filters.get("min_rating", 0) > 0 or filters.get("min_reviews", 0) > 0
+
+
+def _audit_filter_active(filters):
+    return any(filters.get(key, "any") != "any" for key in ("whatsapp", "reception", "email"))
 
 
 def _passes_lead_filters(business, filters):
@@ -429,7 +446,8 @@ def provider_for(app):
     if provider is None:
         return None
     filters = _lead_filter_args(app)
-    return _FilteredProvider(provider, filters) if _filter_active(filters) else provider
+    local_filters = {key: filters[key] for key in ("website", "min_rating", "min_reviews")}
+    return _FilteredProvider(provider, local_filters) if _filter_active(local_filters) else provider
 
 
 def _provider_for(app):
@@ -461,6 +479,12 @@ def run_scan(app, params):
     provider = provider_for(app)
     if provider is None:
         return fail(app, "SerpApi Mode needs a SERP key. Pass --serp-key, set SERPAPI_KEY or use --free.")
+    filters = dict(getattr(params, "filters", None) or {}) or _lead_filter_args(app)
+    if _audit_filter_active(filters):
+        app.ui.info("WhatsApp, reception and email checks use audited website data. Local scans use the website, rating and review limits only. Use --server for all checks.")
+    base = provider.inner if isinstance(provider, _FilteredProvider) else provider
+    local_filters = {key: filters.get(key, "any") for key in ("website", "min_rating", "min_reviews")}
+    provider = _FilteredProvider(base, local_filters) if _filter_active(local_filters) else base
     auditor = (lambda url: demo.demo_audit(url, 0.02 if app.auto else 0.18)) if app.demo else audit_site
     ui = app.ui
     ui.rule("SCANNING")
@@ -520,13 +544,13 @@ def params_from_flags(app):
         return None, "No saved place or unlocked pack zone matches that area. Enter coordinates, for example --place \"51.52,-0.15\", or choose a country pack."
     app.last_command = None
     from .wizard import command_string
-    app.last_command = command_string(place, niche, batch, pack)
-    return Params_(niche, place["coords"], batch, place), None
+    app.last_command = command_string(place, niche, batch, pack, _lead_filter_args(app))
+    return Params_(niche, place["coords"], batch, place, _lead_filter_args(app)), None
 
 
-def Params_(niche, coords, batch, place):
+def Params_(niche, coords, batch, place, filters=None):
     from .engine import Params
-    return Params(niche=niche, coords=coords, batch=batch, place=place)
+    return Params(niche=niche, coords=coords, batch=batch, place=place, filters=filters or {})
 
 
 MAX_PLAN_PARTITIONS = 12
@@ -1158,9 +1182,12 @@ def cmd_leads(app):
     if code:
         return code
     try:
-        data = ingest.fetch_leads(app.api, app.email, app.secret, limit=min(int(app.args.limit or 50), 200),
+        data = ingest.fetch_leads(app.api, app.email, app.secret, limit=min(int(getattr(app.args, "limit", None) or 50), 200),
                                   track=getattr(app.args, "track", None), status=getattr(app.args, "status", None),
                                   zone=getattr(app.args, "zone", None), q=getattr(app.args, "query_text", None),
+                                  sort=getattr(app.args, "sort", None), website=getattr(app.args, "website", None),
+                                  min_reviews=getattr(app.args, "min_reviews", None), whatsapp=getattr(app.args, "whatsapp", None),
+                                  reception=getattr(app.args, "reception", None), email_filter=getattr(app.args, "email", None),
                                   device_id=app.device_id)
     except ApiError as err:
         return fail(app, err)
@@ -1272,10 +1299,11 @@ def cmd_export(app):
                 break
     except ApiError as err:
         return fail(app, err)
-    out = Path(app.args.out or app.env.get("RENTASWEEP_OUT") or "out")
+    fmt = getattr(app.args, "format", None) or "csv"
+    out = Path(getattr(app.args, "out", None) or app.env.get("RENTASWEEP_OUT") or "out")
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    path = out / ("rentasweep_leads_%s.%s" % (stamp, app.args.format))
+    path = out / ("rentasweep_leads_%s.%s" % (stamp, fmt))
     cols = []
     for r in rows:
         for k in r:
@@ -1407,6 +1435,32 @@ def _refresh_quota(app):
     app.remaining, app.limit = info["remaining"], info["limit"]
 
 
+def _leads_menu(app):
+    """Pick sort and filters, then list leads. Works from the home menu."""
+    ui = app.ui
+    if not ui.can_prompt or app.auto:
+        return cmd_leads(app)
+    sorts = [Option("Highest friction", "", "1"), Option("Newest", "newest", "2"),
+             Option("Most Proof Card views", "views_desc", "3"), Option("Follow-up soonest", "followup", "4"),
+             Option("Most reviews", "reviews_desc", "5"), Option("Highest rating", "rating_desc", "6"),
+             Option("Lowest friction first", "friction_asc", "7")]
+    choice = ui.menu("Sort leads by", sorts, default=0)
+    if choice is None:
+        return 0
+    app.args.sort = choice.value or None
+    yn = [Option("Any", "", "1"), Option("Yes", "yes", "2"), Option("No", "no", "3")]
+    for key, label in (("website", "Website present"), ("whatsapp", "WhatsApp verified"),
+                       ("reception", "Reception or landline"), ("email", "Email found")):
+        picked = ui.menu(label, yn, default=0)
+        setattr(app.args, key, (picked.value or None) if picked else None)
+    raw = ui.ask("Minimum reviews (blank for any)", "")
+    app.args.min_reviews = int(raw) if str(raw).strip().isdigit() else None
+    text = ui.ask("Search text (blank for any)", "")
+    app.args.query_text = str(text).strip() or None
+    app.args.limit = getattr(app.args, "limit", None) or 50
+    return cmd_leads(app)
+
+
 def home(app):
     """The menu a non technical user sees when no command is given."""
     code = ensure_ready(app)
@@ -1415,13 +1469,17 @@ def home(app):
     ui = app.ui
     while True:
         ui.header(app.header_info())
-        choice = ui.menu("What now?", [Option("Guided scan", "sweep", "1"), Option("Run plan sent from the website", "handoff", "2"),
-                                       Option("Sync queued leads", "sync", "3"), Option("Account status", "status", "4"),
-                                       Option("Discovery jobs", "jobs", "5"), Option("Pair again", "pair", "6"),
-                                       Option("Quit", "quit", "7")], default=0)
+        choice = ui.menu("What now?", [Option("Account and status", "status", "1"), Option("Run a job", "sweep", "2"),
+                                       Option("Run plan sent from the website", "handoff", "3"), Option("Leads: sort and filter", "leads", "4"),
+                                       Option("Sync queued leads", "sync", "5"), Option("Discovery jobs", "jobs", "6"),
+                                       Option("Do Not Contact list", "dnc", "7"), Option("Export leads", "export", "8"),
+                                       Option("Pair again", "pair", "9"), Option("Doctor check", "doctor", "10"),
+                                       Option("Quit", "quit", "11")], default=1)
         if choice is None or choice.value == "quit":
             return 0
-        if choice.value == "sweep":
+        if choice.value == "status":
+            cmd_status(app)
+        elif choice.value == "sweep":
             from .wizard import run_wizard
             params = run_wizard(app)
             if params:
@@ -1430,17 +1488,25 @@ def home(app):
         elif choice.value == "handoff":
             cmd_handoff(app)
             _refresh_quota(app)
+        elif choice.value == "leads":
+            _leads_menu(app)
         elif choice.value == "sync":
             cmd_sync(app)
-        elif choice.value == "status":
-            cmd_status(app)
         elif choice.value == "jobs":
             cmd_jobs(app)
+        elif choice.value == "dnc":
+            if not getattr(app.args, "action", None):
+                app.args.action = "list"
+            cmd_dnc(app)
+        elif choice.value == "export":
+            cmd_export(app)
         elif choice.value == "pair":
             try:
                 pair(app)
             except ApiError as err:
                 fail(app, err)
+        elif choice.value == "doctor":
+            cmd_doctor(app)
         if app.auto:
             return 0
 

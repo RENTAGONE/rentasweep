@@ -31,6 +31,12 @@ export const RECEPTION_FILTERS = [
   { value: "no", label: "No reception line" },
 ] as const;
 
+export const EMAIL_FILTERS = [
+  { value: "", label: "Any email" },
+  { value: "yes", label: "Email found" },
+  { value: "no", label: "No email found" },
+] as const;
+
 export const SORT_OPTIONS = [
   { value: "", label: "Highest friction" },
   { value: "newest", label: "Newest" },
@@ -75,6 +81,7 @@ export interface LeadQuery {
   minReviews: string;
   whatsapp: string;
   reception: string;
+  email: string;
   followupDue: boolean;
   hotView: boolean;
   sort: string;
@@ -92,6 +99,7 @@ export const EMPTY_QUERY: LeadQuery = {
   minReviews: "",
   whatsapp: "",
   reception: "",
+  email: "",
   followupDue: false,
   hotView: false,
   sort: "",
@@ -128,6 +136,7 @@ export function queryFromParams(params: URLSearchParams): LeadQuery {
     minReviews: /^\d{1,6}$/.test(reviews) && Number(reviews) > 0 ? String(Number(reviews)) : "",
     whatsapp: pick(params.get("whatsapp"), YES_NO),
     reception: pick(params.get("reception"), YES_NO),
+    email: pick(params.get("has_email"), YES_NO),
     followupDue: params.get("followup_due") === "1",
     hotView: params.get("hot_view") === "1",
     sort: pick(params.get("sort"), SORT_VALUES),
@@ -139,8 +148,8 @@ export function queryFromParams(params: URLSearchParams): LeadQuery {
 /** Drop gated values so a shared link never breaks for a plan without the feature. */
 export function stripGatedFilters(query: LeadQuery, canFilters: boolean, canSort: boolean): LeadQuery {
   let next = query;
-  if (!canFilters && (query.website || query.minReviews || query.whatsapp || query.reception)) {
-    next = { ...next, website: "", minReviews: "", whatsapp: "", reception: "" };
+  if (!canFilters && (query.website || query.minReviews || query.whatsapp || query.reception || query.email)) {
+    next = { ...next, website: "", minReviews: "", whatsapp: "", reception: "", email: "" };
   }
   if (!canSort && query.sort && ADVANCED_SORT_VALUES.includes(query.sort)) {
     next = { ...next, sort: "" };
@@ -150,7 +159,7 @@ export function stripGatedFilters(query: LeadQuery, canFilters: boolean, canSort
 
 /** True when the query asks for a feature the plan does not include. */
 export function usesGatedFilter(query: LeadQuery): "filters" | "sort" | "" {
-  if (query.website || query.minReviews || query.whatsapp || query.reception) return "filters";
+  if (query.website || query.minReviews || query.whatsapp || query.reception || query.email) return "filters";
   if (query.sort && ADVANCED_SORT_VALUES.includes(query.sort)) return "sort";
   return "";
 }
@@ -164,6 +173,7 @@ function writeParams(p: URLSearchParams, query: LeadQuery): void {
   if (query.minReviews) p.set("min_reviews", query.minReviews);
   if (query.whatsapp) p.set("whatsapp", query.whatsapp);
   if (query.reception) p.set("reception", query.reception);
+  if (query.email) p.set("has_email", query.email);
   if (query.followupDue) p.set("followup_due", "1");
   if (query.hotView) p.set("hot_view", "1");
   if (query.sort) p.set("sort", query.sort);
@@ -191,7 +201,7 @@ export function queryToApiParams(query: LeadQuery, withPaging = true): URLSearch
 
 export function activeFilterCount(query: LeadQuery): number {
   return (
-    [query.q, query.status, query.channel, query.sniper, query.website, query.minReviews, query.whatsapp, query.reception].filter(Boolean).length +
+    [query.q, query.status, query.channel, query.sniper, query.website, query.minReviews, query.whatsapp, query.reception, query.email].filter(Boolean).length +
     (query.followupDue ? 1 : 0) +
     (query.hotView ? 1 : 0)
   );
