@@ -8887,9 +8887,11 @@ async function handleApi(env, ctx, request) {
       for (const row of packs) {
         let pack = {};
         try { pack = JSON.parse(row.pack_json || "{}") || {}; } catch (err) { pack = {}; }
-        const slugCode = String(row.slug.split("_").pop() || "").toUpperCase();
+        const slugTokens = String(row.slug || "").toLowerCase().split("_");
+        const slugCode = String(slugTokens[slugTokens.length - 1] || "").toUpperCase();
+        const firstCode = String(slugTokens[0] || "").toUpperCase();
         const packCode = /^[A-Za-z]{2}$/.test(String(pack.country_code || "")) ? String(pack.country_code).toUpperCase() : "";
-        const code = /^[A-Z]{2}$/.test(slugCode) ? slugCode : packCode;
+        const code = /^[A-Z]{2}$/.test(slugCode) ? slugCode : /^[A-Z]{2}$/.test(firstCode) ? firstCode : packCode;
         if (cc && code !== cc) continue;
         for (const zone of (pack.zones || [])) {
           const name = String((zone && zone.name) || "").trim();
