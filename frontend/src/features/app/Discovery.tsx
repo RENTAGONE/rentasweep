@@ -149,7 +149,7 @@ function suggestCacheKey(kind: string, query: string, country?: string): string 
   return `${kind}|${country || ""}|${query.trim().toLowerCase()}`;
 }
 
-function readSuggestCache(key: string): { value: string; label: string }[] {
+function readSuggestCache(key: string): { value: string; label: string; type?: string }[] {
   try {
     const all = JSON.parse(window.localStorage.getItem(SUGGEST_CACHE_KEY) || "{}");
     const items = all && all[key];
@@ -159,7 +159,7 @@ function readSuggestCache(key: string): { value: string; label: string }[] {
   }
 }
 
-function writeSuggestCache(key: string, items: { value: string; label: string }[]) {
+function writeSuggestCache(key: string, items: { value: string; label: string; type?: string }[]) {
   try {
     const all = JSON.parse(window.localStorage.getItem(SUGGEST_CACHE_KEY) || "{}") || {};
     all[key] = items;
@@ -169,10 +169,10 @@ function writeSuggestCache(key: string, items: { value: string; label: string }[
   } catch { /* local-only suggestion knowledge */ }
 }
 
-function Suggestions({ kind, query, country, onPick }: { kind: "niche" | "place"; query: string; country?: string; onPick: (v: string) => void }) {
+function Suggestions({ kind, query, country, onPick }: { kind: "niche" | "area" | "city"; query: string; country?: string; onPick: (v: string) => void }) {
   const trimmed = query.trim();
   const cacheKey = suggestCacheKey(kind, trimmed, country);
-  const [items, setItems] = useState<{ value: string; label: string }[]>(() => (trimmed ? readSuggestCache(cacheKey) : []));
+  const [items, setItems] = useState<{ value: string; label: string; type?: string }[]>(() => (trimmed ? readSuggestCache(cacheKey) : []));
   useEffect(() => {
     if (!trimmed) { setItems([]); return undefined; }
     let live = true;
@@ -192,7 +192,7 @@ function Suggestions({ kind, query, country, onPick }: { kind: "niche" | "place"
   }, [kind, trimmed, country, cacheKey]);
   if (!items.length) return null;
   return (
-    <div className="chips" style={{ marginTop: 6 }} aria-label={kind === "niche" ? "Suggested niches" : "Suggested locations"}>
+    <div className="chips" style={{ marginTop: 6 }} aria-label={kind === "niche" ? "Suggested niches" : kind === "city" ? "Suggested cities" : "Suggested areas"}>
       {items.map((s) => (
         <button key={s.value} type="button" className="chip" style={{ cursor: "pointer" }} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(s.value)}>
           {s.label}
@@ -530,7 +530,9 @@ export function Discovery() {
 
   const refreshPreview = async () => {
     if (previewing) return;
-    setPreviewError(null); setPreviewing(true);
+    const problem = planProblem();
+    if (problem) { setPreview(null); setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
+    setError(null); setPreviewError(null); setPreviewing(true);
     try {
       const res = await previewDiscoveryPlan(planBody);
       setPreview(res);
@@ -541,17 +543,13 @@ export function Discovery() {
     } finally { setPreviewing(false); }
   };
 
-  const clearPreview = () => { setPreview(null); setPreviewError(null); };
+  const clearPreview = () => { setPreview(null); setPreviewError(null); setError(null); };
 
   const run = async () => {
     if (busy) return;
-    if (!countries.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country." })); return; }
-    if (!niches.length) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Enter at least one niche or category." })); return; }
-    if (countries.length > 1 && placeLines.length && !parsedLocations.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty for country-wide search." }));
-      return;
-    }
-    setError(null); setBusy(true); setJob(null); setSavedKeys(new Set());
+    const problem = planProblem();
+    if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
+    setError(null); setPreviewError(null); setBusy(true); setJob(null); setSavedKeys(new Set());
     try {
       const res = await startDiscovery(planBody);
       setJob(res.job);
@@ -588,15 +586,9 @@ export function Discovery() {
 
   const queueRun = async () => {
     if (busy) return;
-    if (!countries.length || !niches.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "Select at least one country and enter one niche before queuing a job." }));
-      return;
-    }
-    if (countries.length > 1 && placeLines.length && !parsedLocations.length) {
-      setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty." }));
-      return;
-    }
-    setError(null); setJobBusy(true);
+    const problem = planProblem();
+    if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
+    setError(null); setPreviewError(null); setJobBusy(true);
     try {
       const res = await startDiscovery({ ...planBody, queue: true });
       setJob(res.job);
@@ -606,9 +598,8 @@ export function Discovery() {
     } catch (e) { setError(e); } finally { setJobBusy(false); }
   };
 
-  const placeError = previewError instanceof ApiError && previewError.suggestions.length
-    ? previewError
-    : error instanceof ApiError && error.suggestions.length ? error : null;
+  const activeError = error || previewError;
+  const placeError = activeError instanceof ApiError && activeError.suggestions.length ? activeError : null;
   const placeHints: PlaceSuggestion[] = placeError ? placeError.suggestions : [];
   const applyPlaceHint = (s: PlaceSuggestion) => {
     let replacement = s.value || s.label || s.name || "";
@@ -644,6 +635,10 @@ export function Discovery() {
   const planProblem = (): string => {
     if (!countries.length) return "Select at least one country.";
     if (!niches.length) return "Enter at least one niche or category.";
+    const badNiche = niches.find((n) => !/[A-Za-z]/.test(n));
+    if (badNiche) return `Niche "${badNiche}" needs letters, for example dentist.`;
+    const target = Number(targetValue);
+    if (!targetValue.trim() || !Number.isFinite(target) || target < 1 || target > 500) return "Enter a target value from 1 to 500.";
     if (countries.length > 1 && placeLines.length && !parsedLocations.length) return "With several countries, write each place line as \"Place, CC\" (for example \"London, GB\") or leave both place boxes empty for country-wide search.";
     return "";
   };
@@ -652,7 +647,7 @@ export function Discovery() {
     if (handoffBusy) return;
     const problem = planProblem();
     if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
-    setError(null); setHandoffBusy(true);
+    setError(null); setPreviewError(null); setHandoffBusy(true);
     try {
       const res = await createCliHandoff(planBody);
       setHandoff(res);
@@ -665,7 +660,7 @@ export function Discovery() {
     if (scheduleBusy) return;
     const problem = planProblem();
     if (problem) { setError(new ApiError({ status: 400, code: "INVALID_INPUT", message: problem })); return; }
-    setError(null); setScheduleBusy(true);
+    setError(null); setPreviewError(null); setScheduleBusy(true);
     try {
       await createScheduledJob({ ...planBody, interval_minutes: Number(intervalMinutes) });
       toast.push("success", "Scheduled run saved. The server runs it when it is due.");
@@ -820,7 +815,7 @@ export function Discovery() {
             <div>
               <label className="label" htmlFor="disc-locations">Area or region (optional)</label>
               <textarea id="disc-locations" className="input" rows={2} value={locationText} onChange={(e) => { setLocationText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
-              <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(locationText.split("\n").pop() || "").trim()} onPick={(v) => {
+              <Suggestions kind="area" country={countries.length === 1 ? countries[0] : ""} query={(locationText.split("\n").pop() || "").trim()} onPick={(v) => {
                 const lines = locationText.split("\n").map((l) => l.trim()).filter(Boolean);
                 const typed = (locationText.split("\n").pop() || "").trim();
                 if (typed && lines.length) lines.pop();
@@ -833,7 +828,7 @@ export function Discovery() {
             <div>
               <label className="label" htmlFor="disc-cities">City (optional)</label>
               <textarea id="disc-cities" className="input" rows={2} value={cityText} onChange={(e) => { setCityText(e.target.value); clearPreview(); }} placeholder={"London\nManchester"} maxLength={600} />
-              <Suggestions kind="place" country={countries.length === 1 ? countries[0] : ""} query={(cityText.split("\n").pop() || "").trim()} onPick={(v) => {
+              <Suggestions kind="city" country={countries.length === 1 ? countries[0] : ""} query={(cityText.split("\n").pop() || "").trim()} onPick={(v) => {
                 const lines = cityText.split("\n").map((l) => l.trim()).filter(Boolean);
                 const typed = (cityText.split("\n").pop() || "").trim();
                 if (typed && lines.length) lines.pop();
@@ -909,8 +904,7 @@ export function Discovery() {
           {busy ? <span className="small secondary" role="status">Searching and auditing websites. Multi-partition plans can take longer.</span> : null}
         </div>
         {runIn === "cli" ? <p className="small muted">Send to CLI creates one queued job. No paired device yet? <a href="/cli">Install and pair the CLI</a>, then run the handoff command.</p> : null}
-        {error ? <ErrorBanner error={error} /> : null}
-        {previewError ? <ErrorBanner error={previewError} /> : null}
+        {activeError ? <ErrorBanner error={activeError} /> : null}
         {placeHints.length ? (
           <div className="stack-sm" role="status">
             <span className="small secondary">Did you mean:</span>

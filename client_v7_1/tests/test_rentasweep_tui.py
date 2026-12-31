@@ -415,6 +415,16 @@ class WizardTests(unittest.TestCase):
         self.assertEqual((params.niche, params.batch), ("salons", 10))
         self.assertIn("rentasweep sweep --country uk_gb", app.last_command)
 
+    def test_custom_zone_in_pack_and_custom_batch(self):
+        from rentasweep_tui import wizard
+        self.assertIsNone(wizard._valid_niche("roofers"))
+        self.assertIsNotNone(wizard._valid_niche("12345"))
+        pack = geo.find_pack(PACKS, "us_general")
+        place = geo.area_place(pack, "Times Square")
+        self.assertEqual((place["source"], place["iso"], place["name"]), ("custom area", "US", "Times Square"))
+        self.assertTrue(place["coords"])
+        self.assertEqual(geo.geocode_custom("New York", [pack])["name"], "New York")
+
     def test_custom_area_resolves_through_saved_place(self):
         from rentasweep_tui.wizard import _resolve_custom
         with tempfile.TemporaryDirectory() as tmp:

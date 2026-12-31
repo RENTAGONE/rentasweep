@@ -525,6 +525,8 @@ def params_from_flags(app):
     niche = (getattr(a, "niche", None) or "").strip()
     if not niche:
         return None, "--niche is required for discovery"
+    if not any(ch.isalpha() for ch in niche):
+        return None, "--niche needs letters, for example dentist"
     batch = max(1, min(int(getattr(a, "limit", None) or app.config.get("target_quota", 25)), 100))
     places = geo.load_custom_places(geo.custom_places_path(app.env))
     place, pack = None, None
@@ -538,7 +540,7 @@ def params_from_flags(app):
         if zone:
             place = geo.zone_place(pack, zone)
         elif getattr(a, "zone", None):
-            place = geo.geocode_custom(a.zone, [pack], places)
+            place = geo.geocode_custom(a.zone, [pack], places) or geo.area_place(pack, a.zone)
     elif getattr(a, "zone", None):
         place = geo.geocode_custom(a.zone, app.packs, places)
     if not place:
@@ -590,6 +592,12 @@ def _resolve_plan_place(app, location, saved):
             if zone:
                 return geo.zone_place(pack, zone), None
             place = geo.geocode_custom(raw, [pack], saved)
+            if place:
+                return place, None
+            other = geo.geocode_custom(raw, app.packs, saved)
+            if other and str(other.get("iso") or "").upper() not in ("", geo.pack_iso(pack).upper()):
+                return None, "Location \"%s\" was not found in the %s pack. It resolves to %s." % (raw, geo.pack_label(pack), other.get("iso"))
+            place = geo.area_place(pack, raw)
             if place:
                 return place, None
             hints = geo.suggest_places(raw, [pack])

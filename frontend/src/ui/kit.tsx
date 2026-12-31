@@ -231,7 +231,11 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
   const tone = v.kind === "hold" || v.kind === "maintenance" || v.kind === "tier" || v.kind === "feature" || v.kind === "quota" || v.kind === "god_limit" ? "warning" : "critical";
   return (
     <Banner tone={tone} title={v.title} actions={onRetry && v.retryable ? <Button icon="refresh" onClick={onRetry}>Try again</Button> : undefined}>
-      {v.message}
+      {v.details.length ? (
+        <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+          {v.details.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      ) : v.message}
     </Banner>
   );
 }

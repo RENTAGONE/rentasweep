@@ -75,6 +75,59 @@ def _resolve_custom(app, packs):
         return place
 
 
+def _valid_niche(value):
+    text = str(value or "").strip()
+    if not text or len(text) > 80:
+        return "Enter 1 to 80 characters"
+    if not any(ch.isalpha() for ch in text):
+        return "Need letters, for example dentist or roofers"
+    return None
+
+
+def _resolve_custom_in_pack(app, pack):
+    """Type a custom area inside the selected country pack."""
+    ui = app.ui
+    path = geo.custom_places_path(app.env)
+    saved = geo.load_custom_places(path)
+    while True:
+        text = ui.ask("Area, city or lat,lng in " + geo.pack_label(pack), app.prefill.get("place", ""),
+                      validate=lambda v: None if v.strip() else "Type an area name or coordinates")
+        found = geo.geocode_custom(text, [pack], saved)
+        if found:
+            ui.info("Resolved %s via %s" % (found["name"], found.get("source", "pack")))
+            return found
+        hints = geo.suggest_places(text, [pack])
+        if hints:
+            picked = ui.menu("No exact match. Did you mean:", [Option(label, place) for label, place in hints] + [
+                Option("Use \"%s\" as written" % text, "custom"), Option("Search another place", "again", "0")], default=0)
+            if picked is None:
+                return None
+            if picked.value == "again":
+                continue
+            if picked.value != "custom":
+                return picked.value
+        center = str(pack.get("center") or "").strip()
+        ui.info("Optional: coordinates give a tighter search. Leave blank to use the %s area center." % geo.pack_label(pack))
+        raw = ui.ask("Coordinates as lat,lng (blank for area center)", "",
+                     validate=lambda v: None if not v.strip() or geo.parse_coords(v) else "Use lat,lng, for example 40.75,-73.98")
+        place = geo.area_place(pack, text, raw or None)
+        if not place:
+            parsed = geo.parse_coords(center)
+            if not parsed:
+                ui.warn("This pack has no center coordinates. Enter coordinates with a comma.")
+                continue
+            place = geo.area_place(pack, text, geo.coords_text(parsed[0], parsed[1], pack.get("maps_zoom") or "12z"))
+        if place and not app.demo and ui.can_prompt and ui.ask_confirm("Remember this place?", True):
+            try:
+                geo.save_custom_place(path, {"name": place["name"], "coords": place["coords"], "market": place["market"],
+                                             "city": place.get("city", ""), "tier": place.get("tier", "Tier-1"),
+                                             "iso": place.get("iso", ""), "country": place.get("country", ""),
+                                             "country_code": place.get("country_code", ""), "radius_km": place.get("radius_km", 5)})
+            except OSError:
+                ui.warn("Could not save the place file, continuing")
+        return place
+
+
 def run_wizard(app):
     """Return engine.Params, or None when the user backs out."""
     ui = app.ui
@@ -110,11 +163,19 @@ def run_wizard(app):
                 zones = pack.get("zones") or []
                 opts = [Option("%2d %s" % (int(z.get("number", i + 1) or i + 1), z.get("name", "")), z,
                                hint=str(z.get("tier", ""))) for i, z in enumerate(zones)]
-                choice = ui.menu("Pick a district in " + geo.pack_label(pack), opts, filterable=True, default=0)
+                opts.append(Option("Type my own area in " + geo.pack_label(pack), "custom", CUSTOM_HOTKEY,
+                                   "city, district or lat,lng"))
+                choice = ui.menu("Pick a district in " + geo.pack_label(pack), opts, filterable=True, default=0,
+                                 hint="Pick a zone, or type [0] for your own area")
                 if choice is None:
                     step = 1
                     continue
-                place = geo.zone_place(pack, choice.value)
+                if choice.value == "custom":
+                    place = _resolve_custom_in_pack(app, pack)
+                    if place is None:
+                        continue
+                else:
+                    place = geo.zone_place(pack, choice.value)
             else:
                 ui.rule("2 OF 5 // RADIUS")
                 radius = ui.ask("Search radius in km", str(place.get("radius_km") or 5),
@@ -129,17 +190,22 @@ def run_wizard(app):
             ui.rule("3 OF 5 // NICHE")
             ui.info("Any niche works" if ui.compact else "Any keyword works: roofers, salons, HVAC, law firms")
             niche = ui.ask("Target niche", niche or ("roofers" if app.auto else ""),
-                           validate=lambda v: None if v.strip() and len(v.strip()) <= 80 else "Enter 1 to 80 characters").strip()
+                           validate=_valid_niche).strip()
             step = 4
         elif step == 4:
             ui.rule("4 OF 5 // BATCH")
             opts = [Option("%d leads" % n, n, str(i + 1)) for i, n in enumerate(BATCH_SIZES)]
+            opts.append(Option("Custom batch size", "custom", str(len(BATCH_SIZES) + 1), "1 to 100 leads"))
             default = BATCH_SIZES.index(batch) if batch in BATCH_SIZES else 1
             choice = ui.menu("Batch size", opts, default=default)
             if choice is None:
                 step = 3
                 continue
             batch = choice.value
+            if batch == "custom":
+                raw = ui.ask("Batch size 1 to 100", str(25),
+                             validate=lambda v: None if str(v).strip().isdigit() and 1 <= int(str(v).strip()) <= 100 else "Enter a whole number from 1 to 100")
+                batch = int(str(raw).strip())
             remaining = app.remaining
             if isinstance(remaining, int) and 0 <= remaining < batch:
                 ui.warn("Only %d left in your quota. Extra leads may arrive locked." % remaining)

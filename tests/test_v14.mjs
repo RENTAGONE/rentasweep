@@ -445,7 +445,7 @@ const siteFetch = async (target) => {
   const nowStamp = stamp();
   const insertPack = db.prepare("INSERT OR REPLACE INTO country_packs (slug, name, currency, dial_code, pack_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)");
   insertPack.run("v17_uk", "United Kingdom", "GBP", "+44", JSON.stringify({ slug: "v17_uk", name: "United Kingdom", country: "United Kingdom", country_code: "+44", zones: [{ name: "London" }, { name: "Manchester" }] }), nowStamp);
-  insertPack.run("v17_us", "United States", "USD", "+1", JSON.stringify({ slug: "v17_us", name: "United States", country: "United States", country_code: "+1", zones: [{ name: "New York" }, { name: "Austin" }] }), nowStamp);
+  insertPack.run("v17_us", "United States", "USD", "+1", JSON.stringify({ slug: "v17_us", name: "United States", country: "United States", country_code: "+1", zones: [{ name: "Manhattan Midtown", city: "New York" }, { name: "Austin", city: "Austin" }] }), nowStamp);
   const packUser = addUser("v17-pack@staging.rentasweep.invalid", "PRO");
   const packCookie = await cookieFor(packUser);
   const cross = await post("/api/discovery/plan", { countries: ["United Kingdom"], locations: [{ raw_input: "New York", country_code: "GB" }], niches: ["dentist"], target: { scope: "job_total_unique", value: 5 } }, packCookie);
@@ -465,6 +465,15 @@ const siteFetch = async (target) => {
   const typo = await post("/api/discovery/plan", { countries: ["United Kingdom"], locations: [{ raw_input: "Londn", country_code: "GB" }], niches: ["dentist"], target: { scope: "job_total_unique", value: 5 } }, packCookie);
   const typoBody = await typo.json();
   check("a near-miss location returns LOCATION_NOT_FOUND with the correct name", typo.status === 400 && typoBody.code === "LOCATION_NOT_FOUND" && /Did you mean/.test(typoBody.message) && Array.isArray(typoBody.suggestions) && typoBody.suggestions.some((s) => s.name === "London" && s.country_code === "GB"), JSON.stringify({ status: typo.status, code: typoBody.code, message: typoBody.message, suggestions: typoBody.suggestions }));
+  const areaSug = await (await request("/api/suggest?kind=area&q=new%20york&country=US")).json();
+  check("area suggestions match a zone by its city name", areaSug.suggestions.some((s) => s.value === "Manhattan Midtown" && s.type === "area"), JSON.stringify(areaSug.suggestions));
+  const citySug = await (await request("/api/suggest?kind=city&q=new%20york&country=US")).json();
+  check("city suggestions return city names only", citySug.suggestions.some((s) => s.value === "New York" && s.type === "city") && citySug.suggestions.every((s) => s.type === "city"), JSON.stringify(citySug.suggestions));
+  const numericNiche = await post("/api/discovery/plan", { countries: ["United States"], locations: [{ raw_input: "New York", country_code: "US", type: "city" }], niches: ["12345"], target: { scope: "job_total_unique", value: 5 } }, packCookie);
+  const numericNicheBody = await numericNiche.json();
+  check("a numeric-only niche is rejected and names the field", numericNiche.status === 400 && numericNicheBody.code === "NICHE_INVALID_ALPHA" && Array.isArray(numericNicheBody.errors) && numericNicheBody.errors.some((e) => e.field === "niches"), JSON.stringify({ status: numericNiche.status, body: numericNicheBody }));
+  const customArea = await post("/api/discovery/plan", { countries: ["United States"], locations: [{ raw_input: "Times Square", country_code: "US", type: "locality" }], niches: ["dentist"], target: { scope: "job_total_unique", value: 5 } }, packCookie);
+  check("a typed custom area inside the country still previews", customArea.status === 200 && (await customArea.json()).ok === true, String(customArea.status));
 }
 
 console.log("\nv14 tests passed: " + passed);

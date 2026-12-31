@@ -17,7 +17,7 @@ The CLI checks `/api/cli/version` on start. When the server has a newer build, t
 
 Force one with `--compact` or `--wide`. Linux terminals between 65 and 83 columns use the compact layout so nothing wraps.
 
-Menus take arrow keys and Enter. In the compact layout every menu row also has a number key, `0` is Custom Area Worldwide, and `/` starts a filter. On desktop, just type to filter.
+Menus take arrow keys and Enter. In the compact layout every menu row also has a number key, `0` is Custom Area Worldwide (and "Type my own area" inside a country pack), and `/` starts a filter. On desktop, just type to filter. The wizard niche needs at least one letter. Batch size offers 10, 25, 50 and a custom value from 1 to 100.
 
 ## Demo
 
@@ -31,7 +31,7 @@ Global flags: `--api`, `--account`, `--serp-key`, `--json`, `--compact`, `--wide
 The default server is `https://rentasweep.re-edge.workers.dev`. Use `--api` or `RENTASWEEP_API_URL` only for a different server.
 
 `sweep --country uk_gb --zone "Harley Street" --niche roofers --limit 25` runs without the wizard.
-`--place "any city"` resolves offline from saved places, pack zones and city centers, otherwise it asks for coordinates once and remembers them in `markets/custom_places.json`.
+`--place "any city"` resolves offline from saved places, pack zones and city centers, otherwise it asks for coordinates once and remembers them in `markets/custom_places.json`. `--country us_general --zone "Times Square"` also accepts a typed area that is not in the pack and uses the pack center coordinates when none are given.
 `--country MA` matches an ISO code exactly. A two letter code never substring matches a country name.
 
 Lead requirement flags work in local sweeps and in `--server` plans:

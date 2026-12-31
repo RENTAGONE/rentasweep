@@ -20,8 +20,8 @@
  */
 
 // CLI auto-update identity. Update both values together with the packaged bundle.
-const CLI_BUILD_ID = "2026-12-31.1";
-const CLI_BUNDLE_SHA256 = "a525fc163df511907fdcc97640cd3f0b58f322ddb13ff5240defe56d52b72419";
+const CLI_BUILD_ID = "2026-12-31.2";
+const CLI_BUNDLE_SHA256 = "499df38e02200afad8071ccee578c9b25630447bca89f710956cbdeb917ff593";
 const PLANS = ["FREE", "PRO", "AGENCY", "OWNER"];
 const FREE_DAILY = 15;
 const PRO_MONTHLY = 1500;
@@ -3986,6 +3986,10 @@ function normalizeDiscoveryPlan(payload) {
     phrase = phrase.slice(0, 120);
     if (!phrase) {
       errors.push({ code: "NICHE_EMPTY", field: "niches", message: "Each niche needs a name or a custom phrase." });
+      continue;
+    }
+    if (!/[A-Za-z]/.test(phrase)) {
+      errors.push({ code: "NICHE_INVALID_ALPHA", field: "niches", message: "Niche \"" + phrase + "\" needs letters, for example dentist." });
       continue;
     }
     const key = phrase.toLowerCase();
@@ -9078,18 +9082,30 @@ async function handleApi(env, ctx, request) {
       return json({ ok: true, kind, suggestions: matched.slice(0, 12).map((x) => ({ value: x, label: x })) });
     }
     if (kind === "place" || kind === "city" || kind === "area") {
+      const cityOnly = kind === "city";
       const packs = (await env.DB.prepare("SELECT slug, name, pack_json FROM country_packs WHERE COALESCE(status,'active') NOT IN ('archived','draft')").all()).results || [];
       let known = [];
       try {
         known = (await env.DB.prepare("SELECT kind, value, country_code, uses FROM search_knowledge WHERE kind IN ('place','city','country') ORDER BY uses DESC, updated_at DESC LIMIT 300").all()).results || [];
       } catch (err) { known = []; }
       const pool = [];
+      const addPool = (name, code, uses, type, city, aliases) => {
+        const clean = String(name || "").trim();
+        if (!clean) return;
+        const cityName = String(city || "").trim();
+        const hay = [clean, cityName, String(aliases || "")].join(" ").toLowerCase();
+        pool.push({ name: clean, city: cityName, code: code || "", uses: uses || 0, type, hay });
+      };
       for (const row of known) {
         const code = String(row.country_code || "").toUpperCase();
         if (cc && code !== cc) continue;
+        const rowKind = String(row.kind || "").toLowerCase();
         const name = String(row.value || "").trim();
         if (!name) continue;
-        pool.push({ name, code: code.length === 2 ? code : "", label: "", uses: intOrZero(row.uses) + 1000 });
+        const type = rowKind === "city" ? "city" : "area";
+        if (cityOnly && type !== "city") continue;
+        if (rowKind === "country") continue;
+        addPool(name, code.length === 2 ? code : "", intOrZero(row.uses) + 1000, type, "", "");
       }
       for (const row of packs) {
         let pack = {};
@@ -9100,24 +9116,42 @@ async function handleApi(env, ctx, request) {
         const packCode = /^[A-Za-z]{2}$/.test(String(pack.country_code || "")) ? String(pack.country_code).toUpperCase() : "";
         const code = /^[A-Z]{2}$/.test(slugCode) ? slugCode : /^[A-Z]{2}$/.test(firstCode) ? firstCode : packCode;
         if (cc && code !== cc) continue;
+        const packCity = String(pack.city || "").trim();
+        addPool(packCity, code, 0, "city", "", String(pack.region || ""));
+        const seenCities = new Set(packCity ? [packCity.toLowerCase()] : []);
         for (const zone of (pack.zones || [])) {
           const name = String((zone && zone.name) || "").trim();
+          const zoneCity = String((zone && zone.city) || packCity || "").trim();
+          const aliases = [zone && zone.label, zone && zone.region, zone && zone.district_type, pack.name, pack.country].filter(Boolean).join(" ");
+          if (zoneCity && !seenCities.has(zoneCity.toLowerCase())) {
+            seenCities.add(zoneCity.toLowerCase());
+            addPool(zoneCity, code, 0, "city", "", String(pack.name || ""));
+          }
           if (!name) continue;
-          pool.push({ name, code, label: "", uses: 0 });
+          if (!cityOnly) addPool(name, code, 0, "area", zoneCity, aliases);
         }
       }
-      const matched = pool.filter((x) => !q || x.name.toLowerCase().includes(q));
-      matched.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) || (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name));
+      const matched = pool.filter((x) => !q || x.hay.includes(q));
+      const rank = (x) => {
+        const low = x.name.toLowerCase();
+        if (low === q) return 0;
+        if (low.startsWith(q)) return 1;
+        return 2;
+      };
+      matched.sort((a, b) => rank(a) - rank(b) || (b.uses || 0) - (a.uses || 0) || a.name.localeCompare(b.name) || a.type.localeCompare(b.type));
       const seen = new Set();
-      const suggestions = matched.filter((x) => {
-        const label = x.label || (cc || !x.code ? x.name : x.name + ", " + x.code);
-        const k = label.toLowerCase();
-        if (seen.has(k)) return false;
-        seen.add(k);
-        x.label = label;
-        return true;
-      }).slice(0, 20).map((x) => ({ value: x.label, label: x.label, country: x.code }));
-      return json({ ok: true, kind: "place", suggestions });
+      const suggestions = [];
+      for (const x of matched) {
+        const extra = x.type === "city" ? " (city)" : x.city && x.city.toLowerCase() !== x.name.toLowerCase() ? " (" + x.city + ")" : "";
+        const label = (cc ? x.name : x.name + (x.code ? ", " + x.code : "")) + extra;
+        const value = cc || !x.code ? x.name : x.name + ", " + x.code;
+        const key = (value + "|" + x.type).toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        suggestions.push({ value, label, country: x.code, country_code: x.code, type: x.type });
+        if (suggestions.length >= 20) break;
+      }
+      return json({ ok: true, kind: cityOnly ? "city" : "place", suggestions });
     }
     return json({ ok: true, kind, suggestions: [] });
   }

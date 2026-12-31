@@ -205,6 +205,29 @@ def geocode_custom(text, packs, custom_places=None):
                     "iso": str(entry.get("iso", "")).upper(), "radius_km": entry.get("radius_km") or 5,
                     "source": "custom_places.json"}
 
+    # An exact city name resolves to the city, not to the first neighborhood in it.
+    for pack in packs:
+        city = str(pack.get("city", "")).strip()
+        if city and city.lower() == lowered:
+            coords = _center_coords(pack)
+            if coords:
+                zone = {"number": 0, "name": city, "city": city, "coords": coords, "tier": "Tier-2"}
+                place = zone_place(pack, zone)
+                place["name"] = city
+                place["source"] = "city center"
+                return place
+    for pack in packs:
+        for zone in pack.get("zones") or []:
+            city = str(zone.get("city") or "").strip()
+            if city and city.lower() == lowered:
+                coords = str(zone.get("coords") or "") or _center_coords(pack)
+                if coords:
+                    synthetic = {"number": 0, "name": city, "city": city, "coords": coords, "tier": "Tier-2"}
+                    place = zone_place(pack, synthetic)
+                    place["name"] = city
+                    place["source"] = "city center"
+                    return place
+
     words = _words(query)
     best, best_score = None, 0
     for pack in packs:
@@ -247,19 +270,21 @@ def suggest_places(text, packs, limit=3):
     scored = []
     for pack in packs:
         label_base = pack_label(pack)
-        entries = [(str(zone.get("name", "")), zone) for zone in pack.get("zones") or []]
+        entries = [(str(zone.get("name", "")), zone, str(zone.get("city") or "")) for zone in pack.get("zones") or []]
         city = str(pack.get("city", "")).strip()
-        if city and not any(city.lower() == name.lower() for name, _ in entries):
+        if city and not any(city.lower() == name.lower() for name, _, _ in entries):
             center = _center_coords(pack)
             if center:
-                entries.append((city, {"number": 0, "name": city + " center", "city": city, "coords": center, "tier": "Tier-2"}))
-        for name, zone in entries:
+                entries.append((city, {"number": 0, "name": city + " center", "city": city, "coords": center, "tier": "Tier-2"}, ""))
+        for name, zone, zone_city in entries:
             if not name:
                 continue
             low = name.lower()
             ratio = SequenceMatcher(None, q, low).ratio()
             if low.startswith(q) or (len(q) >= 3 and q in low):
                 ratio = max(ratio, 0.8)
+            if zone_city and (q == zone_city.lower() or (len(q) >= 3 and q in zone_city.lower())):
+                ratio = max(ratio, 0.85)
             if ratio >= 0.6:
                 scored.append((ratio, name, pack, zone))
     scored.sort(key=lambda item: (-item[0], item[1]))
@@ -275,6 +300,33 @@ def suggest_places(text, packs, limit=3):
         if len(out) >= limit:
             break
     return out
+
+
+def area_place(pack, name, coords=None, radius_km=5, city=""):
+    """A custom area inside a country pack. Uses pack or nearby zone coords when none are given."""
+    clean = str(name or "").strip()
+    if not clean:
+        return None
+    coord_text = str(coords or "").strip()
+    if coord_text and not parse_coords(coord_text):
+        return None
+    if not coord_text:
+        for zone in pack.get("zones") or []:
+            if clean.lower() in str(zone.get("name", "")).lower() or clean.lower() in str(zone.get("city", "")).lower():
+                coord_text = str(zone.get("coords") or "")
+                break
+    if not coord_text:
+        coord_text = _center_coords(pack)
+    if not coord_text:
+        return None
+    city_name = str(city or pack.get("city") or "").strip()
+    zone = {"number": 0, "name": clean, "city": city_name, "coords": coord_text, "tier": "Custom"}
+    place = zone_place(pack, zone)
+    place["name"] = clean
+    place["coords"] = coord_text
+    place["source"] = "custom area"
+    place["radius_km"] = radius_km
+    return place
 
 
 def custom_entry(name, lat, lng, iso, radius_km=5, city=""):

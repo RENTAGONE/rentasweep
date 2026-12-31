@@ -25,6 +25,12 @@ export type ErrorKind =
   | "malformed"
   | "unknown";
 
+export interface ApiFieldError {
+  code?: string;
+  field?: string;
+  message: string;
+}
+
 export interface ApiErrorInit {
   status: number;
   code: string;
@@ -34,6 +40,8 @@ export interface ApiErrorInit {
   outcomeUnknown?: boolean;
   /** Place name suggestions for a near-miss location error. */
   suggestions?: PlaceSuggestion[];
+  /** All field errors the server returned for a validation failure. */
+  errors?: ApiFieldError[];
   /** The typed location the server did not find. */
   query?: string;
 }
@@ -52,6 +60,7 @@ export class ApiError extends Error {
   retryAfter: number | null;
   outcomeUnknown: boolean;
   suggestions: PlaceSuggestion[];
+  errors: ApiFieldError[];
   query: string;
 
   constructor(init: ApiErrorInit) {
@@ -62,6 +71,7 @@ export class ApiError extends Error {
     this.retryAfter = init.retryAfter ?? null;
     this.outcomeUnknown = Boolean(init.outcomeUnknown);
     this.suggestions = Array.isArray(init.suggestions) ? init.suggestions : [];
+    this.errors = Array.isArray(init.errors) ? init.errors : [];
     this.query = init.query || "";
     this.kind = classify(init.status, init.code);
   }
@@ -121,6 +131,8 @@ export interface ErrorView {
   kind: ErrorKind;
   title: string;
   message: string;
+  /** Field-level messages, when the server returned more than one. */
+  details: string[];
   /** Safe for the user to try the same read again. Mutations are never auto-retried. */
   retryable: boolean;
   code: string;
@@ -143,6 +155,16 @@ const SAFE_DETAIL = new Set([
   "NOT_FOUND",
   "LOCATION_NOT_FOUND",
   "LOCATION_COUNTRY_MISMATCH",
+  "INVALID_COUNTRY",
+  "INVALID_LOCATION",
+  "LOCATION_COUNTRY_REQUIRED",
+  "TARGET_INVALID",
+  "TARGET_TOO_LARGE",
+  "PLAN_TOO_LARGE",
+  "NICHE_EMPTY",
+  "NICHE_INVALID_ALPHA",
+  "INVALID_FILTER",
+  "PROVIDER_NOT_CONFIGURED",
 ]);
 
 export function describeError(err: unknown): ErrorView {
@@ -151,16 +173,27 @@ export function describeError(err: unknown): ErrorView {
       kind: "unknown",
       title: "Something unexpected happened",
       message: "The action did not complete. Refresh the page and try again.",
+      details: [],
       retryable: true,
       code: "CLIENT",
     };
   }
-  const detail = SAFE_DETAIL.has(err.code) && err.message ? err.message : "";
+  const detail = (SAFE_DETAIL.has(err.code) || err.kind === "validation") && err.message ? err.message : "";
+  const seenDetails = new Set<string>();
+  const details = err.errors
+    .map((item) => {
+      const text = String(item.message || "").trim();
+      if (!text) return "";
+      const field = String(item.field || "").trim();
+      return field && !text.toLowerCase().includes(field.toLowerCase()) ? field + ": " + text : text;
+    })
+    .filter((text) => { if (!text || seenDetails.has(text)) return false; seenDetails.add(text); return true; });
   if (err.code === "DNC_SUPPRESSED") {
     return {
       kind: "conflict",
       title: "On your Do Not Contact list",
       message: (err.message || "This business is on your Do Not Contact list. Remove the DNC entry on Tools before adding it."),
+      details,
       retryable: false,
       code: err.code,
     };
@@ -175,6 +208,7 @@ export function describeError(err: unknown): ErrorView {
     kind: err.kind,
     title,
     message: (detail && err.kind !== "validation" && !ownGuidance ? detail : message) + unsure,
+    details,
     retryable,
     code: err.code,
   });
@@ -210,7 +244,7 @@ export function describeError(err: unknown): ErrorView {
         true,
       );
     case "validation":
-      return base("Check the details and try again", detail || "Some of the information was not accepted.");
+      return base("Check the details and try again", detail || (details.length ? details.join(" ") : "Some of the information was not accepted."));
     case "not_found":
       return base("We could not find that", "It may have been removed, or you may not have access.");
     case "conflict":

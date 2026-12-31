@@ -2,7 +2,7 @@
 // credentials, error normalisation, timeouts and the 401 policy are uniform.
 // No ?email= is ever appended: browser session routes ignore it (API_CONTRACT).
 
-import { ApiError } from "../lib/errors.ts";
+import { ApiError, type ApiFieldError } from "../lib/errors.ts";
 
 export type QueryValue = string | number | boolean | null | undefined;
 
@@ -123,7 +123,14 @@ export async function request<T>(method: string, path: string, options: RequestO
           country_code: typeof item.country_code === "string" ? item.country_code : undefined,
         }))
       : [];
-    const err = new ApiError({ status, code, message, retryAfter, suggestions, query: typeof record.query === "string" ? record.query : "" });
+    const errors: ApiFieldError[] = Array.isArray(record.errors)
+      ? (record.errors as unknown[]).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object").map((item) => ({
+          code: typeof item.code === "string" ? item.code : undefined,
+          field: typeof item.field === "string" ? item.field : undefined,
+          message: typeof item.message === "string" ? item.message : "",
+        })).filter((item) => item.message)
+      : [];
+    const err = new ApiError({ status, code, message, retryAfter, suggestions, errors, query: typeof record.query === "string" ? record.query : "" });
     if (err.kind === "unauthenticated" && options.coordinate401 !== false && !signalled) {
       signalled = true;
       unauthenticatedHandler?.();
